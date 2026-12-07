@@ -214,6 +214,8 @@ CREATE TABLE extraction_drafts (
 -- The audit trail. details is JSON (nullable).
 CREATE TABLE audit_log (
   id TEXT PRIMARY KEY,
+  -- Write order, exact even within one millisecond (created_at is not).
+  seq BIGINT GENERATED ALWAYS AS IDENTITY,
   organisation_id TEXT NOT NULL REFERENCES organisations (id) ON DELETE CASCADE,
   user_id TEXT REFERENCES users (id),
   action TEXT NOT NULL,
@@ -229,6 +231,8 @@ CREATE INDEX audit_log_org ON audit_log (organisation_id, created_at);
 -- Rows are only ever added; the latest row per (object, field) is the current provenance.
 CREATE TABLE value_provenance (
   id TEXT PRIMARY KEY,
+  -- Write order, exact even within one millisecond (created_at is not).
+  seq BIGINT GENERATED ALWAYS AS IDENTITY,
   organisation_id TEXT NOT NULL REFERENCES organisations (id) ON DELETE CASCADE,
   object_type TEXT NOT NULL,
   object_id TEXT NOT NULL,

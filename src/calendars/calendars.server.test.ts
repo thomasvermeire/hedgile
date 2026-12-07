@@ -104,7 +104,7 @@ describe('editing calendars', () => {
     expect(lme?.holidays).not.toContain('2019-01-02');
 
     const rows = await db.query<{ action: string }>(
-      "SELECT action FROM audit_log WHERE action LIKE 'calendar.holiday_%' ORDER BY created_at, action"
+      "SELECT action FROM audit_log WHERE action LIKE 'calendar.holiday_%' ORDER BY seq"
     );
     expect(rows.map((r) => r.action)).toEqual([
       'calendar.holiday_added',

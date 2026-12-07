@@ -43,7 +43,7 @@ describe('markets', () => {
 
   async function auditActions(): Promise<string[]> {
     const rows = await db.query<{ action: string }>(
-      "SELECT action FROM audit_log WHERE action LIKE 'metal%' ORDER BY created_at, action"
+      "SELECT action FROM audit_log WHERE action LIKE 'metal%' ORDER BY seq"
     );
     return rows.map((r) => r.action);
   }

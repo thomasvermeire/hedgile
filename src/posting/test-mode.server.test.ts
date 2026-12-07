@@ -41,7 +41,7 @@ describe('test mode setting', () => {
     await setTestMode(admin, false);
     expect(await getTestMode(admin)).toBe(false);
     const rows = await db.query<{ details: Record<string, unknown> }>(
-      "SELECT details FROM audit_log WHERE action = 'organisation.test_mode_changed' AND organisation_id = $1 ORDER BY created_at, ctid",
+      "SELECT details FROM audit_log WHERE action = 'organisation.test_mode_changed' AND organisation_id = $1 ORDER BY seq",
       ['org_hedgile']
     );
     expect(rows.map((r) => r.details)).toEqual([{ testMode: true }, { testMode: false }]);

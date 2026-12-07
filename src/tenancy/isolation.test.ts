@@ -2,7 +2,7 @@
  * "A user of another organisation sees no Hedgile data": every tenant-scoped
  * read and write, tried from a second organisation against Hedgile's records.
  */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   activateMetal,
   addPeriod,
@@ -63,12 +63,13 @@ import {
   updateQualityStage,
 } from '../quality/stages.server';
 import { getProvenance, provenanceStatement } from '../provenance/provenance.server';
-import { createTestD1, runSqlFile } from '../test/d1';
+import { sql } from '../db/client';
+import { createTestDb, runSqlFile, type TestDb } from '../test/db';
 import { createTestR2 } from '../test/r2';
 import { seedOrgWithUser } from '../test/context';
 import type { Tenant } from './tenant';
 
-function tenant(db: D1Database, organisationId: string, userId: string): Tenant {
+function tenant(db: TestDb, organisationId: string, userId: string): Tenant {
   return {
     db,
     organisationId,
@@ -80,13 +81,17 @@ function tenant(db: D1Database, organisationId: string, userId: string): Tenant 
   };
 }
 
-describe('organisation isolation', () => {
-  let db: D1Database;
+describe('AC6 organisation isolation', () => {
+  let db: TestDb;
   let hedgile: Tenant;
   let other: Tenant;
 
+  afterEach(async () => {
+    await db.close();
+  });
+
   beforeEach(async () => {
-    db = createTestD1();
+    db = await createTestDb();
     await seedOrgWithUser(db, {
       orgId: 'org_hedgile',
       orgName: 'Hedgile',
@@ -105,10 +110,10 @@ describe('organisation isolation', () => {
     hedgile = tenant(db, 'org_hedgile', 'u_h');
     other = tenant(db, 'org_rival', 'u_r');
     await db.batch([
-      db.prepare(
+      sql(
         "INSERT INTO attachments (id, organisation_id, object_type, object_id, r2_key, filename, content_type, size) VALUES ('att_h', 'org_hedgile', 'company', 'co_hedgile_limited', 'k', 'a.pdf', 'application/pdf', 1)"
       ),
-      db.prepare(
+      sql(
         "INSERT INTO extraction_drafts (id, organisation_id, user_id, kind, status, r2_key, filename, content_type, size, fields) VALUES ('drf_h', 'org_hedgile', 'u_h', 'company', 'draft', 'k2', 'b.pdf', 'application/pdf', 1, '{}')"
       ),
       provenanceStatement(hedgile, {
@@ -127,7 +132,7 @@ describe('organisation isolation', () => {
     ]);
   });
 
-  it('Hedgile sees its own data', async () => {
+  it('AC6 Hedgile sees its own data', async () => {
     expect((await listCompanies(hedgile)).map((c) => c.name)).toEqual(['Hedgile Limited']);
     expect(await listMaterials(hedgile)).toHaveLength(2);
     expect(await listActiveReferences(hedgile)).toHaveLength(2);
@@ -137,7 +142,7 @@ describe('organisation isolation', () => {
     expect((await getProvenance(hedgile, 'line', 'l1', 'amount'))?.latest.value).toBe('61500');
   });
 
-  it('another organisation lists none of it', async () => {
+  it('AC6 another organisation lists none of it', async () => {
     expect(await listCompanies(other)).toEqual([]);
     expect(await listMaterials(other)).toEqual([]);
     expect(await listActiveReferences(other)).toEqual([]);
@@ -146,7 +151,7 @@ describe('organisation isolation', () => {
     expect((await listMembers(other)).map((m) => m.email)).toEqual(['r@x.test']);
   });
 
-  it('another organisation cannot open it by id', async () => {
+  it('AC6 another organisation cannot open it by id', async () => {
     expect(await getCompany(other, 'co_hedgile_limited')).toBeNull();
     expect(await getMaterial(other, 'mat_ni_cathode')).toBeNull();
     expect(await getReference(other, 'ref_lme_ni_cash')).toBeNull();
@@ -155,7 +160,7 @@ describe('organisation isolation', () => {
     expect(await getProvenance(other, 'line', 'l1', 'amount')).toBeNull();
   });
 
-  it('another organisation cannot change it', async () => {
+  it('AC6 another organisation cannot change it', async () => {
     expect(
       await updateCompany(other, 'co_hedgile_limited', companyInput.parse({ name: 'Taken' }))
     ).toBe(false);
@@ -169,7 +174,7 @@ describe('organisation isolation', () => {
     expect((await getDraft(hedgile, 'drf_h'))?.status).toBe('draft');
   });
 
-  it("another organisation cannot read or change Hedgile's test mode", async () => {
+  it("AC6 another organisation cannot read or change Hedgile's test mode", async () => {
     await setTestMode(other, true);
     expect(await getTestMode(other)).toBe(true);
     expect(await getTestMode(hedgile)).toBe(false);
@@ -178,7 +183,7 @@ describe('organisation isolation', () => {
     expect(await getTestMode(hedgile)).toBe(true);
   });
 
-  it("another organisation cannot read or change Hedgile's parameters", async () => {
+  it("AC6 another organisation cannot read or change Hedgile's parameters", async () => {
     const key = 'three_way_match_tolerance_pct';
     expect(await getParameter(hedgile, key)).toBe(5);
     await setParameter(other, key, 9);
@@ -192,7 +197,7 @@ describe('organisation isolation', () => {
     expect((await parameterHistory(other, key)).map((c) => c.newValue)).toEqual([8, 9]);
   });
 
-  it("each organisation's new records stay its own", async () => {
+  it("AC6 each organisation's new records stay its own", async () => {
     await createCompany(other, companyInput.parse({ name: 'Rival Metals', country: 'DE' }));
     await createMaterial(other, { code: 'NI-CATH', name: 'Their cathodes', metal: 'Nickel' });
     expect((await listCompanies(hedgile)).map((c) => c.name)).toEqual(['Hedgile Limited']);
@@ -201,7 +206,7 @@ describe('organisation isolation', () => {
     );
   });
 
-  it("another organisation cannot change Hedgile's books", async () => {
+  it("AC6 another organisation cannot change Hedgile's books", async () => {
     const before = await listBookMetals(hedgile);
     const ni = before.find((m) => m.symbol === 'Ni');
     const draft = { status: 'inactive' as const, validFrom: '2018-12-01', validTo: null };
@@ -217,7 +222,7 @@ describe('organisation isolation', () => {
     expect(await listBookMetals(hedgile)).toEqual(before);
   });
 
-  it("another organisation cannot read or change Hedgile's currencies", async () => {
+  it("AC6 another organisation cannot read or change Hedgile's currencies", async () => {
     expect((await getCurrencies(other)).entities).toEqual([]);
     expect(
       await setReportingCurrency(other, {
@@ -228,7 +233,7 @@ describe('organisation isolation', () => {
     expect((await getCompany(hedgile, 'co_hedgile_limited'))?.reportingCurrency).toBeNull();
   });
 
-  it("another organisation cannot see or change Hedgile's metals and references", async () => {
+  it("AC6 another organisation cannot see or change Hedgile's metals and references", async () => {
     expect(await listMetals(hedgile)).toHaveLength(2);
     expect(await listMetals(other)).toEqual([]);
     expect(await getMetal(other, 'mtl_ni')).toBeNull();
@@ -248,7 +253,7 @@ describe('organisation isolation', () => {
     expect((await listMetals(hedgile)).map((m) => m.id)).toEqual(['mtl_co', 'mtl_ni']);
   });
 
-  it("another organisation cannot read or change Hedgile's publication calendars", async () => {
+  it("AC6 another organisation cannot read or change Hedgile's publication calendars", async () => {
     expect(await getCalendar(other, 'ref_lme_ni_cash')).toBeNull();
     expect(await listCalendars(other)).toEqual([]);
     expect(
@@ -263,7 +268,7 @@ describe('organisation isolation', () => {
     expect(lme?.holidays).toHaveLength(8);
   });
 
-  it('quality stages: another organisation sees and changes none of them', async () => {
+  it('AC6 quality stages: another organisation sees and changes none of them', async () => {
     expect(await listQualityStages(hedgile)).toHaveLength(8);
     expect(await listQualityStages(other)).toEqual([]);
     expect(await activeQualityStages(other)).toEqual([]);

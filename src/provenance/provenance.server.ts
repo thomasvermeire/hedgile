@@ -63,7 +63,7 @@ export async function getProvenance(
             u.name AS "userName", u.email AS "userEmail", p.created_at AS "createdAt"
        FROM value_provenance p LEFT JOIN users u ON u.id = p.user_id
       WHERE p.organisation_id = $1 AND p.object_type = $2 AND p.object_id = $3 AND p.field = $4
-      ORDER BY p.created_at DESC, p.ctid DESC`,
+      ORDER BY p.seq DESC`,
     [tenant.organisationId, objectType, objectId, field]
   );
   const history = rows.map((r) => ({ ...r, inputs: parseInputs(r.inputs) }));

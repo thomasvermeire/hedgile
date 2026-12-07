@@ -16,7 +16,7 @@ health.get('/', async (c) => {
     });
   }
   const ok = database === 'up';
-  return c.json({ ok, database, version: getAppVersion() }, ok ? 200 : 503, {
+  return c.json({ ok, database, version: getAppVersion().version }, ok ? 200 : 503, {
     'Cache-Control': 'no-store',
   });
 });

@@ -97,7 +97,7 @@ export async function parameterHistory(
             u.email AS "userEmail", a.details
      FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
      WHERE a.organisation_id = $1 AND a.action = $2 AND a.object_type = 'parameter' AND a.object_id = $3
-     ORDER BY a.created_at DESC, a.id DESC`,
+     ORDER BY a.seq DESC`,
     [tenant.organisationId, PARAMETER_CHANGED, key]
   );
   return rows.map(({ details, ...rest }) => ({
