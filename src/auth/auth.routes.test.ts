@@ -22,6 +22,7 @@ function buildApp(envOverrides: Record<string, string | undefined> = {}, fetchFn
     APP_ENV: 'production',
     LOG_LEVEL: 'error',
     SESSION_SECRET: secret,
+    DATABASE_URL: 'postgresql://test:test@localhost/test',
     ...provider.settings,
     BOOTSTRAP_ADMIN_EMAIL: 'boss@hedgile.test',
     ...envOverrides,
