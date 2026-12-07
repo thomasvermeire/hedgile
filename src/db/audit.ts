@@ -1,3 +1,4 @@
+import { sql, type Db, type Statement } from './client.js';
 import { newId } from './ids.js';
 
 export interface AuditEntry {
@@ -9,23 +10,22 @@ export interface AuditEntry {
   details?: Record<string, unknown>;
 }
 
-export function auditStatement(db: D1Database, entry: AuditEntry): D1PreparedStatement {
-  return db
-    .prepare(
-      `INSERT INTO audit_log (id, organisation_id, user_id, action, object_type, object_id, details)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    )
-    .bind(
-      newId('aud'),
-      entry.organisationId,
-      entry.userId,
-      entry.action,
-      entry.objectType,
-      entry.objectId ?? null,
-      entry.details ? JSON.stringify(entry.details) : null
-    );
+/** The audit row as a statement, to put in the same `db.batch` as the write it records. */
+export function auditStatement(entry: AuditEntry): Statement {
+  return sql(
+    `INSERT INTO audit_log (id, organisation_id, user_id, action, object_type, object_id, details)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    newId('aud'),
+    entry.organisationId,
+    entry.userId,
+    entry.action,
+    entry.objectType,
+    entry.objectId ?? null,
+    entry.details ? JSON.stringify(entry.details) : null
+  );
 }
 
-export async function audit(db: D1Database, entry: AuditEntry): Promise<void> {
-  await auditStatement(db, entry).run();
+export async function audit(db: Db, entry: AuditEntry): Promise<void> {
+  const s = auditStatement(entry);
+  await db.execute(s.text, s.params);
 }
