@@ -6,7 +6,7 @@ import type { AppEnv } from '../server/types';
 import { createFakeLaimonId, type FakeLaimonId } from '../test/laimon-id';
 import { createTestDb, type TestDb } from '../test/db';
 import { createLogger } from '../utils/logger';
-import authRoutes, { OIDC_COOKIE } from './auth.routes';
+import authRoutes, { oidcCookieName } from './auth.routes';
 import { resetLaimonIdCache } from './laimon-id';
 import { SESSION_COOKIE, verifySession } from './session';
 
@@ -72,7 +72,7 @@ describe('GET /auth/login', () => {
     expect(url.searchParams.get('redirect_uri')).toBe(`${origin}/auth/callback`);
     expect(url.searchParams.get('code_challenge_method')).toBe('S256');
     const setCookie = res.headers.getSetCookie().join('\n');
-    expect(setCookie).toContain(`${OIDC_COOKIE}=`);
+    expect(setCookie).toContain(`${oidcCookieName(url.searchParams.get('state')!)}=`);
     expect(setCookie).toMatch(/HttpOnly/i);
     expect(setCookie).toMatch(/SameSite=Lax/i);
     expect(setCookie).toMatch(/Secure/i);
@@ -108,7 +108,7 @@ describe('GET /auth/callback', () => {
   }
 
   it('signs in the bootstrap admin, sets the session cookie and goes to returnTo', async () => {
-    const { res } = await signIn(
+    const { res, login } = await signIn(
       { sub: 'sub-boss', email: 'Boss@Hedgile.test', name: 'Boss' },
       '/settings/books'
     );
@@ -128,7 +128,8 @@ describe('GET /auth/callback', () => {
     );
     expect(user).toMatchObject({ id: data!.userId, email: 'boss@hedgile.test', name: 'Boss' });
     // the one-time cookie is cleared
-    expect(setCookie.some((h) => h.startsWith(`${OIDC_COOKIE}=;`))).toBe(true);
+    const state = new URL(login.location).searchParams.get('state')!;
+    expect(setCookie.some((h) => h.startsWith(`${oidcCookieName(state)}=;`))).toBe(true);
   });
 
   it('claims an invitation', async () => {
@@ -158,6 +159,26 @@ describe('GET /auth/callback', () => {
         .getSetCookie()
         .some((h) => h.startsWith(`${SESSION_COOKIE}=`) && !h.startsWith(`${SESSION_COOKIE}=;`))
     ).toBe(false);
+  });
+
+  it('completes a sign-in when another one was started at the same time (two tabs or two requests)', async () => {
+    const app = buildApp();
+    // The browser follows the first redirect, but the second /auth/login answers later and its
+    // cookie is stored too; the first sign-in must still complete.
+    const first = await startLogin(app, '/settings/books');
+    const second = await startLogin(app, '/');
+    provider.queue({ sub: 'sub-boss', email: 'boss@hedgile.test' });
+    const path = provider.authorize(first.location).slice(origin.length);
+    // Like a browser's cookie jar: a cookie with the same name is replaced by the later one.
+    const jar = new Map<string, string>();
+    for (const pair of `${first.cookie}; ${second.cookie}`.split('; ')) {
+      const [name, ...value] = pair.split('=');
+      jar.set(name!, value.join('='));
+    }
+    const cookie = [...jar].map(([name, value]) => `${name}=${value}`).join('; ');
+    const res = await app.request(path, { headers: { Cookie: cookie } });
+    expect(res.headers.get('location')).toBe('/settings/books');
+    expect(res.headers.getSetCookie().some((h) => h.startsWith(`${SESSION_COOKIE}=`))).toBe(true);
   });
 
   it('refuses a wrong state', async () => {

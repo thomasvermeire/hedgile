@@ -20,7 +20,7 @@
       "/auth/callback",
       "/auth/logout",
       "/health",
-      "/attachments/*"
+      "/attachments/*",
     ],
   },
   "vars": {

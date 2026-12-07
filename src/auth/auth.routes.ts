@@ -22,8 +22,13 @@ import {
   writeSession,
 } from './session.js';
 
-/** Holds state, PKCE verifier, nonce and returnTo between /auth/login and /auth/callback. */
+/**
+ * Holds state, PKCE verifier, nonce and returnTo between /auth/login and /auth/callback.
+ * One cookie per sign-in attempt, named after its state, so attempts started at the same time
+ * (two tabs, or several API calls answered 401 at once) do not overwrite each other.
+ */
 export const OIDC_COOKIE = 'hedgile_oidc';
+export const oidcCookieName = (state: string): string => `${OIDC_COOKIE}_${state}`;
 const OIDC_COOKIE_SECONDS = 10 * 60;
 
 const oidcCookieSchema = z.object({
@@ -63,7 +68,12 @@ auth.get('/login', async (c) => {
       OIDC_COOKIE_SECONDS,
       c.var.deps.now()
     );
-    setCookie(c, OIDC_COOKIE, cookie, cookieOptions(c, OIDC_COOKIE_SECONDS, '/auth'));
+    setCookie(
+      c,
+      oidcCookieName(request.state),
+      cookie,
+      cookieOptions(c, OIDC_COOKIE_SECONDS, '/auth')
+    );
     return c.redirect(location, 302);
   } catch (error) {
     c.var.logger.error('LaimonID sign-in could not start', { error: String(error) });
@@ -75,24 +85,27 @@ auth.get('/callback', async (c) => {
   const laimonId = laimonIdConfig(c.var.config);
   if (!laimonId) return c.html(notConfiguredPage, 503);
   const { logger } = c.var;
+  const returnedState = c.req.query('state');
+  const cookieName =
+    returnedState && /^[A-Za-z0-9_-]+$/.test(returnedState) ? oidcCookieName(returnedState) : null;
   const fail = (reason: string, context: Record<string, unknown> = {}) => {
     logger.warn('LaimonID sign-in failed', { reason, ...context });
-    deleteCookie(c, OIDC_COOKIE, { path: '/auth' });
+    if (cookieName) deleteCookie(c, cookieName, { path: '/auth' });
     return c.redirect('/auth/signed-out?reason=error', 302);
   };
 
+  const providerError = c.req.query('error');
+  if (providerError) return fail('provider error', { error: providerError });
+  if (!cookieName) return fail('missing code or state');
   const stored = oidcCookieSchema.safeParse(
-    await verifyPayload(c.var.config.SESSION_SECRET, getCookie(c, OIDC_COOKIE), c.var.deps.now())
+    await verifyPayload(c.var.config.SESSION_SECRET, getCookie(c, cookieName), c.var.deps.now())
   );
   if (!stored.success) return fail('missing or expired sign-in cookie');
   const { state, verifier, nonce, returnTo } = stored.data;
 
-  const providerError = c.req.query('error');
-  if (providerError) return fail('provider error', { error: providerError });
   const code = c.req.query('code');
-  const returnedState = c.req.query('state');
-  if (!code || !returnedState) return fail('missing code or state');
-  if (!constantTimeEqual(returnedState, state)) return fail('state mismatch');
+  if (!code) return fail('missing code or state');
+  if (!returnedState || !constantTimeEqual(returnedState, state)) return fail('state mismatch');
 
   try {
     const now = c.var.deps.now();
@@ -118,7 +131,7 @@ auth.get('/callback', async (c) => {
       bootstrapAdminEmail: c.var.config.BOOTSTRAP_ADMIN_EMAIL,
       now,
     });
-    deleteCookie(c, OIDC_COOKIE, { path: '/auth' });
+    deleteCookie(c, cookieName, { path: '/auth' });
     if (!result.ok) {
       logger.info('LaimonID sign-in refused: no access', { subject: claims.subject });
       return c.redirect('/auth/signed-out?reason=no-access', 302);
