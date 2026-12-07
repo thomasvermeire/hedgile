@@ -1,6 +1,7 @@
 /**
  * The browser's way to the Hono API under /api. Client loaders and actions use it:
- * - 401: full-page navigation to LaimonID sign-in, coming back to this page.
+ * - 401: full-page navigation to LaimonID sign-in, coming back to this page (once, however many
+ *   calls are answered 401 together).
  * - 400 `{ error: 'invalid', issues }`: `send` returns `{ ok: false, errors }` for the form to show.
  * - any other failure: throws react-router `data(...)` with the status, for the route ErrorBoundary.
  */
@@ -15,9 +16,14 @@ interface ErrorBody {
   issues?: FieldErrors;
 }
 
-export function signInUrl(location: { pathname: string; search: string } = window.location): string {
+export function signInUrl(
+  location: { pathname: string; search: string } = window.location
+): string {
   return `/auth/login?returnTo=${encodeURIComponent(`${location.pathname}${location.search}`)}`;
 }
+
+/** Set once a sign-in has started: the page is leaving, so later 401s must not start another. */
+let signingIn = false;
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<ApiResult<T>> {
   const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
@@ -28,7 +34,10 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<Ap
     body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
   });
   if (response.status === 401) {
-    window.location.assign(signInUrl());
+    if (!signingIn) {
+      signingIn = true;
+      window.location.assign(signInUrl());
+    }
     throw data('Signed out', { status: 401 });
   }
   const text = await response.text();
