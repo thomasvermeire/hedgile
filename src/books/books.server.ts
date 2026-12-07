@@ -1,11 +1,13 @@
-import { z } from 'zod';
 import { auditStatement } from '../db/audit.js';
 import { sql, type Statement } from '../db/client.js';
 import { newId } from '../db/ids.js';
 import { today as todayUtc } from '../posting/dates.js';
 import { requireAdmin, type Tenant } from '../tenancy/tenant.js';
 import { findElement } from './elements.js';
-import { currencyCodes, defaultUom, uomValues } from './lists.js';
+import type { BookMetal } from './book-metal.js';
+import { periodInput, unitsInput, type UnitsInput } from './inputs.js';
+import { defaultUom } from './lists.js';
+
 import {
   checkPeriod,
   defaultPeriod,
@@ -15,17 +17,8 @@ import {
   type PeriodProblem,
 } from './periods.js';
 
-export interface BookMetal {
-  id: string;
-  metalId: string;
-  symbol: string;
-  name: string;
-  baseUom: string;
-  baseCurrency: string;
-  periods: Period[];
-  /** Active on the day the list was read. */
-  activeToday: boolean;
-}
+export { periodInput, unitsInput };
+export type { BookMetal, UnitsInput };
 
 /** A rule of the Books settings was broken; `field` names the form field when there is one. */
 export class BooksError extends Error {
@@ -41,24 +34,6 @@ export class BooksError extends Error {
 function fail(problem: PeriodProblem): never {
   throw new BooksError(problem.message, problem.field);
 }
-
-const optionalDate = z
-  .string()
-  .trim()
-  .optional()
-  .transform((v) => (v ? v : null));
-
-export const periodInput = z.object({
-  status: z.enum(['active', 'inactive'], 'Choose active or inactive'),
-  validFrom: z.string().trim().min(1, 'Enter a start date'),
-  validTo: optionalDate,
-});
-
-export const unitsInput = z.object({
-  baseUom: z.enum(uomValues as [string, ...string[]], 'Choose a unit of measure'),
-  baseCurrency: z.enum(currencyCodes as [string, ...string[]], 'Choose a currency'),
-});
-export type UnitsInput = z.infer<typeof unitsInput>;
 
 interface BookMetalRow {
   id: string;

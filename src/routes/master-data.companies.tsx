@@ -1,64 +1,59 @@
-import { data, Form, Link, redirect, useNavigation } from 'react-router';
-import { requireTenant } from '../auth/guard.server.js';
-import { listAttachments } from '../master-data/attachments.server.js';
 import {
-  companyInput,
-  createCompany,
-  getCompany,
-  listCompanies,
-  updateCompany,
-} from '../master-data/companies.server.js';
+  Form,
+  Link,
+  redirect,
+  useActionData,
+  useLoaderData,
+  useNavigation,
+  type ActionFunctionArgs,
+  type LoaderFunctionArgs,
+} from 'react-router';
 import { currencyOptions, effectiveReportingCurrency } from '../currencies/currencies';
-import { stockValuationMethodOptions } from '../master-data/companies';
+import { stockValuationMethodOptions, type Company } from '../master-data/companies';
 import { CompanyDetails } from '../master-data/CompanyDetails';
 import { CardList } from '../ui/CardList';
 import { Combobox } from '../ui/Combobox';
 import { Field } from '../ui/Field';
 import { Lock } from '../ui/Lock';
-import { parseForm } from '../utils/forms';
-import type { Route } from './+types/master-data.companies';
+import { api } from '../web/api';
 
 const valuationOptions = stockValuationMethodOptions.map((v) => ({ value: v, label: v }));
 
-export function meta() {
-  return [{ title: 'Companies · Hedgile' }];
+export const handle = { title: 'Companies · Hedgile' };
+
+interface CompaniesResponse {
+  companies: Company[];
+  attachments: { id: string; objectId: string; filename: string }[];
 }
 
-export async function loader(args: Route.LoaderArgs) {
-  const tenant = await requireTenant(args);
-  const url = new URL(args.request.url);
+export async function loader({ request }: LoaderFunctionArgs) {
+  const url = new URL(request.url);
   const editId = url.searchParams.get('edit');
-  const editing = editId ? await getCompany(tenant, editId) : null;
-  if (editId && !editing) throw data('Not found', { status: 404 });
-  const [companies, attachments] = await Promise.all([
-    listCompanies(tenant),
-    listAttachments(tenant, 'company'),
+  const [{ companies, attachments }, editing] = await Promise.all([
+    api.get<CompaniesResponse>('/companies'),
+    editId ? api.get<Company>(`/companies/${encodeURIComponent(editId)}`) : null,
   ]);
-  return {
-    companies,
-    attachments: attachments.map((a) => ({ id: a.id, objectId: a.objectId, filename: a.filename })),
-    editing,
-    creating: url.searchParams.has('new'),
-  };
+  return { companies, attachments, editing, creating: url.searchParams.has('new') };
 }
 
-export async function action(args: Route.ActionArgs) {
-  const tenant = await requireTenant(args);
-  const form = await args.request.formData();
-  const parsed = parseForm(companyInput, form);
-  if (!parsed.ok) return data({ errors: parsed.errors }, { status: 400 });
-  const id = form.get('id');
-  if (typeof id === 'string' && id) {
-    if (!(await updateCompany(tenant, id, parsed.data))) throw data('Not found', { status: 404 });
-  } else {
-    await createCompany(tenant, parsed.data);
-  }
+export async function action({ request }: ActionFunctionArgs) {
+  const form = await request.formData();
+  const values: Record<string, string> = {};
+  for (const [key, value] of form.entries()) if (typeof value === 'string') values[key] = value;
+  const { id, ...body } = values;
+  const result = id
+    ? await api.put(`/companies/${encodeURIComponent(id)}`, body)
+    : await api.post('/companies', body);
+  if (!result.ok) return { errors: result.errors };
   return redirect('/master-data/companies');
 }
 
-export default function Companies({ loaderData, actionData }: Route.ComponentProps) {
+export default function Companies() {
+  const loaderData = useLoaderData<typeof loader>();
+  const actionData = useActionData<typeof action>();
   const { companies, attachments, editing, creating } = loaderData;
-  const errors: Partial<Record<string, string>> = actionData?.errors ?? {};
+  const errors: Partial<Record<string, string>> =
+    (actionData && 'errors' in actionData ? actionData.errors : undefined) ?? {};
   const busy = useNavigation().state === 'submitting';
   const showForm = creating || editing;
 

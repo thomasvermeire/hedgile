@@ -1,53 +1,48 @@
 import { Bot } from 'lucide-react';
-import { data, Form, redirect, useNavigation } from 'react-router';
-import { appEnv, requireTenant } from '../auth/guard.server.js';
-import {
-  confirmCompanyDraft,
-  discardDraft,
-  DraftClosedError,
-  getDraft,
-} from '../laimon/drafts.server.js';
-import { confidenceLevel, extractionKinds } from '../laimon/kinds';
-import { companyInput } from '../master-data/companies.server.js';
+import { data, Form, redirect, useActionData, useLoaderData, useNavigation } from 'react-router';
+import type { ActionFunctionArgs, LoaderFunctionArgs } from 'react-router';
+import { confidenceLevel, type DraftFields } from '../laimon/kinds';
+import { companyInput } from '../master-data/companies';
 import { Field } from '../ui/Field';
 import { parseForm } from '../utils/forms';
-import type { Route } from './+types/laimon.draft';
+import { api } from '../web/api';
 
-export function meta() {
-  return [{ title: 'Check what Laimon read · Hedgile' }];
+export const handle = { title: 'Check what Laimon read · Hedgile' };
+
+interface DraftPage {
+  draft: {
+    id: string;
+    kind: string;
+    status: 'draft' | 'confirmed' | 'discarded';
+    filename: string;
+    fields: DraftFields;
+  };
+  kindLabel: string;
+  fieldLabels: Record<string, string>;
 }
 
-export async function loader(args: Route.LoaderArgs) {
-  const tenant = await requireTenant(args);
-  const draft = await getDraft(tenant, args.params.draftId);
-  if (!draft) throw data('Not found', { status: 404 });
-  const kind = extractionKinds[draft.kind];
-  if (!kind) throw data('Unknown document kind', { status: 404 });
-  return { draft, kindLabel: kind.label, fieldLabels: kind.fields };
+export async function loader({ params }: LoaderFunctionArgs): Promise<DraftPage> {
+  return api.get<DraftPage>(`/laimon/drafts/${params.draftId ?? ''}`);
 }
 
-export async function action(args: Route.ActionArgs) {
-  const tenant = await requireTenant(args);
-  const form = await args.request.formData();
-  const draftId = args.params.draftId;
+export async function action({ request, params }: ActionFunctionArgs) {
+  const form = await request.formData();
+  const base = `/laimon/drafts/${params.draftId ?? ''}`;
   if (form.get('intent') === 'discard') {
-    await discardDraft(tenant, appEnv(args.context).ATTACHMENTS, draftId);
+    const result = await api.post(`${base}/discard`);
+    if (!result.ok) return data({ errors: result.errors }, { status: 400 });
     return redirect('/');
   }
   const parsed = parseForm(companyInput, form);
   if (!parsed.ok) return data({ errors: parsed.errors }, { status: 400 });
-  try {
-    await confirmCompanyDraft(tenant, draftId, parsed.data);
-  } catch (error) {
-    if (error instanceof DraftClosedError)
-      return data({ errors: { form: error.message } }, { status: 409 });
-    throw error;
-  }
+  const result = await api.post(`${base}/confirm`, parsed.data);
+  if (!result.ok) return data({ errors: result.errors }, { status: 400 });
   return redirect('/master-data/companies');
 }
 
-export default function LaimonDraft({ loaderData, actionData }: Route.ComponentProps) {
-  const { draft, kindLabel, fieldLabels } = loaderData;
+export default function LaimonDraft() {
+  const { draft, kindLabel, fieldLabels } = useLoaderData<DraftPage>();
+  const actionData = useActionData<{ errors: Partial<Record<string, string>> }>();
   const errors: Partial<Record<string, string>> = actionData?.errors ?? {};
   const busy = useNavigation().state === 'submitting';
   const open = draft.status === 'draft';

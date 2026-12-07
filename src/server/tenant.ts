@@ -41,4 +41,5 @@ export const requireTenant = createMiddleware<AppEnv>(async (c, next) => {
     userName: user.name,
   });
   await next();
+  return undefined;
 });

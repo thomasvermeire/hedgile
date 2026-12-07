@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { seedOrgWithUser } from '../test/context';
-import { createTestD1, runSqlFile } from '../test/d1';
+import { createTestDb, runSqlFile, type TestDb } from '../test/db';
 import type { Tenant } from '../tenancy/tenant';
 import { listCompanyValuations } from './valuation.server';
 
-const tenantFor = (db: D1Database, organisationId: string): Tenant => ({
+const tenantFor = (db: TestDb, organisationId: string): Tenant => ({
   db,
   organisationId,
   organisationName: organisationId,
@@ -16,7 +16,7 @@ const tenantFor = (db: D1Database, organisationId: string): Tenant => ({
 
 describe('listCompanyValuations', () => {
   it('lists Hedgile Limited with WAVG, and nothing for another organisation', async () => {
-    const db = createTestD1();
+    const db = await createTestDb();
     await seedOrgWithUser(db, {
       orgId: 'org_hedgile',
       orgName: 'Hedgile',

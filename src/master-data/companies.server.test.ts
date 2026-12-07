@@ -1,21 +1,19 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { seedOrgWithUser } from '../test/context';
-import { createTestD1, runSqlFile } from '../test/d1';
+import { createTestDb, runSqlFile, type TestDb } from '../test/db';
 import type { Tenant } from '../tenancy/tenant';
 import { companyInput, getCompany, updateCompany } from './companies.server';
 
 describe('companies', () => {
-  let db: D1Database;
+  let db: TestDb;
   let tenant: Tenant;
 
   beforeEach(async () => {
-    db = createTestD1();
-    await seedOrgWithUser(db, {
-      orgId: 'org_hedgile',
-      orgName: 'Hedgile',
-      userId: 'u1',
-      email: 'a@x.test',
-    });
+    db = await createTestDb();
+    await db.exec(
+      `INSERT INTO users (id, issuer, subject, email) VALUES ('u1', 'test', 'u1', 'a@x.test');
+       INSERT INTO memberships (id, organisation_id, user_id, email, role)
+       VALUES ('mem_u1', 'org_hedgile', 'u1', 'a@x.test', 'admin');`
+    );
     await runSqlFile(db, 'db/reset-demo.sql');
     tenant = {
       db,

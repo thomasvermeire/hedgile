@@ -9,7 +9,11 @@ interface Turn {
 }
 
 async function errorText(res: Response): Promise<string> {
-  const body = (await res.json().catch(() => null)) as { error?: string } | null;
+  const body = (await res.json().catch(() => null)) as {
+    error?: string;
+    issues?: Record<string, string>;
+  } | null;
+  if (body?.error === 'invalid' && body.issues) return Object.values(body.issues).join(' ');
   return body?.error ?? `Something went wrong (${res.status})`;
 }
 
@@ -38,6 +42,7 @@ export function LaimonPanel({ enabled }: { enabled: boolean }) {
     try {
       const res = await fetch('/api/laimon/chat', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ page: location.pathname, messages: next.slice(-30) }),
       });
@@ -61,7 +66,11 @@ export function LaimonPanel({ enabled }: { enabled: boolean }) {
       const form = new FormData();
       form.set('file', file);
       form.set('kind', kind);
-      const res = await fetch('/api/laimon/extract', { method: 'POST', body: form });
+      const res = await fetch('/api/laimon/extract', {
+        method: 'POST',
+        credentials: 'same-origin',
+        body: form,
+      });
       if (!res.ok) throw new Error(await errorText(res));
       const { draftUrl } = (await res.json()) as { draftUrl: string };
       navigate(draftUrl);

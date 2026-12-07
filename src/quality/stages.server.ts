@@ -13,7 +13,6 @@ export {
   type StageStatus,
 } from './stages.js';
 
-
 /**
  * Rules for locked stages: a locked stage is a pre-set stage that is not
  * available yet. It is shown with a lock and users cannot activate it; only
@@ -37,61 +36,51 @@ export class StageLockedError extends Error {
 const columns = 'id, code, name, description, status, sort_order AS "sortOrder"';
 
 export async function listQualityStages(tenant: Tenant): Promise<QualityStage[]> {
-  const { results } = await tenant.db
-    .prepare(
-      `SELECT ${columns} FROM quality_stages WHERE organisation_id = ? ORDER BY sort_order, code`
-    )
-    .bind(tenant.organisationId)
-    .all<QualityStage>();
-  return results;
+  return tenant.db.query<QualityStage>(
+    `SELECT ${columns} FROM quality_stages WHERE organisation_id = $1 ORDER BY sort_order, code`,
+    [tenant.organisationId]
+  );
 }
 
 /** The stages later quality modules may offer: active ones, in order. */
 export async function activeQualityStages(tenant: Tenant): Promise<QualityStage[]> {
-  const { results } = await tenant.db
-    .prepare(
-      `SELECT ${columns} FROM quality_stages
-         WHERE organisation_id = ? AND status = 'active' ORDER BY sort_order, code`
-    )
-    .bind(tenant.organisationId)
-    .all<QualityStage>();
-  return results;
+  return tenant.db.query<QualityStage>(
+    `SELECT ${columns} FROM quality_stages
+       WHERE organisation_id = $1 AND status = 'active' ORDER BY sort_order, code`,
+    [tenant.organisationId]
+  );
 }
 
 export async function getQualityStage(tenant: Tenant, id: string): Promise<QualityStage | null> {
-  return tenant.db
-    .prepare(`SELECT ${columns} FROM quality_stages WHERE organisation_id = ? AND id = ?`)
-    .bind(tenant.organisationId, id)
-    .first<QualityStage>();
+  return tenant.db.first<QualityStage>(
+    `SELECT ${columns} FROM quality_stages WHERE organisation_id = $1 AND id = $2`,
+    [tenant.organisationId, id]
+  );
 }
 
 /** Add a stage (admin only). It starts active. Throws StageCodeTakenError on a duplicate code. */
 export async function addQualityStage(tenant: Tenant, input: NewStageInput): Promise<string> {
   requireAdmin(tenant);
-  const taken = await tenant.db
-    .prepare('SELECT 1 FROM quality_stages WHERE organisation_id = ? AND code = ?')
-    .bind(tenant.organisationId, input.code)
-    .first();
+  const taken = await tenant.db.first(
+    'SELECT 1 FROM quality_stages WHERE organisation_id = $1 AND code = $2',
+    [tenant.organisationId, input.code]
+  );
   if (taken) throw new StageCodeTakenError(input.code);
   const id = newId('qs');
   try {
     await tenant.db.batch([
-      tenant.db
-        .prepare(
-          `INSERT INTO quality_stages (id, organisation_id, code, name, description, status, sort_order)
-           VALUES (?, ?, ?, ?, ?, 'active',
-             COALESCE(?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM quality_stages WHERE organisation_id = ?)))`
-        )
-        .bind(
-          id,
-          tenant.organisationId,
-          input.code,
-          input.name,
-          input.description,
-          input.sortOrder ?? null,
-          tenant.organisationId
-        ),
-      auditStatement(tenant.db, {
+      sql(
+        `INSERT INTO quality_stages (id, organisation_id, code, name, description, status, sort_order)
+         VALUES ($1, $2, $3, $4, $5, 'active',
+           COALESCE($6::int, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM quality_stages WHERE organisation_id = $2)))`,
+        id,
+        tenant.organisationId,
+        input.code,
+        input.name,
+        input.description,
+        input.sortOrder ?? null
+      ),
+      auditStatement({
         organisationId: tenant.organisationId,
         userId: tenant.userId,
         action: 'quality_stage.created',
@@ -102,7 +91,7 @@ export async function addQualityStage(tenant: Tenant, input: NewStageInput): Pro
     ]);
   } catch (error) {
     // A concurrent add of the same code loses the unique constraint.
-    if (error instanceof Error && /UNIQUE/i.test(error.message)) {
+    if (error instanceof Error && /duplicate key|unique/i.test(error.message)) {
       throw new StageCodeTakenError(input.code);
     }
     throw error;
@@ -120,19 +109,16 @@ export async function updateQualityStage(
   const current = await getQualityStage(tenant, id);
   if (!current) return false;
   await tenant.db.batch([
-    tenant.db
-      .prepare(
-        `UPDATE quality_stages SET name = ?, description = ?, sort_order = ?
-           WHERE organisation_id = ? AND id = ?`
-      )
-      .bind(
-        input.name,
-        input.description,
-        input.sortOrder ?? current.sortOrder,
-        tenant.organisationId,
-        id
-      ),
-    auditStatement(tenant.db, {
+    sql(
+      `UPDATE quality_stages SET name = $1, description = $2, sort_order = $3
+         WHERE organisation_id = $4 AND id = $5`,
+      input.name,
+      input.description,
+      input.sortOrder ?? current.sortOrder,
+      tenant.organisationId,
+      id
+    ),
+    auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
       action: 'quality_stage.updated',
@@ -160,13 +146,14 @@ export async function setQualityStageActive(
   const status: StageStatus = active ? 'active' : 'inactive';
   if (current.status === status) return true;
   await tenant.db.batch([
-    tenant.db
-      .prepare(
-        `UPDATE quality_stages SET status = ?
-           WHERE organisation_id = ? AND id = ? AND status <> 'locked'`
-      )
-      .bind(status, tenant.organisationId, id),
-    auditStatement(tenant.db, {
+    sql(
+      `UPDATE quality_stages SET status = $1
+         WHERE organisation_id = $2 AND id = $3 AND status <> 'locked'`,
+      status,
+      tenant.organisationId,
+      id
+    ),
+    auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
       action: active ? 'quality_stage.activated' : 'quality_stage.deactivated',

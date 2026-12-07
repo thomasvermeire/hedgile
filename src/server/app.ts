@@ -1,4 +1,120 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { ZodError } from 'zod';
-import { calendarsApi } from './routes.js';
+import attachments from '../api/attachments.js';
+import books from '../api/books.js';
+import calendars from '../api/calendars.js';
+import companies from '../api/companies.js';
+import currencies from '../api/currencies.js';
+import laimon from '../api/laimon.js';
+import marketData from '../api/market-data.js';
+import markets from '../api/markets.js';
+import materials from '../api/materials.js';
+import parameters from '../api/parameters.js';
+import provenance from '../api/provenance.js';
+import qualityStages from '../api/quality-stages.js';
+import session from '../api/session.js';
+import settings from '../api/settings.js';
+import valuation from '../api/valuation.js';
+import authRoutes from '../auth/auth.routes.js';
+import { ConfigError, getConfig } from '../config/env.js';
+import { neonDb } from '../db/client.js';
+import { ForbiddenError } from '../tenancy/tenant.js';
+import { ValidationError } from '../utils/validation.js';
+import { createLogger } from '../utils/logger.js';
+import health from './health.js';
+import { requireTenant } from './tenant.js';
+import type { AppEnv, Deps } from './types.js';
+
+/** Zod issues as `{ field: message }` (the first message per field), the shape forms show. */
+function issuesOf(issues: readonly { path: PropertyKey[]; message: string }[]) {
+  const out: Record<string, string> = {};
+  for (const issue of issues) {
+    const field = issue.path.map(String).join('.') || 'form';
+    out[field] ??= issue.message;
+  }
+  return out;
+}
+
+const defaultDeps: Deps = {
+  db: (env) => neonDb(env.DATABASE_URL),
+  fetch: globalThis.fetch.bind(globalThis),
+  now: () => new Date(),
+};
+
+/** All signed-in JSON APIs, each behind `requireTenant`. */
+function apiApp(): Hono<AppEnv> {
+  const api = new Hono<AppEnv>();
+  api.use('*', requireTenant);
+  api.route('/session', session);
+  api.route('/settings', settings);
+  api.route('/books', books);
+  api.route('/markets', markets);
+  api.route('/calendars', calendars);
+  api.route('/currencies', currencies);
+  api.route('/quality-stages', qualityStages);
+  api.route('/parameters', parameters);
+  api.route('/valuation', valuation);
+  api.route('/companies', companies);
+  api.route('/materials', materials);
+  api.route('/market-data', marketData);
+  api.route('/laimon', laimon);
+  api.route('/provenance', provenance);
+  return api;
+}
+
+/**
+ * The Worker's Hono app. Dependencies (database, outbound fetch, clock) are injectable so tests
+ * run the real app against PGlite and a fake LaimonID.
+ */
+export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
+  const deps: Deps = { ...defaultDeps, ...overrides };
+  const app = new Hono<AppEnv>();
+
+  app.use('*', async (c, next) => {
+    let config;
+    try {
+      config = getConfig(c.env);
+    } catch (error) {
+      if (!(error instanceof ConfigError)) throw error;
+      createLogger('error').error('Hedgile is not configured', { problems: error.problems });
+      return c.json({ error: 'config', settings: error.problems.map((p) => p.setting) }, 503);
+    }
+    c.set('deps', deps);
+    c.set('config', config);
+    c.set('logger', createLogger(config.LOG_LEVEL));
+    c.set('db', deps.db(c.env));
+    await next();
+    return undefined;
+  });
+
+  app.route('/health', health);
+  app.route('/auth', authRoutes);
+  app.route('/api', apiApp());
+  app.use('/attachments/*', requireTenant);
+  app.route('/attachments', attachments);
+
+  app.notFound((c) => c.json({ error: 'not_found' }, 404));
+
+  app.onError((error, c) => {
+    if (error instanceof ZodError) {
+      return c.json({ error: 'invalid', issues: issuesOf(error.issues) }, 400);
+    }
+    if (error instanceof ValidationError) {
+      return c.json({ error: 'invalid', issues: issuesOf(error.issues) }, 400);
+    }
+    if (error instanceof ForbiddenError) {
+      return c.json({ error: 'forbidden', message: error.message }, 403);
+    }
+    if (error instanceof HTTPException) return error.getResponse();
+    const logger = c.get('logger') ?? createLogger('error');
+    logger.error('Unhandled error', {
+      method: c.req.method,
+      path: new URL(c.req.url).pathname,
+      error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+    });
+    return c.json({ error: 'internal' }, 500);
+  });
+
+  return app;
+}

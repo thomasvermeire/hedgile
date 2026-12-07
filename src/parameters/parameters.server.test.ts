@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ForbiddenError, type Tenant } from '../tenancy/tenant';
 import { seedOrgWithUser } from '../test/context';
-import { createTestD1 } from '../test/d1';
+import { createTestDb, type TestDb } from '../test/db';
 import {
   getParameter,
   InvalidParameterError,
@@ -12,7 +12,7 @@ import {
 
 const KEY = 'three_way_match_tolerance_pct';
 
-function tenant(db: D1Database, role: 'admin' | 'user', userId = 'u_h'): Tenant {
+function tenant(db: TestDb, role: 'admin' | 'user', userId = 'u_h'): Tenant {
   return {
     db,
     organisationId: 'org_hedgile',
@@ -25,10 +25,10 @@ function tenant(db: D1Database, role: 'admin' | 'user', userId = 'u_h'): Tenant 
 }
 
 describe('organisation parameters', () => {
-  let db: D1Database;
+  let db: TestDb;
 
   beforeEach(async () => {
-    db = createTestD1();
+    db = await createTestDb();
     await seedOrgWithUser(db, {
       orgId: 'org_hedgile',
       orgName: 'Hedgile',
@@ -36,24 +36,24 @@ describe('organisation parameters', () => {
       email: 'h@x.test',
       role: 'admin',
     });
-    await db.prepare("UPDATE users SET name = 'Hanna' WHERE id = 'u_h'").run();
+    await db.execute("UPDATE users SET name = 'Hanna' WHERE id = 'u_h'");
   });
 
   it('defaults to 5% with no stored row', async () => {
-    await db.prepare('DELETE FROM organisation_parameters').run();
-    const row = await db
-      .prepare('SELECT COUNT(*) AS n FROM organisation_parameters WHERE organisation_id = ?')
-      .bind('org_hedgile')
-      .first<{ n: number }>();
+    await db.execute('DELETE FROM organisation_parameters');
+    const row = await db.first<{ n: number }>(
+      'SELECT COUNT(*)::int AS n FROM organisation_parameters WHERE organisation_id = $1',
+      ['org_hedgile']
+    );
     expect(row?.n).toBe(0);
     expect(await threeWayMatchTolerance(tenant(db, 'user'))).toBe(5);
   });
 
   it('reads the stored value, which the migration seeds as 5', async () => {
-    const seeded = await db
-      .prepare('SELECT value FROM organisation_parameters WHERE organisation_id = ? AND key = ?')
-      .bind('org_hedgile', KEY)
-      .first<{ value: string }>();
+    const seeded = await db.first<{ value: string }>(
+      'SELECT value FROM organisation_parameters WHERE organisation_id = $1 AND key = $2',
+      ['org_hedgile', KEY]
+    );
     expect(seeded?.value).toBe('5');
     expect(await getParameter(tenant(db, 'user'), KEY)).toBe(5);
   });
@@ -73,10 +73,10 @@ describe('organisation parameters', () => {
     });
     expect(history[1]).toMatchObject({ oldValue: 5, newValue: 7.5 });
     expect(history[0]?.at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
-    const stored = await db
-      .prepare('SELECT value, updated_by AS by FROM organisation_parameters WHERE key = ?')
-      .bind(KEY)
-      .first<{ value: string; by: string }>();
+    const stored = await db.first<{ value: string; by: string }>(
+      'SELECT value, updated_by AS by FROM organisation_parameters WHERE key = $1',
+      [KEY]
+    );
     expect(stored).toEqual({ value: '3', by: 'u_h' });
   });
 
@@ -110,10 +110,7 @@ describe('organisation parameters', () => {
     expect(await threeWayMatchTolerance(reader)).toBe(5);
     await setParameter(tenant(db, 'admin'), KEY, 2);
     expect(await threeWayMatchTolerance(reader)).toBe(2);
-    await db
-      .prepare('UPDATE organisation_parameters SET value = ? WHERE key = ?')
-      .bind('11', KEY)
-      .run();
+    await db.execute('UPDATE organisation_parameters SET value = $1 WHERE key = $2', ['11', KEY]);
     expect(await threeWayMatchTolerance(reader)).toBe(11);
   });
 });

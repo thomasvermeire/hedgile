@@ -44,10 +44,7 @@ describe('test mode setting', () => {
       "SELECT details FROM audit_log WHERE action = 'organisation.test_mode_changed' AND organisation_id = $1 ORDER BY created_at, ctid",
       ['org_hedgile']
     );
-    expect(rows.map((r) => r.details)).toEqual([
-      { testMode: true },
-      { testMode: false },
-    ]);
+    expect(rows.map((r) => r.details)).toEqual([{ testMode: true }, { testMode: false }]);
   });
 
   it('a user who is not an admin cannot change it', async () => {

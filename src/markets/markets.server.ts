@@ -39,41 +39,33 @@ interface ReferenceRow {
   name: string;
   source: string;
   sourceType: MetalReferenceView['sourceType'];
-  active: number;
+  active: boolean;
 }
 
-const referenceColumns = `id, metal_id AS metalId, name, source, source_type AS sourceType, active`;
-
-function toReference(row: ReferenceRow): MetalReferenceView {
-  return { ...row, active: row.active === 1 };
-}
+const referenceColumns = `id, metal_id AS "metalId", name, source, source_type AS "sourceType", active`;
 
 /** Every metal of the organisation with its references; book metals first. */
 export async function listMetals(tenant: Tenant): Promise<MetalView[]> {
   const [metals, references] = await Promise.all([
-    tenant.db
-      .prepare(
-        `SELECT m.id, m.symbol, m.name,
-           EXISTS (SELECT 1 FROM book_metals b WHERE b.organisation_id = m.organisation_id AND b.metal_id = m.id) AS isBook
-         FROM metals m WHERE m.organisation_id = ?
-         ORDER BY isBook DESC, m.name`
-      )
-      .bind(tenant.organisationId)
-      .all<{ id: string; symbol: string; name: string; isBook: number }>(),
-    tenant.db
-      .prepare(
-        `SELECT ${referenceColumns} FROM metal_references
-         WHERE organisation_id = ? AND metal_id IS NOT NULL ORDER BY name`
-      )
-      .bind(tenant.organisationId)
-      .all<ReferenceRow>(),
+    tenant.db.query<{ id: string; symbol: string; name: string; isBook: boolean }>(
+      `SELECT m.id, m.symbol, m.name,
+         EXISTS (SELECT 1 FROM book_metals b WHERE b.organisation_id = m.organisation_id AND b.metal_id = m.id) AS "isBook"
+       FROM metals m WHERE m.organisation_id = $1
+       ORDER BY "isBook" DESC, m.name`,
+      [tenant.organisationId]
+    ),
+    tenant.db.query<ReferenceRow>(
+      `SELECT ${referenceColumns} FROM metal_references
+       WHERE organisation_id = $1 AND metal_id IS NOT NULL ORDER BY name`,
+      [tenant.organisationId]
+    ),
   ]);
-  return metals.results.map((m) => ({
+  return metals.map((m) => ({
     id: m.id,
     symbol: m.symbol,
     name: m.name,
-    isBook: m.isBook === 1,
-    references: references.results.filter((r) => r.metalId === m.id).map(toReference),
+    isBook: m.isBook,
+    references: references.filter((r) => r.metalId === m.id),
   }));
 }
 
@@ -85,14 +77,11 @@ export async function getMetalReference(
   tenant: Tenant,
   id: string
 ): Promise<MetalReferenceView | null> {
-  const row = await tenant.db
-    .prepare(
-      `SELECT ${referenceColumns} FROM metal_references
-       WHERE organisation_id = ? AND id = ? AND metal_id IS NOT NULL`
-    )
-    .bind(tenant.organisationId, id)
-    .first<ReferenceRow>();
-  return row ? toReference(row) : null;
+  return tenant.db.first<ReferenceRow>(
+    `SELECT ${referenceColumns} FROM metal_references
+     WHERE organisation_id = $1 AND id = $2 AND metal_id IS NOT NULL`,
+    [tenant.organisationId, id]
+  );
 }
 
 /**
@@ -101,18 +90,16 @@ export async function getMetalReference(
  */
 export async function metalUsage(tenant: Tenant, metalId: string): Promise<string[]> {
   const reasons: string[] = [];
-  const book = await tenant.db
-    .prepare('SELECT id FROM book_metals WHERE organisation_id = ? AND metal_id = ?')
-    .bind(tenant.organisationId, metalId)
-    .first();
+  const book = await tenant.db.first(
+    'SELECT id FROM book_metals WHERE organisation_id = $1 AND metal_id = $2',
+    [tenant.organisationId, metalId]
+  );
   if (book) reasons.push('It is a book metal (Settings > Books).');
-  const { results } = await tenant.db
-    .prepare(
-      `SELECT name FROM metal_references
-       WHERE organisation_id = ? AND metal_id = ? AND active = 1 ORDER BY name`
-    )
-    .bind(tenant.organisationId, metalId)
-    .all<{ name: string }>();
+  const results = await tenant.db.query<{ name: string }>(
+    `SELECT name FROM metal_references
+     WHERE organisation_id = $1 AND metal_id = $2 AND active = TRUE ORDER BY name`,
+    [tenant.organisationId, metalId]
+  );
   if (results.length > 0) {
     reasons.push(
       `It has active ${results.length === 1 ? 'reference' : 'references'}: ${results
@@ -128,10 +115,10 @@ async function assertMetalFree(
   input: { symbol?: string; name?: string },
   exceptId?: string
 ): Promise<void> {
-  const { results } = await tenant.db
-    .prepare('SELECT id, symbol, name FROM metals WHERE organisation_id = ?')
-    .bind(tenant.organisationId)
-    .all<{ id: string; symbol: string; name: string }>();
+  const results = await tenant.db.query<{ id: string; symbol: string; name: string }>(
+    'SELECT id, symbol, name FROM metals WHERE organisation_id = $1',
+    [tenant.organisationId]
+  );
   for (const m of results) {
     if (m.id === exceptId) continue;
     if (input.symbol && m.symbol.toLowerCase() === input.symbol.toLowerCase()) {
@@ -149,10 +136,14 @@ export async function createMetal(tenant: Tenant, input: MetalInput): Promise<st
   await assertMetalFree(tenant, input);
   const id = newId('mtl');
   await tenant.db.batch([
-    tenant.db
-      .prepare('INSERT INTO metals (id, organisation_id, symbol, name) VALUES (?, ?, ?, ?)')
-      .bind(id, tenant.organisationId, input.symbol, input.name),
-    auditStatement(tenant.db, {
+    sql(
+      'INSERT INTO metals (id, organisation_id, symbol, name) VALUES ($1, $2, $3, $4)',
+      id,
+      tenant.organisationId,
+      input.symbol,
+      input.name
+    ),
+    auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
       action: 'metal.created',
@@ -171,14 +162,20 @@ export async function renameMetal(tenant: Tenant, id: string, name: string): Pro
   if (!metal) return false;
   await assertMetalFree(tenant, { name }, id);
   await tenant.db.batch([
-    tenant.db
-      .prepare('UPDATE metals SET name = ? WHERE organisation_id = ? AND id = ?')
-      .bind(name, tenant.organisationId, id),
+    sql(
+      'UPDATE metals SET name = $1 WHERE organisation_id = $2 AND id = $3',
+      name,
+      tenant.organisationId,
+      id
+    ),
     // The menu lists references by metal name.
-    tenant.db
-      .prepare('UPDATE metal_references SET metal = ? WHERE organisation_id = ? AND metal_id = ?')
-      .bind(name, tenant.organisationId, id),
-    auditStatement(tenant.db, {
+    sql(
+      'UPDATE metal_references SET metal = $1 WHERE organisation_id = $2 AND metal_id = $3',
+      name,
+      tenant.organisationId,
+      id
+    ),
+    auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
       action: 'metal.renamed',
@@ -201,13 +198,13 @@ export async function deleteMetal(tenant: Tenant, id: string): Promise<boolean> 
   const reasons = await metalUsage(tenant, id);
   if (reasons.length > 0) throw new MetalInUseError(metal.name, reasons);
   await tenant.db.batch([
-    tenant.db
-      .prepare('DELETE FROM metal_references WHERE organisation_id = ? AND metal_id = ?')
-      .bind(tenant.organisationId, id),
-    tenant.db
-      .prepare('DELETE FROM metals WHERE organisation_id = ? AND id = ?')
-      .bind(tenant.organisationId, id),
-    auditStatement(tenant.db, {
+    sql(
+      'DELETE FROM metal_references WHERE organisation_id = $1 AND metal_id = $2',
+      tenant.organisationId,
+      id
+    ),
+    sql('DELETE FROM metals WHERE organisation_id = $1 AND id = $2', tenant.organisationId, id),
+    auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
       action: 'metal.deleted',
@@ -224,10 +221,10 @@ async function assertReferenceNameFree(
   name: string,
   exceptId?: string
 ): Promise<void> {
-  const { results } = await tenant.db
-    .prepare('SELECT id FROM metal_references WHERE organisation_id = ? AND lower(name) = lower(?)')
-    .bind(tenant.organisationId, name)
-    .all<{ id: string }>();
+  const results = await tenant.db.query<{ id: string }>(
+    'SELECT id FROM metal_references WHERE organisation_id = $1 AND lower(name) = lower($2)',
+    [tenant.organisationId, name]
+  );
   if (results.some((r) => r.id !== exceptId)) {
     throw new DuplicateError('name', `A reference called ${name} already exists`);
   }
@@ -245,22 +242,19 @@ export async function addReference(
   await assertReferenceNameFree(tenant, input.name);
   const id = newId('ref');
   await tenant.db.batch([
-    tenant.db
-      .prepare(
-        `INSERT INTO metal_references (id, organisation_id, metal, metal_id, name, source, source_type, active)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .bind(
-        id,
-        tenant.organisationId,
-        metal.name,
-        metalId,
-        input.name,
-        input.source,
-        input.sourceType,
-        input.active ? 1 : 0
-      ),
-    auditStatement(tenant.db, {
+    sql(
+      `INSERT INTO metal_references (id, organisation_id, metal, metal_id, name, source, source_type, active)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      id,
+      tenant.organisationId,
+      metal.name,
+      metalId,
+      input.name,
+      input.source,
+      input.sourceType,
+      input.active
+    ),
+    auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
       action: 'metal_reference.created',
@@ -283,20 +277,17 @@ export async function updateReference(
   if (!before) return false;
   await assertReferenceNameFree(tenant, input.name, id);
   await tenant.db.batch([
-    tenant.db
-      .prepare(
-        `UPDATE metal_references SET name = ?, source = ?, source_type = ?, active = ?
-         WHERE organisation_id = ? AND id = ?`
-      )
-      .bind(
-        input.name,
-        input.source,
-        input.sourceType,
-        input.active ? 1 : 0,
-        tenant.organisationId,
-        id
-      ),
-    auditStatement(tenant.db, {
+    sql(
+      `UPDATE metal_references SET name = $1, source = $2, source_type = $3, active = $4
+       WHERE organisation_id = $5 AND id = $6`,
+      input.name,
+      input.source,
+      input.sourceType,
+      input.active,
+      tenant.organisationId,
+      id
+    ),
+    auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
       action: 'metal_reference.updated',

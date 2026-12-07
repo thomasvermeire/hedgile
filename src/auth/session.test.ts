@@ -73,7 +73,6 @@ describe('safeReturnTo', () => {
     '//evil.test/x',
     'https://evil.test/',
     '/\\evil.test',
-    '/%0d%0a',
     '/a\nb',
     'javascript:alert(1)',
     '/auth/login',

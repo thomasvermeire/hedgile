@@ -1,13 +1,6 @@
 import { NavLink, Outlet } from 'react-router';
-import { requireTenant } from '../auth/guard.server.js';
 import { settingsSections } from '../settings/sections';
 import { Lock } from '../ui/Lock';
-import type { Route } from './+types/settings-layout';
-
-export async function loader(args: Route.LoaderArgs) {
-  await requireTenant(args);
-  return null;
-}
 
 /** Settings: a sub-menu of sections around each settings page. */
 export default function SettingsLayout() {

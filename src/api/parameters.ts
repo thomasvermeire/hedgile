@@ -1,0 +1,55 @@
+import { Hono } from 'hono';
+import { z } from 'zod';
+import {
+  getParameter,
+  InvalidParameterError,
+  parameterHistory,
+  setParameter,
+} from '../parameters/parameters.server.js';
+import {
+  isParameterKey,
+  parameterDefinitions,
+  parameterKeys,
+} from '../parameters/registry.js';
+import { badRequest, notFound } from '../server/http.js';
+import type { AppEnv } from '../server/types.js';
+import { parseJson } from '../server/validate.js';
+
+const api = new Hono<AppEnv>();
+
+const valueInput = z.object({ value: z.union([z.string(), z.number()]) });
+
+/** Every parameter with its current value (as text) and history, newest change first. */
+api.get('/', async (c) => {
+  const tenant = c.var.tenant;
+  const parameters = await Promise.all(
+    parameterKeys.map(async (key) => {
+      const def = parameterDefinitions[key];
+      return {
+        key,
+        label: def.label,
+        description: def.description,
+        unit: def.unit,
+        value: String(await getParameter(tenant, key)),
+        history: await parameterHistory(tenant, key),
+      };
+    })
+  );
+  return c.json({ parameters, isAdmin: tenant.role === 'admin' });
+});
+
+/** Admin only. Body `{ value }`; an invalid value answers 400 with the message on the key. */
+api.put('/:key', async (c) => {
+  const key = c.req.param('key');
+  if (!isParameterKey(key)) throw notFound('Unknown parameter');
+  const { value } = await parseJson(c, valueInput);
+  try {
+    const stored = await setParameter(c.var.tenant, key, value);
+    return c.json({ key, value: String(stored) });
+  } catch (error) {
+    if (error instanceof InvalidParameterError) badRequest(error.key, error.message);
+    throw error;
+  }
+});
+
+export default api;

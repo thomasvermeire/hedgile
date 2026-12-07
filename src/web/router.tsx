@@ -1,0 +1,86 @@
+import {
+  createBrowserRouter,
+  type ActionFunction,
+  type LoaderFunction,
+  type RouteObject,
+} from 'react-router';
+import type { ComponentType } from 'react';
+import { Root, RootErrorBoundary, RootHydrateFallback } from './root';
+
+/** What every page module in src/routes may export. */
+interface PageModule {
+  default: ComponentType;
+  loader?: LoaderFunction;
+  action?: ActionFunction;
+  ErrorBoundary?: ComponentType;
+  handle?: unknown;
+}
+
+/** A route whose page module is loaded on demand (one chunk per page). */
+function page(load: () => Promise<PageModule>): Pick<RouteObject, 'lazy'> {
+  return {
+    lazy: async () => {
+      const { default: Component, loader, action, ErrorBoundary, handle } = await load();
+      return { Component, loader, action, ErrorBoundary, handle };
+    },
+  };
+}
+
+export const routes: RouteObject[] = [
+  {
+    path: '/',
+    Component: Root,
+    ErrorBoundary: RootErrorBoundary,
+    HydrateFallback: RootHydrateFallback,
+    children: [
+      // Signed-out page: outside the app shell (no session needed)
+      { path: 'auth/signed-out', ...page(() => import('../routes/auth.signed-out')) },
+
+      // Signed in: the app shell (menu + Laimon panel) around every page
+      {
+        ...page(() => import('../routes/app-layout')),
+        children: [
+          { index: true, ...page(() => import('../routes/home')) },
+          {
+            path: 'settings',
+            ...page(() => import('../routes/settings-layout')),
+            children: [
+              { index: true, ...page(() => import('../routes/settings')) },
+              { path: 'books', ...page(() => import('../routes/settings.books')) },
+              { path: 'markets', ...page(() => import('../routes/settings.markets')) },
+              { path: 'calendars', ...page(() => import('../routes/settings.calendars')) },
+              { path: 'currencies', ...page(() => import('../routes/settings.currencies')) },
+              { path: 'units', ...page(() => import('../routes/settings.units')) },
+              {
+                path: 'quality-stages',
+                ...page(() => import('../routes/settings.quality-stages')),
+              },
+              { path: 'parameters', ...page(() => import('../routes/settings.parameters')) },
+              { path: 'connections', ...page(() => import('../routes/settings.connections')) },
+              { path: 'ledgers', ...page(() => import('../routes/settings.ledgers')) },
+              { path: 'valuation', ...page(() => import('../routes/settings.valuation')) },
+            ],
+          },
+          { path: 'account', ...page(() => import('../routes/account')) },
+          {
+            path: 'master-data/companies',
+            ...page(() => import('../routes/master-data.companies')),
+          },
+          {
+            path: 'master-data/materials',
+            ...page(() => import('../routes/master-data.materials')),
+          },
+          {
+            path: 'market-data/metals/:referenceId',
+            ...page(() => import('../routes/market-data.metal')),
+          },
+          { path: 'laimon/drafts/:draftId', ...page(() => import('../routes/laimon.draft')) },
+          { path: 'releases', ...page(() => import('../routes/releases')) },
+          { path: '*', ...page(() => import('../routes/module-placeholder')) },
+        ],
+      },
+    ],
+  },
+];
+
+export const router = createBrowserRouter(routes);

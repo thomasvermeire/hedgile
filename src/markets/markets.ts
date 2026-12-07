@@ -52,10 +52,10 @@ export const referenceInput = z.object({
   name: z.string().trim().min(1, 'Enter a name').max(200),
   source: z.string().trim().min(1, 'Enter the publisher, e.g. LME').max(100),
   sourceType: z.enum('Choose Manual, Upload or Connection'),
+  // A checkbox ('on') from a form, or a boolean from the JSON API.
   active: z
-    .string()
+    .union([z.boolean(), z.string()])
     .optional()
-    .transform((v) => v === 'on' || v === '1' || v === 'true'),
+    .transform((v) => v === true || v === 'on' || v === '1' || v === 'true'),
 });
 export type ReferenceInput = z.infer<typeof referenceInput>;
-

@@ -8,20 +8,15 @@ export interface MetalReferenceRow {
 }
 
 export async function listActiveReferences(tenant: Tenant): Promise<MetalReferenceRow[]> {
-  const { results } = await tenant.db
-    .prepare(
-      'SELECT id, metal, name, source FROM metal_references WHERE organisation_id = ? AND active = 1 ORDER BY metal, name'
-    )
-    .bind(tenant.organisationId)
-    .all<MetalReferenceRow>();
-  return results;
+  return tenant.db.query<MetalReferenceRow>(
+    'SELECT id, metal, name, source FROM metal_references WHERE organisation_id = $1 AND active = TRUE ORDER BY metal, name',
+    [tenant.organisationId]
+  );
 }
 
 export async function getReference(tenant: Tenant, id: string): Promise<MetalReferenceRow | null> {
-  return tenant.db
-    .prepare(
-      'SELECT id, metal, name, source FROM metal_references WHERE organisation_id = ? AND id = ?'
-    )
-    .bind(tenant.organisationId, id)
-    .first<MetalReferenceRow>();
+  return tenant.db.first<MetalReferenceRow>(
+    'SELECT id, metal, name, source FROM metal_references WHERE organisation_id = $1 AND id = $2',
+    [tenant.organisationId, id]
+  );
 }

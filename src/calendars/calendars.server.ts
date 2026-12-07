@@ -1,9 +1,13 @@
-import { z } from 'zod';
+import type { z } from 'zod';
 import { auditStatement } from '../db/audit.js';
+import { sql, type Statement } from '../db/client.js';
 import { newId } from '../db/ids.js';
 import { requireAdmin, type Tenant } from '../tenancy/tenant.js';
-import { isIsoDate } from '../posting/dates.js';
+import { weekdaysInput, type HolidayInput } from './inputs.js';
 import { parseWeekdays, type PublicationCalendar } from './publication-days.js';
+
+export { holidayInput, weekdaysInput } from './inputs.js';
+export type { HolidayInput } from './inputs.js';
 
 export interface Holiday {
   date: string;
@@ -27,24 +31,6 @@ export class HolidayExistsError extends Error {
   }
 }
 
-export const weekdaysInput = z.object({
-  weekdays: z
-    .array(z.coerce.number().int().min(1).max(7))
-    .min(1, 'Choose at least one weekday')
-    .transform((days) => [...new Set(days)].sort((a, b) => a - b)),
-});
-
-export const holidayInput = z.object({
-  date: z.string().trim().refine(isIsoDate, 'Enter a valid date (YYYY-MM-DD)'),
-  name: z
-    .string()
-    .trim()
-    .max(100)
-    .optional()
-    .transform((v) => (v ? v : null)),
-});
-export type HolidayInput = z.infer<typeof holidayInput>;
-
 interface CalendarRow {
   referenceId: string;
   referenceName: string;
@@ -52,24 +38,22 @@ interface CalendarRow {
   weekdays: string | null;
 }
 
-const calendarSelect = `SELECT r.id AS referenceId, r.name AS referenceName, r.metal AS metal,
+const calendarSelect = `SELECT r.id AS "referenceId", r.name AS "referenceName", r.metal AS metal,
          c.weekdays AS weekdays
        FROM metal_references r
        LEFT JOIN publication_calendars c
          ON c.metal_reference_id = r.id AND c.organisation_id = r.organisation_id
-       WHERE r.organisation_id = ?`;
+       WHERE r.organisation_id = $1`;
 
 async function withHolidays(tenant: Tenant, rows: CalendarRow[]): Promise<ReferenceCalendar[]> {
-  const { results } = await tenant.db
-    .prepare(
-      `SELECT c.metal_reference_id AS referenceId, h.date AS date, h.name AS name
-         FROM publication_holidays h
-         JOIN publication_calendars c ON c.id = h.calendar_id AND c.organisation_id = h.organisation_id
-        WHERE h.organisation_id = ?
-        ORDER BY h.date`
-    )
-    .bind(tenant.organisationId)
-    .all<Holiday & { referenceId: string }>();
+  const results = await tenant.db.query<Holiday & { referenceId: string }>(
+    `SELECT c.metal_reference_id AS "referenceId", h.date AS date, h.name AS name
+       FROM publication_holidays h
+       JOIN publication_calendars c ON c.id = h.calendar_id AND c.organisation_id = h.organisation_id
+      WHERE h.organisation_id = $1
+      ORDER BY h.date`,
+    [tenant.organisationId]
+  );
   return rows.map((row) => {
     const holidayList = results
       .filter((h) => h.referenceId === row.referenceId)
@@ -87,11 +71,11 @@ async function withHolidays(tenant: Tenant, rows: CalendarRow[]): Promise<Refere
 
 /** The calendar of every active metal reference of the organisation (empty until one is set). */
 export async function listCalendars(tenant: Tenant): Promise<ReferenceCalendar[]> {
-  const { results } = await tenant.db
-    .prepare(`${calendarSelect} AND r.active = 1 ORDER BY r.metal, r.name`)
-    .bind(tenant.organisationId)
-    .all<CalendarRow>();
-  return withHolidays(tenant, results);
+  const rows = await tenant.db.query<CalendarRow>(
+    `${calendarSelect} AND r.active = TRUE ORDER BY r.metal, r.name`,
+    [tenant.organisationId]
+  );
+  return withHolidays(tenant, rows);
 }
 
 /** One reference's calendar; null when the reference is not in this organisation. */
@@ -99,31 +83,33 @@ export async function getCalendar(
   tenant: Tenant,
   referenceId: string
 ): Promise<ReferenceCalendar | null> {
-  const row = await tenant.db
-    .prepare(`${calendarSelect} AND r.id = ?`)
-    .bind(tenant.organisationId, referenceId)
-    .first<CalendarRow>();
+  const row = await tenant.db.first<CalendarRow>(`${calendarSelect} AND r.id = $2`, [
+    tenant.organisationId,
+    referenceId,
+  ]);
   if (!row) return null;
   const [calendar] = await withHolidays(tenant, [row]);
   return calendar ?? null;
 }
 
 async function referenceExists(tenant: Tenant, referenceId: string): Promise<boolean> {
-  const row = await tenant.db
-    .prepare('SELECT 1 FROM metal_references WHERE organisation_id = ? AND id = ?')
-    .bind(tenant.organisationId, referenceId)
-    .first();
+  const row = await tenant.db.first(
+    'SELECT 1 FROM metal_references WHERE organisation_id = $1 AND id = $2',
+    [tenant.organisationId, referenceId]
+  );
   return row !== null;
 }
 
 /** Creates the reference's calendar row if it has none yet (inside a batch). */
-function ensureCalendar(tenant: Tenant, referenceId: string): D1PreparedStatement {
-  return tenant.db
-    .prepare(
-      `INSERT OR IGNORE INTO publication_calendars (id, organisation_id, metal_reference_id, weekdays)
-       VALUES (?, ?, ?, '')`
-    )
-    .bind(newId('cal'), tenant.organisationId, referenceId);
+function ensureCalendar(tenant: Tenant, referenceId: string): Statement {
+  return sql(
+    `INSERT INTO publication_calendars (id, organisation_id, metal_reference_id, weekdays)
+     VALUES ($1, $2, $3, '')
+     ON CONFLICT DO NOTHING`,
+    newId('cal'),
+    tenant.organisationId,
+    referenceId
+  );
 }
 
 /** Admin only. Returns false when the reference is not in this organisation. */
@@ -137,12 +123,13 @@ export async function setWeekdays(
   const weekdays = input.weekdays.join(',');
   await tenant.db.batch([
     ensureCalendar(tenant, referenceId),
-    tenant.db
-      .prepare(
-        'UPDATE publication_calendars SET weekdays = ? WHERE organisation_id = ? AND metal_reference_id = ?'
-      )
-      .bind(weekdays, tenant.organisationId, referenceId),
-    auditStatement(tenant.db, {
+    sql(
+      'UPDATE publication_calendars SET weekdays = $1 WHERE organisation_id = $2 AND metal_reference_id = $3',
+      weekdays,
+      tenant.organisationId,
+      referenceId
+    ),
+    auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
       action: 'calendar.weekdays_changed',
@@ -169,14 +156,17 @@ export async function addHoliday(
   if (calendar.holidays.includes(input.date)) throw new HolidayExistsError();
   await tenant.db.batch([
     ensureCalendar(tenant, referenceId),
-    tenant.db
-      .prepare(
-        `INSERT INTO publication_holidays (id, organisation_id, calendar_id, date, name)
-         SELECT ?, organisation_id, id, ?, ? FROM publication_calendars
-          WHERE organisation_id = ? AND metal_reference_id = ?`
-      )
-      .bind(newId('hol'), input.date, input.name, tenant.organisationId, referenceId),
-    auditStatement(tenant.db, {
+    sql(
+      `INSERT INTO publication_holidays (id, organisation_id, calendar_id, date, name)
+       SELECT $1, organisation_id, id, $2, $3 FROM publication_calendars
+        WHERE organisation_id = $4 AND metal_reference_id = $5`,
+      newId('hol'),
+      input.date,
+      input.name,
+      tenant.organisationId,
+      referenceId
+    ),
+    auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
       action: 'calendar.holiday_added',
@@ -198,15 +188,17 @@ export async function removeHoliday(
   const calendar = await getCalendar(tenant, referenceId);
   if (!calendar?.holidays.includes(date)) return false;
   await tenant.db.batch([
-    tenant.db
-      .prepare(
-        `DELETE FROM publication_holidays
-          WHERE organisation_id = ? AND date = ?
-            AND calendar_id IN (SELECT id FROM publication_calendars
-                                 WHERE organisation_id = ? AND metal_reference_id = ?)`
-      )
-      .bind(tenant.organisationId, date, tenant.organisationId, referenceId),
-    auditStatement(tenant.db, {
+    sql(
+      `DELETE FROM publication_holidays
+        WHERE organisation_id = $1 AND date = $2
+          AND calendar_id IN (SELECT id FROM publication_calendars
+                               WHERE organisation_id = $3 AND metal_reference_id = $4)`,
+      tenant.organisationId,
+      date,
+      tenant.organisationId,
+      referenceId
+    ),
+    auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
       action: 'calendar.holiday_removed',

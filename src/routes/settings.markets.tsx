@@ -1,53 +1,53 @@
-import { data, Form, Link, redirect, useNavigation } from 'react-router';
-import { requireTenant } from '../auth/guard.server.js';
 import {
-  addReference,
-  createMetal,
-  deleteMetal,
-  DuplicateError,
-  getMetalReference,
-  listMetals,
-  MetalInUseError,
+  data,
+  Form,
+  Link,
+  redirect,
+  useActionData,
+  useLoaderData,
+  useNavigation,
+  type ActionFunctionArgs,
+  type LoaderFunctionArgs,
+} from 'react-router';
+import {
   metalInput,
   metalRenameInput,
   referenceInput,
-  renameMetal,
-  updateReference,
-} from '../markets/markets.server.js';
-import { sourceTypeOptions } from '../markets/markets';
+  sourceTypeOptions,
+  type MetalReferenceView,
+  type MetalView,
+} from '../markets/markets';
 import { MetalList } from '../markets/MetalList';
-import { ForbiddenError } from '../tenancy/tenant.js';
 import { Combobox } from '../ui/Combobox';
 import { Field } from '../ui/Field';
 import { parseForm } from '../utils/forms';
-import type { Route } from './+types/settings.markets';
+import { api, type FieldErrors } from '../web/api';
 
-export function meta() {
-  return [{ title: 'Markets · Settings · Hedgile' }];
-}
+export const handle = { title: 'Markets · Settings · Hedgile' };
 
-export async function loader(args: Route.LoaderArgs) {
-  const tenant = await requireTenant(args);
-  const url = new URL(args.request.url);
-  const metals = await listMetals(tenant);
+export async function loader({ request }: LoaderFunctionArgs) {
+  const url = new URL(request.url);
+  const { metals, isAdmin } = await api.get<{ metals: MetalView[]; isAdmin: boolean }>('/markets');
   const metalId = url.searchParams.get('metal');
   const referenceId = url.searchParams.get('reference');
   const addReferenceId = url.searchParams.get('addReference');
   const editingMetal = metalId ? (metals.find((m) => m.id === metalId) ?? null) : null;
-  const editingReference = referenceId ? await getMetalReference(tenant, referenceId) : null;
+  const editingReference = referenceId
+    ? (
+        await api.get<{ reference: MetalReferenceView }>(
+          `/markets/references/${encodeURIComponent(referenceId)}`
+        )
+      ).reference
+    : null;
   const referenceMetal = addReferenceId
     ? (metals.find((m) => m.id === addReferenceId) ?? null)
     : null;
-  if (
-    (metalId && !editingMetal) ||
-    (referenceId && !editingReference) ||
-    (addReferenceId && !referenceMetal)
-  ) {
+  if ((metalId && !editingMetal) || (addReferenceId && !referenceMetal)) {
     throw data('Not found', { status: 404 });
   }
   return {
     metals,
-    isAdmin: tenant.role === 'admin',
+    isAdmin,
     creating: url.searchParams.has('new'),
     editingMetal,
     editingReference,
@@ -55,58 +55,45 @@ export async function loader(args: Route.LoaderArgs) {
   };
 }
 
-export async function action(args: Route.ActionArgs) {
-  const tenant = await requireTenant(args);
-  const form = await args.request.formData();
+export async function action({ request }: ActionFunctionArgs) {
+  const form = await request.formData();
   const intent = form.get('intent');
   const id = form.get('id');
-  try {
-    if (intent === 'create-metal') {
-      const parsed = parseForm(metalInput, form);
-      if (!parsed.ok) return data({ errors: parsed.errors }, { status: 400 });
-      await createMetal(tenant, parsed.data);
-    } else if (intent === 'rename-metal') {
-      const parsed = parseForm(metalRenameInput, form);
-      if (!parsed.ok) return data({ errors: parsed.errors }, { status: 400 });
-      if (typeof id !== 'string' || !(await renameMetal(tenant, id, parsed.data.name))) {
-        throw data('Not found', { status: 404 });
-      }
-    } else if (intent === 'delete-metal') {
-      if (typeof id !== 'string' || !(await deleteMetal(tenant, id))) {
-        throw data('Not found', { status: 404 });
-      }
-    } else if (intent === 'save-reference') {
-      const parsed = parseForm(referenceInput, form);
-      if (!parsed.ok) return data({ errors: parsed.errors }, { status: 400 });
-      const metalId = form.get('metalId');
-      if (typeof id === 'string' && id) {
-        if (!(await updateReference(tenant, id, parsed.data))) {
-          throw data('Not found', { status: 404 });
-        }
-      } else if (
-        typeof metalId !== 'string' ||
-        !(await addReference(tenant, metalId, parsed.data))
-      ) {
-        throw data('Not found', { status: 404 });
-      }
+  let result;
+  if (intent === 'create-metal') {
+    const parsed = parseForm(metalInput, form);
+    if (!parsed.ok) return { errors: parsed.errors };
+    result = await api.post('/markets', parsed.data);
+  } else if (intent === 'rename-metal') {
+    const parsed = parseForm(metalRenameInput, form);
+    if (!parsed.ok) return { errors: parsed.errors };
+    if (typeof id !== 'string') throw data('Not found', { status: 404 });
+    result = await api.put(`/markets/${encodeURIComponent(id)}`, parsed.data);
+  } else if (intent === 'delete-metal') {
+    if (typeof id !== 'string') throw data('Not found', { status: 404 });
+    result = await api.del(`/markets/${encodeURIComponent(id)}`);
+  } else if (intent === 'save-reference') {
+    const parsed = parseForm(referenceInput, form);
+    if (!parsed.ok) return { errors: parsed.errors };
+    const metalId = form.get('metalId');
+    if (typeof id === 'string' && id) {
+      result = await api.put(`/markets/references/${encodeURIComponent(id)}`, parsed.data);
+    } else if (typeof metalId === 'string') {
+      result = await api.post(`/markets/${encodeURIComponent(metalId)}/references`, parsed.data);
     } else {
-      throw data('Unknown action', { status: 400 });
+      throw data('Not found', { status: 404 });
     }
-  } catch (error) {
-    if (error instanceof ForbiddenError) throw data(error.message, { status: 403 });
-    if (error instanceof MetalInUseError) {
-      return data({ errors: { delete: error.message } }, { status: 400 });
-    }
-    if (error instanceof DuplicateError) {
-      return data({ errors: { [error.field]: error.message } }, { status: 400 });
-    }
-    throw error;
+  } else {
+    throw data('Unknown action', { status: 400 });
   }
+  if (!result.ok) return { errors: result.errors };
   return redirect('/settings/markets');
 }
 
-export default function Markets({ loaderData, actionData }: Route.ComponentProps) {
-  const { metals, isAdmin, creating, editingMetal, editingReference, referenceMetal } = loaderData;
+export default function Markets() {
+  const { metals, isAdmin, creating, editingMetal, editingReference, referenceMetal } =
+    useLoaderData<typeof loader>();
+  const actionData = useActionData<{ errors: FieldErrors }>();
   const errors: Partial<Record<string, string>> = actionData?.errors ?? {};
   const busy = useNavigation().state === 'submitting';
   const showPanel = isAdmin && (creating || editingMetal || editingReference || referenceMetal);
