@@ -57,7 +57,7 @@ pnpm dev                              # http://localhost:5173
 
 Tests need no database: they run the real migrations on PGlite in memory.
 
-Signing in needs the LaimonID settings below. The Hedgile LaimonID pool at Laimonade is not active yet, so these values are not known; until they are set, `/auth/login` answers "Sign-in is not configured yet". Once they are set, the first sign-in with `BOOTSTRAP_ADMIN_EMAIL` (a verified email) makes that person admin of Hedgile.
+Signing in uses the Hedgile LaimonID pool (`https://hedgile.laimonid.dev`) and its "Hedgile" web app, whose values are in `wrangler.jsonc` and `.env.example`; `http://localhost:5173/auth/callback` is registered for local sign-in. The first sign-in with `BOOTSTRAP_ADMIN_EMAIL` (a verified email) makes that person admin of Hedgile. Without the LaimonID settings, `/auth/login` answers "Sign-in is not configured yet".
 
 ## Settings
 
@@ -69,8 +69,8 @@ Plain settings are `vars` in `wrangler.jsonc`; secrets are set in the Cloudflare
 | `LOG_LEVEL`             | var    | `error`, `warn`, `info` (default), `debug` or `trace`                                                                |
 | `DATABASE_URL`          | secret | Neon Postgres connection string (pooled host), `postgresql://...`                                                    |
 | `SESSION_SECRET`        | secret | Signs session cookies; at least 32 random characters (`openssl rand -hex 32`)                                        |
-| `LAIMON_ID_ISSUER`      | var    | LaimonID issuer URL; optional until Laimonade activates the Hedgile pool (not active yet, value not known)           |
-| `LAIMON_ID_CLIENT_ID`   | var    | LaimonID client id (public client, no secret); optional until the pool is active                                     |
+| `LAIMON_ID_ISSUER`      | var    | LaimonID issuer URL: `https://hedgile.laimonid.dev` (the Hedgile pool)                                               |
+| `LAIMON_ID_CLIENT_ID`   | var    | LaimonID client id of the "Hedgile" web app (public client, no secret)                                               |
 | `LAIMON_ID_AUDIENCE`    | var    | Expected id token audience; optional, defaults to the client id                                                      |
 | `BOOTSTRAP_ADMIN_EMAIL` | secret | The first admin's email; their first sign-in (verified email) creates them as admin of Hedgile; remove it afterwards |
 | `ANTHROPIC_API_KEY`     | secret | Claude API key for Laimon; leave unset to switch Laimon off                                                          |
@@ -92,7 +92,7 @@ One-time setup:
    - deploy command: `pnpm exec wrangler deploy`
    - builds for non-production branches: **off** (other branches are not deployed)
 4. **Settings > Variables and Secrets**: add `DATABASE_URL`, `SESSION_SECRET`, `BOOTSTRAP_ADMIN_EMAIL` and (for Laimon) `ANTHROPIC_API_KEY` as **secrets**. Plain variables set in the dashboard are overwritten by the next deploy; secrets are kept.
-5. **LaimonID**: when Laimonade activates the Hedgile pool, add `LAIMON_ID_ISSUER`, `LAIMON_ID_CLIENT_ID` (and, if it differs, `LAIMON_ID_AUDIENCE`) to `vars` in `wrangler.jsonc` and push. Register these URIs with the pool: redirect `https://<host>/auth/callback`, post-logout `https://<host>/auth/signed-out`. Until then nobody can sign in.
+5. **LaimonID**: `LAIMON_ID_ISSUER` and `LAIMON_ID_CLIENT_ID` are `vars` in `wrangler.jsonc` (set `LAIMON_ID_AUDIENCE` only if it differs from the client id). In the Laimon console (User pools > Hedgile > Apps > Hedgile, a web app), the redirect URIs must include `https://<host>/auth/callback` for every address Hedgile is opened at; post-logout goes to `https://<host>/auth/signed-out`.
 6. Sign in with the bootstrap email, then remove `BOOTSTRAP_ADMIN_EMAIL`: the account now exists; further people are invited under Settings.
 
 After that, a merge to `main` is live in a few minutes. Only `main` is deployed; check other branches locally with `pnpm dev`.

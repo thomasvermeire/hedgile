@@ -19,11 +19,14 @@
     "APP_ENV": "production",
     "LOG_LEVEL": "info",
     "LAIMON_MODEL": "claude-opus-5-5",
+    // LaimonID (public values, no secret): the Hedgile pool and its "Hedgile" web app.
+    // Redirect URIs registered there: https://<host>/auth/callback (and http://localhost:5173/auth/callback).
+    "LAIMON_ID_ISSUER": "https://hedgile.laimonid.dev",
+    "LAIMON_ID_CLIENT_ID": "app_01m98qx9qxg73zwfwdvhs6ve23",
   },
   // Secrets (set with `wrangler secret put` or in the dashboard, never here):
   //   DATABASE_URL, SESSION_SECRET, BOOTSTRAP_ADMIN_EMAIL, ANTHROPIC_API_KEY
   // (dashboard secrets survive deploys; plain vars set in the dashboard do not)
-  // LAIMON_ID_ISSUER, LAIMON_ID_CLIENT_ID and LAIMON_ID_AUDIENCE become vars here once
-  // Laimonade activates the Hedgile LaimonID pool; until then sign-in answers "not configured".
+  // LAIMON_ID_AUDIENCE is not set: the id token's audience is the client id.
   "r2_buckets": [{ "binding": "ATTACHMENTS", "bucket_name": "hedgile-attachments" }],
 }
