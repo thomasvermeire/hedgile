@@ -1,0 +1,77 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { call, seedOrgWithUser, signedInCookie, testApp, type TestApp } from '../test/context';
+
+interface Listing {
+  parameters: {
+    key: string;
+    value: string;
+    unit: string;
+    history: { oldValue: unknown; newValue: unknown; userEmail: string | null }[];
+  }[];
+  isAdmin: boolean;
+}
+
+const KEY = 'three_way_match_tolerance_pct';
+
+describe('/api/parameters', () => {
+  let t: TestApp;
+  let admin: string;
+  let user: string;
+
+  beforeEach(async () => {
+    t = await testApp();
+    await seedOrgWithUser(t.db, {
+      orgId: 'org_hedgile',
+      orgName: 'Hedgile',
+      userId: 'u_a',
+      email: 'a@x.test',
+      role: 'admin',
+    });
+    await seedOrgWithUser(t.db, {
+      orgId: 'org_hedgile',
+      orgName: 'Hedgile',
+      userId: 'u_b',
+      email: 'b@x.test',
+    });
+    admin = await signedInCookie(t.env, 'u_a', 'org_hedgile');
+    user = await signedInCookie(t.env, 'u_b', 'org_hedgile');
+  });
+
+  const put = (cookie: string, key: string, value: unknown) =>
+    call(t.app, t.env, 'PUT', `/api/parameters/${key}`, { cookie, body: { value } });
+  const list = async (cookie: string) =>
+    (await (await call(t.app, t.env, 'GET', '/api/parameters', { cookie })).json()) as Listing;
+
+  it('is 401 without a session', async () => {
+    expect((await call(t.app, t.env, 'GET', '/api/parameters')).status).toBe(401);
+  });
+
+  it('lists the parameter with its seeded value, unit and an empty history', async () => {
+    const body = await list(user);
+    expect(body.isAdmin).toBe(false);
+    expect(body.parameters).toEqual([
+      expect.objectContaining({ key: KEY, value: '5', unit: '%', history: [] }),
+    ]);
+  });
+
+  it('an admin changes it; the history says who, old and new', async () => {
+    expect((await put(admin, KEY, '7.5')).status).toBe(200);
+    const body = await list(admin);
+    expect(body.parameters[0]?.value).toBe('7.5');
+    expect(body.parameters[0]?.history[0]).toMatchObject({
+      oldValue: 5,
+      newValue: 7.5,
+      userEmail: 'a@x.test',
+    });
+  });
+
+  it('invalid values are 400 on the key, an unknown key is 404, a user is 403', async () => {
+    const bad = await put(admin, KEY, '0');
+    expect(bad.status).toBe(400);
+    expect(((await bad.json()) as { issues: Record<string, string> }).issues[KEY]).toBeTruthy();
+    expect((await put(admin, KEY, 'abc')).status).toBe(400);
+    expect((await put(admin, 'nope', '1')).status).toBe(404);
+    expect((await put(user, KEY, '9')).status).toBe(403);
+    expect((await list(admin)).parameters[0]?.value).toBe('5');
+  });
+});

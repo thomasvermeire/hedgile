@@ -124,7 +124,7 @@ describe('signInWithLaimonId', () => {
     expect(await db.query('SELECT id FROM memberships')).toHaveLength(0);
   });
 
-  it('does not make the bootstrap admin admin again after removal from nowhere else but keeps an existing role', async () => {
+  it('lets an invitation win over bootstrap', async () => {
     await invite(HEDGILE_ORG_ID, 'boss@hedgile.test', 'user');
     const result = await signInWithLaimonId(db, claims({ email: 'boss@hedgile.test' }), options);
     expect(result.ok).toBe(true);

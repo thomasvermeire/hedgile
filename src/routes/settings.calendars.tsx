@@ -9,7 +9,7 @@ import {
   type LoaderFunctionArgs,
 } from 'react-router';
 import { holidayInput, rangeInput, weekdaysInput } from '../calendars/inputs';
-import type { ReferenceCalendar } from '../calendars/calendars.server';
+import type { ReferenceCalendar } from '../calendars/types';
 import { WEEKDAY_LABELS } from '../calendars/publication-days';
 import { Field } from '../ui/Field';
 import { parseForm } from '../utils/forms';

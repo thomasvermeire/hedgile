@@ -14,7 +14,7 @@ export const holidayInput = z.object({
     .string()
     .trim()
     .max(100)
-    .optional()
+    .nullish()
     .transform((v) => (v ? v : null)),
 });
 export type HolidayInput = z.infer<typeof holidayInput>;

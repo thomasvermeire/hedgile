@@ -6,11 +6,7 @@ import {
   parameterHistory,
   setParameter,
 } from '../parameters/parameters.server.js';
-import {
-  isParameterKey,
-  parameterDefinitions,
-  parameterKeys,
-} from '../parameters/registry.js';
+import { isParameterKey, parameterDefinitions, parameterKeys } from '../parameters/registry.js';
 import { badRequest, notFound } from '../server/http.js';
 import type { AppEnv } from '../server/types.js';
 import { parseJson } from '../server/validate.js';

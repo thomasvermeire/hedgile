@@ -192,7 +192,11 @@ export async function removeMember(tenant: Tenant, membershipId: string): Promis
   if (!current) return false;
   if (await isLastAdmin(tenant, membershipId, current)) throw new LastAdminError();
   await tenant.db.batch([
-    sql('DELETE FROM memberships WHERE organisation_id = $1 AND id = $2', tenant.organisationId, membershipId),
+    sql(
+      'DELETE FROM memberships WHERE organisation_id = $1 AND id = $2',
+      tenant.organisationId,
+      membershipId
+    ),
     auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,

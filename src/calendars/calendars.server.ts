@@ -4,25 +4,12 @@ import { sql, type Statement } from '../db/client.js';
 import { newId } from '../db/ids.js';
 import { requireAdmin, type Tenant } from '../tenancy/tenant.js';
 import { weekdaysInput, type HolidayInput } from './inputs.js';
-import { parseWeekdays, type PublicationCalendar } from './publication-days.js';
+import type { Holiday, ReferenceCalendar } from './types.js';
+import { parseWeekdays } from './publication-days.js';
 
 export { holidayInput, weekdaysInput } from './inputs.js';
 export type { HolidayInput } from './inputs.js';
-
-export interface Holiday {
-  date: string;
-  name: string | null;
-}
-
-export interface ReferenceCalendar extends PublicationCalendar {
-  referenceId: string;
-  referenceName: string;
-  metal: string;
-  weekdays: number[];
-  holidays: string[];
-  /** The holidays with their names, ascending by date. */
-  holidayList: Holiday[];
-}
+export type { Holiday, ReferenceCalendar };
 
 export class HolidayExistsError extends Error {
   constructor() {
