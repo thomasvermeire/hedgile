@@ -22,7 +22,7 @@
     // LaimonID (public values, no secret): the Hedgile pool and its "Hedgile" web app.
     // Redirect URIs registered there: https://<host>/auth/callback (and http://localhost:5173/auth/callback).
     "LAIMON_ID_ISSUER": "https://hedgile.laimonid.dev",
-    "LAIMON_ID_CLIENT_ID": "app_01m98qx9qxg73zwfwdvhs6ve23",
+    "LAIMON_ID_CLIENT_ID": "cli_01m98sxyvgcq25jt5a0thsrc40",
   },
   // Secrets (set with `wrangler secret put` or in the dashboard, never here):
   //   DATABASE_URL, SESSION_SECRET, BOOTSTRAP_ADMIN_EMAIL, ANTHROPIC_API_KEY
