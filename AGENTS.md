@@ -51,19 +51,22 @@ CI (`.github/workflows/ci.yml`) runs these on every push and pull request. Run t
 <!-- Kept current by every change that makes it untrue. Short and specific. -->
 
 ### Stack
-- One Cloudflare Worker (`hedgileapp`) serves everything: React Router 7 in framework mode (React 19 pages plus server loaders/actions) and the static assets. Built with Vite 8 and `@cloudflare/vite-plugin`.
-- Data: Cloudflare D1 (SQLite) bound as `DB`; files: R2 bound as `ATTACHMENTS`. Both in `wrangler.jsonc`.
-- Sign-in: email and password (PBKDF2-SHA256 via Web Crypto, `src/auth/password.ts`); signed cookie sessions. LaimonID is planned for later.
+- One Cloudflare Worker (`hedgileapp`) serves everything: a Hono app (`src/server/app.ts`, `createApp(deps)`) answers `/api/*`, `/auth/*`, `/health` and `/attachments/*`; everything else is the React 19 single-page app built by Vite (`index.html`, `src/web/main.tsx`) and served as static assets (SPA fallback, `run_worker_first` for the API paths). Built with Vite 8, `@cloudflare/vite-plugin` and Tailwind CSS v4 (`@tailwindcss/vite`; `src/styles/app.css` imports the theme and utilities only, no preflight, so the existing design is unchanged).
+- Data: Neon Postgres through `@neondatabase/serverless` (`src/db/client.ts`: the `Db` interface with `query`, `first`, `execute` and atomic `batch`), secret `DATABASE_URL`. Files: R2 bound as `ATTACHMENTS` in `wrangler.jsonc`.
+- Sign-in: LaimonID (OpenID Connect, authorization code + PKCE, public client; `src/auth/laimon-id.ts`), settings `LAIMON_ID_ISSUER`, `LAIMON_ID_CLIENT_ID`, `LAIMON_ID_AUDIENCE` (defaults to the client id); signed cookie session (`src/auth/session.ts`, HMAC, 30 days). The Hedgile pool at Laimonade is not active yet, so the values are not known; until they are set, `/auth/login` answers 503 "Sign-in is not configured yet".
 - Laimon: Claude API (`@anthropic-ai/sdk`, model in `LAIMON_MODEL`, server-side refusal fallback on).
-- TypeScript strict, Zod 4 for every input, Vitest 5 (+ Testing Library/jsdom for components), ESLint 9 + typescript-eslint, Prettier, pnpm 9, Node 22.
+- TypeScript strict, Zod 4 for every input, Vitest 5 (+ Testing Library/jsdom for components, PGlite for the database), ESLint 9 + typescript-eslint, Prettier, pnpm 9, Node 22.
 
 ### Layout
-- `workers/app.ts` — the Worker entry; hands requests to React Router with `context.cloudflare.env`.
-- `src/routes.ts` — every URL. `src/routes/*` — one file per route (thin: check input, call a feature module, return).
-- `src/root.tsx`, `src/entry.server.tsx` — HTML shell, error page, streaming render.
+- `workers/app.ts` — the Worker entry; hands requests to the Hono app.
+- `src/server/` — the Hono app (`app.ts`, `createApp(deps)` with injectable database, fetch and clock), `requireTenant` (`tenant.ts`, the guard behind every `/api/*` and `/attachments/*` route), `health.ts`, `validate.ts`, `http.ts`, `types.ts`.
+- `src/api/<area>.ts` — one Hono sub-app per area under `/api` (thin: check input with Zod, call a feature module, return JSON), each with its test.
+- `src/web/` — the browser side: `main.tsx`, `router.tsx` (the URL map; React Router in data mode with lazy route modules), `root.tsx`, `api.ts` (calls `/api` from the browser).
+- `src/routes/*.tsx` — client route modules, one per page, with client loaders/actions that call the API through `src/web/api.ts`. They never import `*.server.ts`.
+- `scripts/migrate.ts` — applies `migrations/` to Neon (`pnpm db:migrate`, `pnpm db:reset`).
 - Feature folders, each with its tests next to it:
-  - `src/auth/` — password hashing, session cookies, own password change, `requireTenant` (the guard every signed-in route calls first).
-  - `src/tenancy/` — organisations, memberships, roles, sign-in (`signIn`, lockout, bootstrap admin).
+  - `src/auth/` — LaimonID sign-in (`laimon-id.ts`: discovery, PKCE, id token check), the `/auth/*` routes (`auth.routes.ts`: login, callback, logout) and signed session cookies (`session.ts`).
+  - `src/tenancy/` — organisations, memberships, roles, `signInWithLaimonId` (`sign-in.server.ts`: user by issuer + subject, invitations, bootstrap admin).
   - `src/navigation/` — the menu (spec order, locked entries) and its icons.
   - `src/ui/` — shared UI kit: `Combobox`, `CardList`, `Lock`, `KnownBadge`, `rowClassName`, `Field`.
   - `src/units/` — pure unit conversion (kg, lb, mt) and exact decimal arithmetic with rounding; the Units settings page.
@@ -72,25 +75,26 @@ CI (`.github/workflows/ci.yml`) runs these on every push and pull request. Run t
   - `src/master-data/`, `src/settings/` — the first screens' data access.
   - `src/books/` — Settings > Books: book metals and their periods (`books.server.ts`), pure period rules (`periods.ts`), the periodic table data (`elements.ts`) and picker, UoM/currency lists (`lists.ts`).
   - `src/posting/` — system date / posting date rules (`postingDateSchema`, `isBackdated`, `today`) and the organisation's test mode.
-  - `src/provenance/` — why a value is what it is: `provenanceStatement` (record in the write's batch), `getProvenance`, Zod entry, `renderCalculation`; API at `src/routes/api.provenance.ts`.
+  - `src/provenance/` — why a value is what it is: `provenanceStatement` (record in the write's batch), `getProvenance`, Zod entry, `renderCalculation`; API at `src/api/provenance.ts`.
   - `src/laimon/` — the Laimon panel, Claude calls, extraction kinds, drafts.
   - `src/versioning/` — the app version (`package.json` plus the build commit, injected by Vite `define`) and the typed release list behind `/releases`.
   - `src/calendars/` — publication calendars per metal reference: `publicationDays` / `countPublicationDays` (pure, inclusive ISO dates in UTC; the entry point for the hedging line split) and tenant-scoped, admin-only, audited editing in `calendars.server.ts`.
   - `src/parameters/` — organisation parameters: a typed registry (one entry per parameter), `getParameter`/`setParameter`/`parameterHistory`, `threeWayMatchTolerance`, `exceedsTolerance`.
   - `src/config/env.ts` — the Worker settings, validated with Zod.
-  - `src/db/` — ids and the audit trail.
-  - `src/test/` — test doubles: D1 on Node's SQLite with the real migrations, in-memory R2, the end-to-end main-flow test.
-- `src/settings/sections.ts` + `src/routes/settings-layout.tsx` — the Settings sub-menu; each section is `src/routes/settings.<section>.tsx`.
-- `migrations/` — D1 schema, applied in order (`pnpm db:migrate:*`). `0006_settings_foundations.sql` holds the shared F3 schema (metals, book metals and periods, reference source types, publication calendars, quality stages, organisation parameters) and seeds organisation Hedgile. `db/reset-demo.sql` — the demo start state.
+  - `src/db/` — the `Db` client, ids, the audit trail (`audit.ts`).
+  - `src/test/` — test doubles: `db.ts` (PGlite in memory with the real migrations), `context.ts` (`testApp`, `call`, `signedInCookie`, `seedOrgWithUser`), `laimon-id.ts` (a fake LaimonID), `r2.ts` (in-memory R2), `main-flow.test.ts` (the end-to-end main flow).
+- `src/settings/sections.ts` + `src/routes/settings-layout.tsx` — the Settings sub-menu; each section is `src/routes/settings.<section>.tsx`, backed by `src/api/settings.ts` and the section's own API file.
+- `migrations/` — Postgres schema, applied in order and tracked in `schema_migrations` (`pnpm db:migrate`); `0001_init.sql` holds the whole schema (organisations, users, memberships, master data, metals, book metals and periods, reference source types, publication calendars, quality stages, organisation parameters, audit and provenance) and seeds organisation Hedgile. `db/reset-demo.sql` — the demo start state (`pnpm db:reset`).
   - `src/settings/locked-content.ts`, `LockedSettings.tsx`, `ValuationOverview.tsx` — static content and components for the locked Settings pages (connections, ledgers, valuation); `valuation.server.ts` reads each company's valuation method.
 
 ### Decisions
-- Frontend and backend in one Worker and one repo (team choice, 21/11). Keep business rules in feature modules (`*.server.ts`) that do not import React Router, and keep routes thin, so an API can be split out later without rewriting logic.
+- Frontend and backend in one Worker and one repo (team choice, 21/11). The API is Hono under `/api`; keep routes thin and put business rules in feature modules (`*.server.ts`) that import neither Hono nor React, so an API can be split out later without rewriting logic.
+- Stack moved to Laimonade's template (Hono, React SPA, Neon Postgres, LaimonID) on 2026-12-07 at the owner's request. Behaviour of the features did not change.
 - Tenancy: every organisation-owned table has `organisation_id`, and every query on it goes through a function that takes a `Tenant` and filters on it. Never query those tables with an id alone. `src/tenancy/isolation.test.ts` checks each new read/write from a second organisation; extend it when you add one.
-- Sign-in is email and password for now (team choice, 21/11: LaimonID later). The first admin comes from the `BOOTSTRAP_ADMIN_EMAIL`/`BOOTSTRAP_ADMIN_PASSWORD` secrets; admins add members with an initial password. An admin can never set the password of an account that is also in another organisation. 5 wrong passwords lock an account for 15 minutes; replies never say whether an email exists. A password change bumps `users.session_version`, which signs out older sessions. Membership is re-checked on every request.
+- Sign-in is LaimonID (team choice, 21/11; live since the 2026-12-07 move). There are no passwords. A user is found by issuer + subject; otherwise invitations for the verified email are claimed; otherwise the email equal to `BOOTSTRAP_ADMIN_EMAIL` becomes admin of Hedgile; otherwise there is no access (`/auth/signed-out?reason=no-access`). Only a verified email (`email_verified`) can claim an invitation or the bootstrap admin. Admins invite members by email and role (a membership with `user_id` NULL until claimed). Bumping `users.session_version` signs out older sessions. Membership and session version are re-checked on every request (`requireTenant`).
 - Laimon never writes figures itself: extraction produces a draft (value, confidence, evidence per field) the user edits and confirms; only then is the object created, with the PDF attached and the extraction and confirmation in `audit_log`.
-- Posting dates: every transaction table (contracts, receipts, analyses, invoices, quotes, prices) has `system_date TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))` and `posting_date TEXT NOT NULL` (ISO `YYYY-MM-DD`, UTC). Validate input with `postingDateSchema({ testMode: await getTestMode(tenant) })` (defaults to today, past allowed, future refused outside test mode), use `PostingDateField` in forms, `PostingDates` for display, and `rowClassName({ backtrading: isBackdated(...) })` for list rows.
-- Provenance: every stored or calculated figure records provenance in the same batch as the write (`provenanceStatement`), and is shown with `ProvenanceValue`. Formulas are stored as readable text plus named inputs, never evaluated.
+- Posting dates: every transaction table (contracts, receipts, analyses, invoices, quotes, prices) has `system_date TEXT NOT NULL DEFAULT now_iso()` (ISO text, set by the database) and `posting_date TEXT NOT NULL` (ISO `YYYY-MM-DD`, UTC). Validate input with `postingDateSchema({ testMode: await getTestMode(tenant) })` (defaults to today, past allowed, future refused outside test mode), use `PostingDateField` in forms, `PostingDates` for display, and `rowClassName({ backtrading: isBackdated(...) })` for list rows.
+- Provenance: every stored or calculated figure records provenance in the same batch as the write (`provenanceStatement`), and is shown with `ProvenanceValue`. Formulas are stored as readable text plus named inputs, never evaluated. `value_provenance` and `audit_log` have a `seq` identity column that gives the exact newest-first order.
 - Releases: a release is cut by adding its entry (changes from Laimonade's done items) at the top of `src/versioning/releases.ts` and bumping `package.json` `version` to match, in the same merge to `main`; a test checks the two agree. The Worker never calls Laimonade.
 - Parameters live in `organisation_parameters` (text values, parsed by the registry's Zod schema; no row means the registry default). Read them with `getParameter` at the moment of use, never cache; changes are admin only and audited as `parameter.changed` with `{ key, oldValue, newValue }`. The three-way match flags a field only when its deviation is strictly more than the tolerance (exactly at it passes).
 - Logging: always through `createLogger()` in `src/utils/logger.ts`, never `console.*` directly (ESLint enforces it).
@@ -121,10 +125,12 @@ CI (`.github/workflows/ci.yml`) runs these on every push and pull request. Run t
 
 ### Gotchas
 - After changing `wrangler.jsonc`, run `pnpm cf-typegen` and commit `worker-configuration.d.ts`. Secrets are typed in `src/env.d.ts`.
-- Route types come from `react-router typegen` (`pnpm typecheck` runs it); import them from `./+types/<route>`.
-- Workers are not Node: no `fs`, no `process.env` at runtime. Settings come from `context.cloudflare.env`.
+- Workers are not Node: no `fs`, no `process.env` at runtime. Settings come from the Hono context (`c.env`, validated in `src/config/env.ts`).
 - Settings the team changes in the dashboard must be secrets: `wrangler deploy` overwrites plain vars with `wrangler.jsonc`.
-- PBKDF2 in Workers is capped at 100 000 iterations; do not raise `ITERATIONS` in `src/auth/password.ts`.
-- D1 `batch()` is atomic; use it when several writes must succeed together (e.g. a record plus its audit entry).
+- Postgres: placeholders are `$1`, `$2`; quote camelCase aliases (`AS "sortOrder"`) or they come back lower-case; `COUNT(*)` and other BIGINT values come back as strings (use `COUNT(*)::int`); JSONB comes back parsed, so write it with `JSON.stringify`.
+- `db.batch` is atomic; use it when several writes must succeed together (e.g. a record plus its audit or provenance row).
+- Neon's HTTP driver cannot run multi-statement scripts; `scripts/migrate.ts` uses a WebSocket `Pool` for that.
+- `*.server.ts` files must never be imported by `src/routes/*` or `src/web/*` (they would end up in the browser bundle); the browser calls `/api` through `src/web/api.ts`.
+- `.dev.vars` must sit next to the wrangler config that wrangler runs with: for `wrangler dev -c dist/hedgileapp/wrangler.json` that is `dist/hedgileapp/`. `pnpm dev` (Vite) reads the one in the repository root.
 - Only `main` is deployed (team choice, 21/11: no branch previews). Check a branch locally with `pnpm dev`.
 - Prettier skips AGENTS.md (see `.prettierignore`): Laimonade replaces the standards section exactly as written.
