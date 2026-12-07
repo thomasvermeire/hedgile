@@ -1,7 +1,10 @@
-import { render, screen } from '@testing-library/react';
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import SignedOut from './auth.signed-out';
+
+afterEach(cleanup);
 
 function renderAt(url: string) {
   const router = createMemoryRouter([{ path: '/auth/signed-out', element: <SignedOut /> }], {
