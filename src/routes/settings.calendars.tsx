@@ -15,6 +15,12 @@ import { Field } from '../ui/Field';
 import { parseForm } from '../utils/forms';
 import { api } from '../web/api';
 
+interface CountResult {
+  from: string;
+  to: string;
+  counts: { referenceId: string; days: number }[];
+}
+
 export const handle = { title: 'Calendars · Settings · Hedgile' };
 
 export async function loader({ request }: LoaderFunctionArgs) {
@@ -25,16 +31,12 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const url = new URL(request.url);
   const from = url.searchParams.get('from');
   const to = url.searchParams.get('to');
-  let check: {
-    from: string;
-    to: string;
-    counts: { referenceId: string; days: number }[];
-  } | null = null;
+  let check: CountResult | null = null;
   const checkErrors: Partial<Record<string, string>> = {};
   if (from !== null || to !== null) {
     const parsed = rangeInput.safeParse({ from: from ?? '', to: to ?? '' });
     if (parsed.success) {
-      check = await api.get<NonNullable<typeof check>>(
+      check = await api.get<CountResult>(
         `/calendars/count?from=${encodeURIComponent(parsed.data.from)}&to=${encodeURIComponent(parsed.data.to)}`
       );
     } else {

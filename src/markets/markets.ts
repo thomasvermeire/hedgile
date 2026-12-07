@@ -51,7 +51,7 @@ export const metalRenameInput = z.object({
 export const referenceInput = z.object({
   name: z.string().trim().min(1, 'Enter a name').max(200),
   source: z.string().trim().min(1, 'Enter the publisher, e.g. LME').max(100),
-  sourceType: z.enum('Choose Manual, Upload or Connection'),
+  sourceType: z.enum(sourceTypes, 'Choose Manual, Upload or Connection'),
   // A checkbox ('on') from a form, or a boolean from the JSON API.
   active: z
     .union([z.boolean(), z.string()])
