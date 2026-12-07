@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ForbiddenError, type Tenant } from '../tenancy/tenant';
-import { seedOrgWithUser } from '../test/context';
-import { createTestD1, runSqlFile } from '../test/d1';
+import { createTestDb, type TestDb } from '../test/db';
 import {
   activateMetal,
   addPeriod,
@@ -14,18 +13,15 @@ import {
 const NOW = new Date('2026-11-21T10:00:00Z');
 
 describe('books', () => {
-  let db: D1Database;
+  let db: TestDb;
   let admin: Tenant;
 
   beforeEach(async () => {
-    db = createTestD1();
-    await seedOrgWithUser(db, {
-      orgId: 'org_hedgile',
-      orgName: 'Hedgile',
-      userId: 'u1',
-      email: 'a@x.test',
-    });
-    await runSqlFile(db, 'db/reset-demo.sql');
+    // The migrations seed organisation Hedgile with Ni and Co as book metals.
+    db = await createTestDb();
+    await db.execute(
+      "INSERT INTO users (id, issuer, subject, email) VALUES ('u1', 'test', 'u1', 'a@x.test')"
+    );
     admin = {
       db,
       organisationId: 'org_hedgile',
@@ -38,10 +34,10 @@ describe('books', () => {
   });
 
   async function actions(): Promise<string[]> {
-    const { results } = await db
-      .prepare("SELECT action FROM audit_log WHERE action LIKE 'book_metal.%' ORDER BY rowid")
-      .all<{ action: string }>();
-    return results.map((r) => r.action);
+    const rows = await db.query<{ action: string }>(
+      "SELECT action FROM audit_log WHERE action LIKE 'book_metal.%' ORDER BY created_at"
+    );
+    return rows.map((r) => r.action);
   }
 
   it('is seeded with Ni and Co, kg, USD, active from 2018-12-01 and open-ended', async () => {
@@ -72,9 +68,7 @@ describe('books', () => {
   });
 
   it("uses the organisation's base currency for a new book metal", async () => {
-    await db
-      .prepare("UPDATE organisations SET base_currency = 'EUR' WHERE id = 'org_hedgile'")
-      .run();
+    await db.execute("UPDATE organisations SET base_currency = 'EUR' WHERE id = 'org_hedgile'");
     await activateMetal(admin, 'Zn', NOW);
     expect((await listBookMetals(admin, NOW)).find((m) => m.symbol === 'Zn')?.baseCurrency).toBe(
       'EUR'
@@ -82,16 +76,14 @@ describe('books', () => {
   });
 
   it('reuses an existing metal row (market-only metal) when activating', async () => {
-    await db
-      .prepare(
-        "INSERT INTO metals (id, organisation_id, symbol, name) VALUES ('mtl_zn', 'org_hedgile', 'Zn', 'Zinc')"
-      )
-      .run();
+    await db.execute(
+      "INSERT INTO metals (id, organisation_id, symbol, name) VALUES ('mtl_zn', 'org_hedgile', 'Zn', 'Zinc')"
+    );
     await activateMetal(admin, 'Zn', NOW);
-    const { results } = await db
-      .prepare("SELECT id FROM metals WHERE organisation_id = 'org_hedgile' AND symbol = 'Zn'")
-      .all();
-    expect(results).toHaveLength(1);
+    const rows = await db.query(
+      "SELECT id FROM metals WHERE organisation_id = 'org_hedgile' AND symbol = 'Zn'"
+    );
+    expect(rows).toHaveLength(1);
     expect((await listBookMetals(admin, NOW)).find((m) => m.symbol === 'Zn')?.metalId).toBe(
       'mtl_zn'
     );

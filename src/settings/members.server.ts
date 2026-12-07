@@ -1,57 +1,19 @@
-import { z } from 'zod';
 import { auditStatement } from '../db/audit.js';
+import { sql } from '../db/client.js';
 import { newId } from '../db/ids.js';
-import { MIN_PASSWORD_LENGTH } from '../auth/password.js';
-import { LOCAL_ISSUER, normaliseEmail, setPassword } from '../tenancy/membership.server.js';
-import { ForbiddenError, requireAdmin, type Role, type Tenant } from '../tenancy/tenant.js';
+import { normaliseEmail } from '../tenancy/membership.server.js';
+import { requireAdmin, type Role, type Tenant } from '../tenancy/tenant.js';
+import type { InviteInput, Member, OrganisationInput } from './members.js';
 
-export interface Member {
-  id: string;
-  email: string;
-  name: string | null;
-  role: Role;
-  /** Has never signed in (e.g. added with an initial password). */
-  pending: boolean;
-}
-
-const password = z
-  .string()
-  .min(MIN_PASSWORD_LENGTH, `Use at least ${MIN_PASSWORD_LENGTH} characters`)
-  .max(200, 'Use at most 200 characters');
-
-export const memberInput = z.object({
-  email: z.string().trim().toLowerCase().email('Enter a valid email address'),
-  name: z
-    .string()
-    .trim()
-    .max(200)
-    .optional()
-    .transform((v) => (v ? v : null)),
-  role: z.enum(['admin', 'user']),
-  password,
-});
-
-export const passwordResetInput = z.object({ password });
-
-export const passwordChangeInput = z
-  .object({
-    current: z.string().min(1, 'Enter your current password'),
-    password,
-    confirm: z.string(),
-  })
-  .refine((v) => v.password === v.confirm, {
-    path: ['confirm'],
-    message: 'The passwords do not match',
-  });
-
-export const organisationInput = z.object({
-  name: z.string().trim().min(1, 'Enter a name').max(200),
-  baseCurrency: z
-    .string()
-    .trim()
-    .toUpperCase()
-    .regex(/^[A-Z]{3}$/, 'Use a three-letter currency code, e.g. USD'),
-});
+export {
+  inviteInput,
+  organisationInput,
+  roleInput,
+  testModeInput,
+  type InviteInput,
+  type Member,
+  type OrganisationInput,
+} from './members.js';
 
 export class LastAdminError extends Error {
   constructor() {
@@ -60,39 +22,50 @@ export class LastAdminError extends Error {
   }
 }
 
+export class MemberExistsError extends Error {
+  constructor() {
+    super('This email is already a member or has been invited');
+    this.name = 'MemberExistsError';
+  }
+}
+
 export async function listMembers(tenant: Tenant): Promise<Member[]> {
-  const { results } = await tenant.db
-    .prepare(
-      `SELECT m.id, m.email, u.name, m.role, (u.last_sign_in_at IS NULL) AS pending
-       FROM memberships m LEFT JOIN users u ON u.id = m.user_id
-       WHERE m.organisation_id = ? ORDER BY m.email`
-    )
-    .bind(tenant.organisationId)
-    .all<Omit<Member, 'pending'> & { pending: number }>();
-  return results.map((r) => ({ ...r, pending: Boolean(r.pending) }));
+  const rows = await tenant.db.query<{
+    id: string;
+    email: string;
+    name: string | null;
+    role: Role;
+    invited: boolean;
+  }>(
+    `SELECT m.id, m.email, u.name, m.role, (m.user_id IS NULL) AS invited
+     FROM memberships m LEFT JOIN users u ON u.id = m.user_id
+     WHERE m.organisation_id = $1 ORDER BY m.email`,
+    [tenant.organisationId]
+  );
+  return rows.map((r) => ({ ...r, invited: Boolean(r.invited) }));
 }
 
 export async function getOrganisation(
   tenant: Tenant
 ): Promise<{ name: string; baseCurrency: string }> {
-  const row = await tenant.db
-    .prepare('SELECT name, base_currency AS baseCurrency FROM organisations WHERE id = ?')
-    .bind(tenant.organisationId)
-    .first<{ name: string; baseCurrency: string }>();
+  const row = await tenant.db.first<{ name: string; baseCurrency: string }>(
+    'SELECT name, base_currency AS "baseCurrency" FROM organisations WHERE id = $1',
+    [tenant.organisationId]
+  );
   if (!row) throw new Error('Organisation not found');
   return row;
 }
 
-export async function updateOrganisation(
-  tenant: Tenant,
-  input: z.infer<typeof organisationInput>
-): Promise<void> {
+export async function updateOrganisation(tenant: Tenant, input: OrganisationInput): Promise<void> {
   requireAdmin(tenant);
   await tenant.db.batch([
-    tenant.db
-      .prepare('UPDATE organisations SET name = ?, base_currency = ? WHERE id = ?')
-      .bind(input.name, input.baseCurrency, tenant.organisationId),
-    auditStatement(tenant.db, {
+    sql(
+      'UPDATE organisations SET name = $1, base_currency = $2 WHERE id = $3',
+      input.name,
+      input.baseCurrency,
+      tenant.organisationId
+    ),
+    auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
       action: 'organisation.updated',
@@ -103,109 +76,131 @@ export async function updateOrganisation(
   ]);
 }
 
-export class MemberExistsError extends Error {
-  constructor() {
-    super('This email is already a member');
-    this.name = 'MemberExistsError';
-  }
-}
-
 /**
- * Add a member with an initial password they can change under "My account".
- * Someone who already has an account (e.g. in another organisation) keeps their
- * own password: an admin of one organisation can never set it.
+ * Invite someone by email and role (admin only): a membership with no user yet.
+ * Their first LaimonID sign-in with that email claims it.
  */
-export async function addMember(tenant: Tenant, input: z.infer<typeof memberInput>): Promise<void> {
+export async function inviteMember(tenant: Tenant, input: InviteInput): Promise<string> {
   requireAdmin(tenant);
   const email = normaliseEmail(input.email);
-  const taken = await tenant.db
-    .prepare('SELECT 1 FROM memberships WHERE organisation_id = ? AND email = ?')
-    .bind(tenant.organisationId, email)
-    .first();
+  const taken = await tenant.db.first(
+    'SELECT 1 FROM memberships WHERE organisation_id = $1 AND email = $2',
+    [tenant.organisationId, email]
+  );
   if (taken) throw new MemberExistsError();
-  const existing = await tenant.db
-    .prepare('SELECT id FROM users WHERE issuer = ? AND email = ?')
-    .bind(LOCAL_ISSUER, email)
-    .first<{ id: string }>();
-  const userId = existing?.id ?? (await setPassword(tenant.db, email, input.password, input.name));
-  await tenant.db.batch([
-    tenant.db
-      .prepare(
-        'INSERT INTO memberships (id, organisation_id, user_id, email, role) VALUES (?, ?, ?, ?, ?)'
-      )
-      .bind(newId('mem'), tenant.organisationId, userId, email, input.role),
-    auditStatement(tenant.db, {
-      organisationId: tenant.organisationId,
-      userId: tenant.userId,
-      action: 'membership.added',
-      objectType: 'membership',
-      details: { email, role: input.role, existingAccount: Boolean(existing) },
-    }),
-  ]);
+  const id = newId('mem');
+  try {
+    await tenant.db.batch([
+      sql(
+        'INSERT INTO memberships (id, organisation_id, user_id, email, role) VALUES ($1, $2, NULL, $3, $4)',
+        id,
+        tenant.organisationId,
+        email,
+        input.role
+      ),
+      auditStatement({
+        organisationId: tenant.organisationId,
+        userId: tenant.userId,
+        action: 'membership.invited',
+        objectType: 'membership',
+        objectId: id,
+        details: { email, role: input.role },
+      }),
+    ]);
+  } catch (error) {
+    // A concurrent invitation of the same email loses the unique constraint.
+    if (error instanceof Error && /duplicate key|unique/i.test(error.message)) {
+      throw new MemberExistsError();
+    }
+    throw error;
+  }
+  return id;
 }
 
-/**
- * An admin sets a new password for a member, e.g. one who forgot theirs. Only
- * for accounts that belong to this organisation alone; signs out their sessions.
- */
-export async function resetMemberPassword(
+interface MembershipRow {
+  email: string;
+  role: Role;
+  userId: string | null;
+}
+
+function findMembership(tenant: Tenant, membershipId: string): Promise<MembershipRow | null> {
+  return tenant.db.first<MembershipRow>(
+    `SELECT email, role, user_id AS "userId" FROM memberships WHERE organisation_id = $1 AND id = $2`,
+    [tenant.organisationId, membershipId]
+  );
+}
+
+/** Admins who can actually sign in (an unclaimed invitation does not count), other than one membership. */
+async function otherAdmins(tenant: Tenant, membershipId: string): Promise<number> {
+  const row = await tenant.db.first<{ n: number }>(
+    `SELECT COUNT(*)::int AS n FROM memberships
+     WHERE organisation_id = $1 AND role = 'admin' AND user_id IS NOT NULL AND id <> $2`,
+    [tenant.organisationId, membershipId]
+  );
+  return row?.n ?? 0;
+}
+
+/** True when the membership exists and is a signed-in admin nobody else could replace. */
+async function isLastAdmin(
   tenant: Tenant,
   membershipId: string,
-  newPassword: string
+  current: MembershipRow
 ): Promise<boolean> {
-  requireAdmin(tenant);
-  const member = await tenant.db
-    .prepare(
-      `SELECT m.user_id AS userId, m.email,
-              (SELECT COUNT(*) FROM memberships o WHERE o.user_id = m.user_id AND o.organisation_id != m.organisation_id) AS elsewhere
-       FROM memberships m WHERE m.organisation_id = ? AND m.id = ?`
-    )
-    .bind(tenant.organisationId, membershipId)
-    .first<{ userId: string | null; email: string; elsewhere: number }>();
-  if (!member?.userId) return false;
-  if (member.elsewhere > 0) {
-    throw new ForbiddenError(
-      'This person is also in another organisation: they change their password themselves'
-    );
-  }
-  await setPassword(tenant.db, member.email, newPassword);
-  await auditStatement(tenant.db, {
-    organisationId: tenant.organisationId,
-    userId: tenant.userId,
-    action: 'membership.password_reset',
-    objectType: 'membership',
-    objectId: membershipId,
-  }).run();
-  return true;
+  if (current.role !== 'admin' || current.userId === null) return false;
+  return (await otherAdmins(tenant, membershipId)) === 0;
 }
 
+/** Change a member's role (admin only). False when the membership is not in this organisation. */
 export async function changeRole(
   tenant: Tenant,
   membershipId: string,
   role: Role
 ): Promise<boolean> {
   requireAdmin(tenant);
-  if (role === 'user') {
-    const admins = await tenant.db
-      .prepare(
-        `SELECT COUNT(*) AS n FROM memberships WHERE organisation_id = ? AND role = 'admin' AND id != ?`
-      )
-      .bind(tenant.organisationId, membershipId)
-      .first<number>('n');
-    if (!admins) throw new LastAdminError();
+  const current = await findMembership(tenant, membershipId);
+  if (!current) return false;
+  if (role === 'user' && (await isLastAdmin(tenant, membershipId, current))) {
+    throw new LastAdminError();
   }
-  const [result] = await tenant.db.batch([
-    tenant.db
-      .prepare('UPDATE memberships SET role = ? WHERE organisation_id = ? AND id = ? RETURNING id')
-      .bind(role, tenant.organisationId, membershipId),
-    auditStatement(tenant.db, {
+  await tenant.db.batch([
+    sql(
+      'UPDATE memberships SET role = $1 WHERE organisation_id = $2 AND id = $3',
+      role,
+      tenant.organisationId,
+      membershipId
+    ),
+    auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
       action: 'membership.role_changed',
       objectType: 'membership',
       objectId: membershipId,
-      details: { role },
+      details: { email: current.email, role },
     }),
   ]);
-  return (result?.results?.length ?? 0) > 0;
+  return true;
+}
+
+/**
+ * Remove a member or withdraw an invitation (admin only). The last admin cannot be
+ * removed, nor can you remove yourself when you are the last admin.
+ * False when the membership is not in this organisation.
+ */
+export async function removeMember(tenant: Tenant, membershipId: string): Promise<boolean> {
+  requireAdmin(tenant);
+  const current = await findMembership(tenant, membershipId);
+  if (!current) return false;
+  if (await isLastAdmin(tenant, membershipId, current)) throw new LastAdminError();
+  await tenant.db.batch([
+    sql('DELETE FROM memberships WHERE organisation_id = $1 AND id = $2', tenant.organisationId, membershipId),
+    auditStatement({
+      organisationId: tenant.organisationId,
+      userId: tenant.userId,
+      action: current.userId === null ? 'membership.invitation_withdrawn' : 'membership.removed',
+      objectType: 'membership',
+      objectId: membershipId,
+      details: { email: current.email, role: current.role },
+    }),
+  ]);
+  return true;
 }

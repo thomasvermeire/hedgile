@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { MIN_PASSWORD_LENGTH } from '../auth/password.js';
 import { LOG_LEVELS } from '../utils/logger.js';
 
 const optionalText = z
@@ -15,18 +14,18 @@ export const envSchema = z.object({
   APP_ENV: z.enum(['development', 'test', 'production']).default('production'),
   LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
   SESSION_SECRET: z.string().min(32, 'SESSION_SECRET must be at least 32 characters'),
-  // The first admin: signing in with exactly this email and password creates them
-  // as admin of Hedgile. Remove both once that account exists.
+  DATABASE_URL: z
+    .string()
+    .min(1, 'DATABASE_URL is required')
+    .refine((value) => /^postgres(ql)?:\/\/\S+$/.test(value), {
+      message: 'DATABASE_URL must be a postgres:// connection string',
+    }),
+  // LaimonID (OpenID Connect) pool: all three arrive together when Laimonade activates it.
+  LAIMON_ID_ISSUER: optionalText.pipe(z.url().optional()),
+  LAIMON_ID_CLIENT_ID: optionalText,
+  LAIMON_ID_AUDIENCE: optionalText,
+  // The first admin: their first LaimonID sign-in with this email makes them admin of Hedgile.
   BOOTSTRAP_ADMIN_EMAIL: optionalText.pipe(z.email().optional()),
-  BOOTSTRAP_ADMIN_PASSWORD: optionalText.pipe(
-    z
-      .string()
-      .min(
-        MIN_PASSWORD_LENGTH,
-        `BOOTSTRAP_ADMIN_PASSWORD must be at least ${MIN_PASSWORD_LENGTH} characters`
-      )
-      .optional()
-  ),
   ANTHROPIC_API_KEY: z
     .string()
     .optional()
@@ -35,6 +34,21 @@ export const envSchema = z.object({
 });
 
 export type AppConfig = z.infer<typeof envSchema>;
+
+export interface LaimonIdConfig {
+  issuer: string;
+  clientId: string;
+  /** Defaults to the client id. */
+  audience: string;
+}
+
+/** The LaimonID settings, or null while the pool is not configured (sign-in is then unavailable). */
+export function laimonIdConfig(config: AppConfig): LaimonIdConfig | null {
+  const issuer = config.LAIMON_ID_ISSUER;
+  const clientId = config.LAIMON_ID_CLIENT_ID;
+  if (!issuer || !clientId) return null;
+  return { issuer, clientId, audience: config.LAIMON_ID_AUDIENCE ?? clientId };
+}
 
 export class ConfigError extends Error {
   constructor(public readonly problems: { setting: string; problem: string }[]) {

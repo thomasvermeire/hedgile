@@ -30,9 +30,20 @@ export class LaimonDeclinedError extends Error {
   }
 }
 
-function client(config: AppConfig): Anthropic {
+/** What Laimon needs: the validated settings and the (injectable) outbound fetch. */
+export interface LaimonDeps {
+  config: Pick<AppConfig, 'ANTHROPIC_API_KEY' | 'LAIMON_MODEL'>;
+  fetch: typeof fetch;
+}
+
+function client({ config, fetch: fetchImpl }: LaimonDeps): Anthropic {
   if (!config.ANTHROPIC_API_KEY) throw new LaimonUnavailableError();
-  return new Anthropic({ apiKey: config.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 120_000 });
+  return new Anthropic({
+    apiKey: config.ANTHROPIC_API_KEY,
+    maxRetries: 2,
+    timeout: 120_000,
+    fetch: (input, init) => fetchImpl(input, init),
+  });
 }
 
 export interface ChatTurn {
@@ -41,13 +52,13 @@ export interface ChatTurn {
 }
 
 export async function chat(
-  config: AppConfig,
+  deps: LaimonDeps,
   turns: ChatTurn[],
   context: { organisation: string; page: string }
 ): Promise<string> {
-  const response = await client(config).beta.messages.create({
+  const response = await client(deps).beta.messages.create({
     ...FALLBACK,
-    model: config.LAIMON_MODEL,
+    model: deps.config.LAIMON_MODEL,
     max_tokens: 4000,
     output_config: { effort: 'low' },
     system: `${SYSTEM}\nOrganisation: ${context.organisation}. The user is on page ${context.page}.`,
@@ -74,15 +85,15 @@ function toBase64(buffer: ArrayBuffer): string {
   return btoa(binary);
 }
 
-export function claudeExtractor(config: AppConfig): Extractor {
+export function claudeExtractor(deps: LaimonDeps): Extractor {
   return {
     async extract(kind, pdf) {
       const fieldList = Object.entries(kind.fields)
         .map(([name, label]) => `- ${name}: ${label}`)
         .join('\n');
-      const response = await client(config).beta.messages.parse({
+      const response = await client(deps).beta.messages.parse({
         ...FALLBACK,
-        model: config.LAIMON_MODEL,
+        model: deps.config.LAIMON_MODEL,
         max_tokens: 16000,
         output_config: { effort: 'medium', format: betaZodOutputFormat(kind.schema) },
         messages: [

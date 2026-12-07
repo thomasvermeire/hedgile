@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ReportingCurrencyValue } from '../currencies/ReportingCurrencyValue';
 import { Lock } from '../ui/Lock';
-import type { Company } from './companies.server';
+import type { Company } from './companies';
 
 /** The address as lines: the separate fields when filled, else the one-line address. */
 function addressLines(c: Company): string[] {

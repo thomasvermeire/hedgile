@@ -1,26 +1,29 @@
-import { data } from 'react-router';
-import { requireTenant } from '../auth/guard.server.js';
-import { buildMenu, findByPath } from '../navigation/menu';
-import type { Route } from './+types/module-placeholder';
+import { useLocation, useOutletContext } from 'react-router';
+import { findByPath } from '../navigation/menu';
+import type { SessionInfo } from '../navigation/session';
 
-/** Menu entries whose module is not built yet get this page; anything else is a 404. */
-export async function loader(args: Route.LoaderArgs) {
-  await requireTenant(args);
-  const path = new URL(args.request.url).pathname.replace(/\/$/, '');
-  const found = findByPath(buildMenu([]), path);
-  if (!found) throw data('Not found', { status: 404 });
-  return { title: found.item.label, trail: found.trail };
-}
+export const handle = { title: 'Hedgile' };
 
-export function meta({ data: loaderData }: Route.MetaArgs) {
-  return [{ title: `${loaderData?.title ?? 'Hedgile'} · Hedgile` }];
-}
-
-export default function ModulePlaceholder({ loaderData }: Route.ComponentProps) {
+/** Menu entries whose module is not built yet get this page; anything else is "not found". */
+export default function ModulePlaceholder() {
+  const { pathname } = useLocation();
+  const session = useOutletContext<SessionInfo>();
+  const found = findByPath(session.menu, pathname.replace(/\/$/, '') || '/');
+  if (!found) {
+    return (
+      <>
+        <h1>Page not found</h1>
+        <div className="empty-state">
+          <p>There is nothing at this address.</p>
+        </div>
+      </>
+    );
+  }
   return (
     <>
-      <p className="breadcrumb">{loaderData.trail.join(' / ')}</p>
-      <h1>{loaderData.title}</h1>
+      <title>{`${found.item.label} · Hedgile`}</title>
+      <p className="breadcrumb">{found.trail.join(' / ')}</p>
+      <h1>{found.item.label}</h1>
       <div className="empty-state">
         <p>This module is not built yet. It arrives with its own story in the backlog.</p>
       </div>

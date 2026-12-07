@@ -2,7 +2,7 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Company } from './companies.server';
+import type { Company } from './companies';
 import { CompanyDetails } from './CompanyDetails';
 
 afterEach(cleanup);

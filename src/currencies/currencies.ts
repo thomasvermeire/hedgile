@@ -1,4 +1,5 @@
 /** Currency values the browser needs too (the data access is in currencies.server.ts). */
+import { z } from 'zod';
 
 /** The standard ISO 4217 currencies (active, non-fund, non-metal codes), by code. */
 export const currencies = [
@@ -185,3 +186,13 @@ export function effectiveReportingCurrency(company: {
     ? { code: company.reportingCurrency, isDefault: false }
     : { code: company.baseCurrency, isDefault: true };
 }
+
+export const reportingCurrencyInput = z.object({
+  companyId: z.string().trim().min(1, 'Choose a legal entity'),
+  reportingCurrency: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .pipe(z.enum(currencyCodes, 'Choose a currency from the list')),
+});
+export type ReportingCurrencyInput = z.input<typeof reportingCurrencyInput>;

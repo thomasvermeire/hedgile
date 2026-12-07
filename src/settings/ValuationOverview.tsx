@@ -1,7 +1,7 @@
 import { Lock } from '../ui/Lock';
-import type { CompanyValuation } from './valuation.server';
+import type { CompanyValuation } from './valuation';
 
-/** Stock valuation per legal entity, read-only (type-only import of the server module). */
+/** Stock valuation per legal entity, read-only (the shape is browser-safe). */
 export function ValuationOverview({ valuations }: { valuations: CompanyValuation[] }) {
   return (
     <section className="locked-card" aria-label="Stock valuation">

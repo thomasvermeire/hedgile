@@ -1,8 +1,16 @@
-import { z } from 'zod';
 import { auditStatement } from '../db/audit.js';
+import { sql } from '../db/client.js';
 import { newId } from '../db/ids.js';
 import { requireAdmin, type Tenant } from '../tenancy/tenant.js';
-import { sourceTypes, type MetalReferenceView, type MetalView } from './markets.js';
+import {
+  type MetalInput,
+  type MetalReferenceView,
+  type MetalView,
+  type ReferenceInput,
+} from './markets.js';
+
+export { metalInput, metalRenameInput, referenceInput } from './markets.js';
+export type { MetalInput, ReferenceInput } from './markets.js';
 
 export class MetalInUseError extends Error {
   constructor(
@@ -24,31 +32,6 @@ export class DuplicateError extends Error {
     this.name = 'DuplicateError';
   }
 }
-
-export const metalInput = z.object({
-  symbol: z
-    .string()
-    .trim()
-    .regex(/^[A-Za-z]{1,3}$/, 'Use the element symbol, one to three letters, e.g. Zn')
-    .transform((v) => v.charAt(0).toUpperCase() + v.slice(1).toLowerCase()),
-  name: z.string().trim().min(1, 'Enter a name').max(100),
-});
-export type MetalInput = z.infer<typeof metalInput>;
-
-export const metalRenameInput = z.object({
-  name: z.string().trim().min(1, 'Enter a name').max(100),
-});
-
-export const referenceInput = z.object({
-  name: z.string().trim().min(1, 'Enter a name').max(200),
-  source: z.string().trim().min(1, 'Enter the publisher, e.g. LME').max(100),
-  sourceType: z.enum(sourceTypes, 'Choose Manual, Upload or Connection'),
-  active: z
-    .string()
-    .optional()
-    .transform((v) => v === 'on' || v === '1' || v === 'true'),
-});
-export type ReferenceInput = z.infer<typeof referenceInput>;
 
 interface ReferenceRow {
   id: string;

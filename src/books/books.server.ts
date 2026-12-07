@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { auditStatement } from '../db/audit.js';
+import { sql, type Statement } from '../db/client.js';
 import { newId } from '../db/ids.js';
 import { today as todayUtc } from '../posting/dates.js';
 import { requireAdmin, type Tenant } from '../tenancy/tenant.js';
@@ -76,26 +77,22 @@ interface PeriodRow extends Period {
 export async function listBookMetals(tenant: Tenant, now: Date = new Date()): Promise<BookMetal[]> {
   const date = todayUtc(now);
   const [metals, periods] = await Promise.all([
-    tenant.db
-      .prepare(
-        `SELECT b.id, b.metal_id AS metalId, m.symbol, m.name,
-                b.base_uom AS baseUom, b.base_currency AS baseCurrency
-         FROM book_metals b JOIN metals m ON m.id = b.metal_id AND m.organisation_id = b.organisation_id
-         WHERE b.organisation_id = ?`
-      )
-      .bind(tenant.organisationId)
-      .all<BookMetalRow>(),
-    tenant.db
-      .prepare(
-        `SELECT id, book_metal_id AS bookMetalId, status, valid_from AS validFrom, valid_to AS validTo
-         FROM book_metal_periods WHERE organisation_id = ? ORDER BY valid_from, id`
-      )
-      .bind(tenant.organisationId)
-      .all<PeriodRow>(),
+    tenant.db.query<BookMetalRow>(
+      `SELECT b.id, b.metal_id AS "metalId", m.symbol, m.name,
+              b.base_uom AS "baseUom", b.base_currency AS "baseCurrency"
+       FROM book_metals b JOIN metals m ON m.id = b.metal_id AND m.organisation_id = b.organisation_id
+       WHERE b.organisation_id = $1`,
+      [tenant.organisationId]
+    ),
+    tenant.db.query<PeriodRow>(
+      `SELECT id, book_metal_id AS "bookMetalId", status, valid_from AS "validFrom", valid_to AS "validTo"
+       FROM book_metal_periods WHERE organisation_id = $1 ORDER BY valid_from, id`,
+      [tenant.organisationId]
+    ),
   ]);
-  return metals.results
+  return metals
     .map((m) => {
-      const own = periods.results
+      const own = periods
         .filter((p) => p.bookMetalId === m.id)
         .map(({ id, status, validFrom, validTo }) => ({ id, status, validFrom, validTo }));
       return { ...m, periods: own, activeToday: isActiveOn(own, date) };
@@ -107,28 +104,32 @@ export async function listBookMetals(tenant: Tenant, now: Date = new Date()): Pr
     );
 }
 
+/** One book metal with its periods; null when it is not in this organisation. */
+export async function getBookMetalView(
+  tenant: Tenant,
+  id: string,
+  now: Date = new Date()
+): Promise<BookMetal | null> {
+  return (await listBookMetals(tenant, now)).find((m) => m.id === id) ?? null;
+}
+
 async function getBookMetal(tenant: Tenant, id: string): Promise<BookMetalRow | null> {
-  return tenant.db
-    .prepare(
-      `SELECT b.id, b.metal_id AS metalId, m.symbol, m.name,
-              b.base_uom AS baseUom, b.base_currency AS baseCurrency
-       FROM book_metals b JOIN metals m ON m.id = b.metal_id AND m.organisation_id = b.organisation_id
-       WHERE b.organisation_id = ? AND b.id = ?`
-    )
-    .bind(tenant.organisationId, id)
-    .first<BookMetalRow>();
+  return tenant.db.first<BookMetalRow>(
+    `SELECT b.id, b.metal_id AS "metalId", m.symbol, m.name,
+            b.base_uom AS "baseUom", b.base_currency AS "baseCurrency"
+     FROM book_metals b JOIN metals m ON m.id = b.metal_id AND m.organisation_id = b.organisation_id
+     WHERE b.organisation_id = $1 AND b.id = $2`,
+    [tenant.organisationId, id]
+  );
 }
 
 async function periodsOf(tenant: Tenant, bookMetalId: string): Promise<Period[]> {
-  const { results } = await tenant.db
-    .prepare(
-      `SELECT id, status, valid_from AS validFrom, valid_to AS validTo
-       FROM book_metal_periods WHERE organisation_id = ? AND book_metal_id = ?
-       ORDER BY valid_from, id`
-    )
-    .bind(tenant.organisationId, bookMetalId)
-    .all<Period>();
-  return results;
+  return tenant.db.query<Period>(
+    `SELECT id, status, valid_from AS "validFrom", valid_to AS "validTo"
+     FROM book_metal_periods WHERE organisation_id = $1 AND book_metal_id = $2
+     ORDER BY valid_from, id`,
+    [tenant.organisationId, bookMetalId]
+  );
 }
 
 /**
@@ -147,15 +148,15 @@ export async function activateMetal(
   if (!element.isMetal) throw new BooksError(`${element.name} is not a metal`, 'symbol');
   const date = todayUtc(now);
 
-  const metal = await tenant.db
-    .prepare('SELECT id FROM metals WHERE organisation_id = ? AND symbol = ?')
-    .bind(tenant.organisationId, element.symbol)
-    .first<{ id: string }>();
+  const metal = await tenant.db.first<{ id: string }>(
+    'SELECT id FROM metals WHERE organisation_id = $1 AND symbol = $2',
+    [tenant.organisationId, element.symbol]
+  );
   const existing = metal
-    ? await tenant.db
-        .prepare('SELECT id FROM book_metals WHERE organisation_id = ? AND metal_id = ?')
-        .bind(tenant.organisationId, metal.id)
-        .first<{ id: string }>()
+    ? await tenant.db.first<{ id: string }>(
+        'SELECT id FROM book_metals WHERE organisation_id = $1 AND metal_id = $2',
+        [tenant.organisationId, metal.id]
+      )
     : null;
 
   const period = defaultPeriod(date);
@@ -169,38 +170,47 @@ export async function activateMetal(
     }
   }
 
-  const org = await tenant.db
-    .prepare('SELECT base_currency AS baseCurrency FROM organisations WHERE id = ?')
-    .bind(tenant.organisationId)
-    .first<{ baseCurrency: string }>();
+  const org = await tenant.db.first<{ baseCurrency: string }>(
+    'SELECT base_currency AS "baseCurrency" FROM organisations WHERE id = $1',
+    [tenant.organisationId]
+  );
   const metalId = metal?.id ?? newId('mtl');
   const bookMetalId = existing?.id ?? newId('bkm');
   const periodId = newId('bkp');
-  const statements: D1PreparedStatement[] = [];
+  const statements: Statement[] = [];
   if (!metal) {
     statements.push(
-      tenant.db
-        .prepare('INSERT INTO metals (id, organisation_id, symbol, name) VALUES (?, ?, ?, ?)')
-        .bind(metalId, tenant.organisationId, element.symbol, element.name)
+      sql(
+        'INSERT INTO metals (id, organisation_id, symbol, name) VALUES ($1, $2, $3, $4)',
+        metalId,
+        tenant.organisationId,
+        element.symbol,
+        element.name
+      )
     );
   }
   if (!existing) {
     statements.push(
-      tenant.db
-        .prepare(
-          'INSERT INTO book_metals (id, organisation_id, metal_id, base_uom, base_currency) VALUES (?, ?, ?, ?, ?)'
-        )
-        .bind(bookMetalId, tenant.organisationId, metalId, defaultUom, org?.baseCurrency ?? 'USD')
+      sql(
+        'INSERT INTO book_metals (id, organisation_id, metal_id, base_uom, base_currency) VALUES ($1, $2, $3, $4, $5)',
+        bookMetalId,
+        tenant.organisationId,
+        metalId,
+        defaultUom,
+        org?.baseCurrency ?? 'USD'
+      )
     );
   }
   statements.push(
-    tenant.db
-      .prepare(
-        `INSERT INTO book_metal_periods (id, organisation_id, book_metal_id, status, valid_from, valid_to)
-         VALUES (?, ?, ?, 'active', ?, NULL)`
-      )
-      .bind(periodId, tenant.organisationId, bookMetalId, date),
-    auditStatement(tenant.db, {
+    sql(
+      `INSERT INTO book_metal_periods (id, organisation_id, book_metal_id, status, valid_from, valid_to)
+       VALUES ($1, $2, $3, 'active', $4, NULL)`,
+      periodId,
+      tenant.organisationId,
+      bookMetalId,
+      date
+    ),
+    auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
       action: 'book_metal.activated',
@@ -223,12 +233,14 @@ export async function setBaseUnits(
   const current = await getBookMetal(tenant, bookMetalId);
   if (!current) return false;
   await tenant.db.batch([
-    tenant.db
-      .prepare(
-        'UPDATE book_metals SET base_uom = ?, base_currency = ? WHERE organisation_id = ? AND id = ?'
-      )
-      .bind(input.baseUom, input.baseCurrency, tenant.organisationId, bookMetalId),
-    auditStatement(tenant.db, {
+    sql(
+      'UPDATE book_metals SET base_uom = $1, base_currency = $2 WHERE organisation_id = $3 AND id = $4',
+      input.baseUom,
+      input.baseCurrency,
+      tenant.organisationId,
+      bookMetalId
+    ),
+    auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
       action: 'book_metal.units_changed',
@@ -258,13 +270,17 @@ export async function addPeriod(
   if (problem) fail(problem);
   const id = newId('bkp');
   await tenant.db.batch([
-    tenant.db
-      .prepare(
-        `INSERT INTO book_metal_periods (id, organisation_id, book_metal_id, status, valid_from, valid_to)
-         VALUES (?, ?, ?, ?, ?, ?)`
-      )
-      .bind(id, tenant.organisationId, bookMetalId, draft.status, draft.validFrom, draft.validTo),
-    auditStatement(tenant.db, {
+    sql(
+      `INSERT INTO book_metal_periods (id, organisation_id, book_metal_id, status, valid_from, valid_to)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      id,
+      tenant.organisationId,
+      bookMetalId,
+      draft.status,
+      draft.validFrom,
+      draft.validTo
+    ),
+    auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
       action: 'book_metal.period_added',
@@ -284,13 +300,11 @@ export async function updatePeriod(
   now: Date = new Date()
 ): Promise<boolean> {
   requireAdmin(tenant);
-  const row = await tenant.db
-    .prepare(
-      `SELECT id, book_metal_id AS bookMetalId, status, valid_from AS validFrom, valid_to AS validTo
-       FROM book_metal_periods WHERE organisation_id = ? AND id = ?`
-    )
-    .bind(tenant.organisationId, periodId)
-    .first<PeriodRow>();
+  const row = await tenant.db.first<PeriodRow>(
+    `SELECT id, book_metal_id AS "bookMetalId", status, valid_from AS "validFrom", valid_to AS "validTo"
+     FROM book_metal_periods WHERE organisation_id = $1 AND id = $2`,
+    [tenant.organisationId, periodId]
+  );
   if (!row) return false;
   const existing: Period = {
     id: row.id,
@@ -302,13 +316,16 @@ export async function updatePeriod(
   const problem = checkPeriod(draft, others, todayUtc(now), existing);
   if (problem) fail(problem);
   await tenant.db.batch([
-    tenant.db
-      .prepare(
-        `UPDATE book_metal_periods SET status = ?, valid_from = ?, valid_to = ?
-         WHERE organisation_id = ? AND id = ?`
-      )
-      .bind(draft.status, draft.validFrom, draft.validTo, tenant.organisationId, periodId),
-    auditStatement(tenant.db, {
+    sql(
+      `UPDATE book_metal_periods SET status = $1, valid_from = $2, valid_to = $3
+       WHERE organisation_id = $4 AND id = $5`,
+      draft.status,
+      draft.validFrom,
+      draft.validTo,
+      tenant.organisationId,
+      periodId
+    ),
+    auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
       action: 'book_metal.period_changed',

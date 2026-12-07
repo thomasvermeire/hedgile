@@ -1,4 +1,5 @@
 import { auditStatement } from '../db/audit.js';
+import { sql } from '../db/client.js';
 import { newId } from '../db/ids.js';
 import { createCompany, type CompanyInput } from '../master-data/companies.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
@@ -69,22 +70,19 @@ export async function createDraft(
   }
 
   await tenant.db.batch([
-    tenant.db
-      .prepare(
-        `INSERT INTO extraction_drafts (id, organisation_id, user_id, kind, status, r2_key, filename, content_type, size, fields)
-         VALUES (?, ?, ?, ?, 'draft', ?, ?, 'application/pdf', ?, ?)`
-      )
-      .bind(
-        id,
-        tenant.organisationId,
-        tenant.userId,
-        kind.id,
-        key,
-        filename,
-        pdf.byteLength,
-        JSON.stringify(result.fields)
-      ),
-    auditStatement(tenant.db, {
+    sql(
+      `INSERT INTO extraction_drafts (id, organisation_id, user_id, kind, status, r2_key, filename, content_type, size, fields)
+       VALUES ($1, $2, $3, $4, 'draft', $5, $6, 'application/pdf', $7, $8)`,
+      id,
+      tenant.organisationId,
+      tenant.userId,
+      kind.id,
+      key,
+      filename,
+      pdf.byteLength,
+      JSON.stringify(result.fields)
+    ),
+    auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
       action: 'laimon.extracted',
@@ -97,14 +95,11 @@ export async function createDraft(
 }
 
 export async function getDraft(tenant: Tenant, id: string): Promise<Draft | null> {
-  const row = await tenant.db
-    .prepare(
-      `SELECT id, kind, status, filename, fields, object_id AS objectId, created_at AS createdAt
-       FROM extraction_drafts WHERE organisation_id = ? AND id = ?`
-    )
-    .bind(tenant.organisationId, id)
-    .first<Omit<Draft, 'fields'> & { fields: string }>();
-  return row ? { ...row, fields: JSON.parse(row.fields) as DraftFields } : null;
+  return tenant.db.first<Draft>(
+    `SELECT id, kind, status, filename, fields, object_id AS "objectId", created_at AS "createdAt"
+       FROM extraction_drafts WHERE organisation_id = $1 AND id = $2`,
+    [tenant.organisationId, id]
+  );
 }
 
 export class DraftClosedError extends Error {
@@ -123,24 +118,22 @@ export async function confirmCompanyDraft(
   draftId: string,
   input: CompanyInput
 ): Promise<string> {
-  const draft = await tenant.db
-    .prepare(
-      `SELECT r2_key AS r2Key, filename, content_type AS contentType, size, fields, status
-       FROM extraction_drafts WHERE organisation_id = ? AND id = ? AND kind = 'company'`
-    )
-    .bind(tenant.organisationId, draftId)
-    .first<{
-      r2Key: string;
-      filename: string;
-      contentType: string;
-      size: number;
-      fields: string;
-      status: string;
-    }>();
+  const draft = await tenant.db.first<{
+    r2Key: string;
+    filename: string;
+    contentType: string;
+    size: number;
+    fields: DraftFields;
+    status: string;
+  }>(
+    `SELECT r2_key AS "r2Key", filename, content_type AS "contentType", size, fields, status
+       FROM extraction_drafts WHERE organisation_id = $1 AND id = $2 AND kind = 'company'`,
+    [tenant.organisationId, draftId]
+  );
   if (!draft) throw new DraftClosedError();
   if (draft.status !== 'draft') throw new DraftClosedError();
 
-  const extracted = JSON.parse(draft.fields) as DraftFields;
+  const extracted = draft.fields;
   const changedFields = Object.entries(input)
     .filter(([name, value]) => (extracted[name]?.value ?? null) !== (value ?? null))
     .map(([name]) => name);
@@ -149,27 +142,25 @@ export async function confirmCompanyDraft(
     tenant,
     input,
     (companyId) => [
-      tenant.db
-        .prepare(
-          `INSERT INTO attachments (id, organisation_id, object_type, object_id, r2_key, filename, content_type, size, uploaded_by)
-           VALUES (?, ?, 'company', ?, ?, ?, ?, ?, ?)`
-        )
-        .bind(
-          newId('att'),
-          tenant.organisationId,
-          companyId,
-          draft.r2Key,
-          draft.filename,
-          draft.contentType,
-          draft.size,
-          tenant.userId
-        ),
-      tenant.db
-        .prepare(
-          `UPDATE extraction_drafts SET status = 'confirmed', object_id = ?, confirmed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-           WHERE organisation_id = ? AND id = ? AND status = 'draft'`
-        )
-        .bind(companyId, tenant.organisationId, draftId),
+      sql(
+        `INSERT INTO attachments (id, organisation_id, object_type, object_id, r2_key, filename, content_type, size, uploaded_by)
+         VALUES ($1, $2, 'company', $3, $4, $5, $6, $7, $8)`,
+        newId('att'),
+        tenant.organisationId,
+        companyId,
+        draft.r2Key,
+        draft.filename,
+        draft.contentType,
+        draft.size,
+        tenant.userId
+      ),
+      sql(
+        `UPDATE extraction_drafts SET status = 'confirmed', object_id = $1, confirmed_at = now_iso()
+         WHERE organisation_id = $2 AND id = $3 AND status = 'draft'`,
+        companyId,
+        tenant.organisationId,
+        draftId
+      ),
     ],
     { source: 'laimon', draftId, changedFields }
   );
@@ -180,20 +171,18 @@ export async function discardDraft(
   bucket: R2Bucket,
   draftId: string
 ): Promise<boolean> {
-  const draft = await tenant.db
-    .prepare(
-      `SELECT r2_key AS r2Key FROM extraction_drafts WHERE organisation_id = ? AND id = ? AND status = 'draft'`
-    )
-    .bind(tenant.organisationId, draftId)
-    .first<{ r2Key: string }>();
+  const draft = await tenant.db.first<{ r2Key: string }>(
+    `SELECT r2_key AS "r2Key" FROM extraction_drafts WHERE organisation_id = $1 AND id = $2 AND status = 'draft'`,
+    [tenant.organisationId, draftId]
+  );
   if (!draft) return false;
   await tenant.db.batch([
-    tenant.db
-      .prepare(
-        `UPDATE extraction_drafts SET status = 'discarded' WHERE organisation_id = ? AND id = ?`
-      )
-      .bind(tenant.organisationId, draftId),
-    auditStatement(tenant.db, {
+    sql(
+      `UPDATE extraction_drafts SET status = 'discarded' WHERE organisation_id = $1 AND id = $2`,
+      tenant.organisationId,
+      draftId
+    ),
+    auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
       action: 'laimon.discarded',

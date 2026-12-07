@@ -1,0 +1,45 @@
+import { Hono } from 'hono';
+import { badRequest, notFound } from '../server/http.js';
+import { parseJson } from '../server/validate.js';
+import type { AppEnv } from '../server/types.js';
+import {
+  createMaterial,
+  DuplicateCodeError,
+  getMaterial,
+  listMaterials,
+  materialInput,
+  updateMaterial,
+} from '../master-data/materials.server.js';
+
+const api = new Hono<AppEnv>();
+
+api.get('/', async (c) => c.json({ materials: await listMaterials(c.var.tenant) }));
+
+api.get('/:id', async (c) => {
+  const material = await getMaterial(c.var.tenant, c.req.param('id'));
+  if (!material) throw notFound();
+  return c.json(material);
+});
+
+api.post('/', async (c) => {
+  const input = await parseJson(c, materialInput);
+  try {
+    return c.json({ id: await createMaterial(c.var.tenant, input) }, 201);
+  } catch (error) {
+    if (error instanceof DuplicateCodeError) throw badRequest('code', error.message);
+    throw error;
+  }
+});
+
+api.put('/:id', async (c) => {
+  const input = await parseJson(c, materialInput);
+  try {
+    if (!(await updateMaterial(c.var.tenant, c.req.param('id'), input))) throw notFound();
+  } catch (error) {
+    if (error instanceof DuplicateCodeError) throw badRequest('code', error.message);
+    throw error;
+  }
+  return c.json({ id: c.req.param('id') });
+});
+
+export default api;

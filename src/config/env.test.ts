@@ -1,7 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { ConfigError, getConfig } from './env.js';
+import { ConfigError, getConfig, laimonIdConfig } from './env.js';
 
-const valid = { APP_ENV: 'test', SESSION_SECRET: 'x'.repeat(32) };
+const valid = {
+  APP_ENV: 'test',
+  SESSION_SECRET: 'x'.repeat(32),
+  DATABASE_URL: 'postgresql://user:password@ep-example-pooler.eu-central-1.aws.neon.tech/hedgile',
+};
 
 describe('getConfig', () => {
   it('returns typed settings with defaults', () => {
@@ -10,6 +14,7 @@ describe('getConfig', () => {
     expect(config.LAIMON_MODEL).toBe('claude-opus-5-5');
     expect(config.ANTHROPIC_API_KEY).toBeUndefined();
     expect(config.BOOTSTRAP_ADMIN_EMAIL).toBeUndefined();
+    expect(config.LAIMON_ID_ISSUER).toBeUndefined();
   });
 
   it('treats empty optional settings as not set', () => {
@@ -17,19 +22,18 @@ describe('getConfig', () => {
       ...valid,
       ANTHROPIC_API_KEY: '',
       BOOTSTRAP_ADMIN_EMAIL: ' ',
-      BOOTSTRAP_ADMIN_PASSWORD: '',
+      LAIMON_ID_ISSUER: '',
+      LAIMON_ID_CLIENT_ID: '',
+      LAIMON_ID_AUDIENCE: '',
     });
     expect(config.ANTHROPIC_API_KEY).toBeUndefined();
     expect(config.BOOTSTRAP_ADMIN_EMAIL).toBeUndefined();
-    expect(config.BOOTSTRAP_ADMIN_PASSWORD).toBeUndefined();
+    expect(config.LAIMON_ID_ISSUER).toBeUndefined();
+    expect(laimonIdConfig(config)).toBeNull();
   });
 
   it('accepts a bootstrap admin', () => {
-    const config = getConfig({
-      ...valid,
-      BOOTSTRAP_ADMIN_EMAIL: 'boss@x.test',
-      BOOTSTRAP_ADMIN_PASSWORD: 'long-enough-1',
-    });
+    const config = getConfig({ ...valid, BOOTSTRAP_ADMIN_EMAIL: 'boss@x.test' });
     expect(config.BOOTSTRAP_ADMIN_EMAIL).toBe('boss@x.test');
   });
 
@@ -42,8 +46,9 @@ describe('getConfig', () => {
     try {
       getConfig({
         SESSION_SECRET: 'short',
+        DATABASE_URL: 'mysql://nope',
         BOOTSTRAP_ADMIN_EMAIL: 'not an email',
-        BOOTSTRAP_ADMIN_PASSWORD: 'short',
+        LAIMON_ID_ISSUER: 'not a url',
       });
       expect.unreachable();
     } catch (error) {
@@ -51,9 +56,44 @@ describe('getConfig', () => {
       const settings = (error as ConfigError).problems.map((p) => p.setting).sort();
       expect(settings).toEqual([
         'BOOTSTRAP_ADMIN_EMAIL',
-        'BOOTSTRAP_ADMIN_PASSWORD',
+        'DATABASE_URL',
+        'LAIMON_ID_ISSUER',
         'SESSION_SECRET',
       ]);
     }
+  });
+
+  it('requires DATABASE_URL', () => {
+    expect(() => getConfig({ SESSION_SECRET: 'x'.repeat(32) })).toThrow(ConfigError);
+  });
+});
+
+describe('laimonIdConfig', () => {
+  it('returns issuer, client id and audience (default: the client id)', () => {
+    const config = getConfig({
+      ...valid,
+      LAIMON_ID_ISSUER: 'https://id.example.com',
+      LAIMON_ID_CLIENT_ID: 'client-1',
+    });
+    expect(laimonIdConfig(config)).toEqual({
+      issuer: 'https://id.example.com',
+      clientId: 'client-1',
+      audience: 'client-1',
+    });
+  });
+
+  it('uses an explicit audience', () => {
+    const config = getConfig({
+      ...valid,
+      LAIMON_ID_ISSUER: 'https://id.example.com',
+      LAIMON_ID_CLIENT_ID: 'client-1',
+      LAIMON_ID_AUDIENCE: 'aud-1',
+    });
+    expect(laimonIdConfig(config)?.audience).toBe('aud-1');
+  });
+
+  it('is null when the client id is missing', () => {
+    const config = getConfig({ ...valid, LAIMON_ID_ISSUER: 'https://id.example.com' });
+    expect(laimonIdConfig(config)).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 {
-  // One Worker serves everything: the React Router app (pages and server code)
-  // and its static assets. Cloudflare Workers Builds deploys it on every push.
+  // One Worker serves everything: the Hono API and the React SPA
+  // (static assets). Cloudflare Workers Builds deploys it on every push.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "hedgileapp",
   "main": "workers/app.ts",
@@ -8,22 +8,22 @@
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
   "upload_source_maps": true,
-  "assets": { "not_found_handling": "none" },
+  // The React SPA is built by Vite (`vite build` -> dist/client, wired by @cloudflare/vite-plugin).
+  // Only the API paths reach the Worker first; everything else is a static file or the SPA shell.
+  "assets": {
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/auth/*", "/health", "/attachments/*"],
+  },
   "vars": {
     "APP_ENV": "production",
     "LOG_LEVEL": "info",
     "LAIMON_MODEL": "claude-opus-5-5",
   },
   // Secrets (set with `wrangler secret put` or in the dashboard, never here):
-  //   SESSION_SECRET, BOOTSTRAP_ADMIN_EMAIL, BOOTSTRAP_ADMIN_PASSWORD, ANTHROPIC_API_KEY
+  //   DATABASE_URL, SESSION_SECRET, BOOTSTRAP_ADMIN_EMAIL, ANTHROPIC_API_KEY
   // (dashboard secrets survive deploys; plain vars set in the dashboard do not)
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "hedgile-db",
-      "database_id": "b7fa785e-6140-46a9-a279-4ceca1dbcc82",
-      "migrations_dir": "migrations",
-    },
-  ],
+  // LAIMON_ID_ISSUER, LAIMON_ID_CLIENT_ID and LAIMON_ID_AUDIENCE become vars here once
+  // Laimonade activates the Hedgile LaimonID pool; until then sign-in answers "not configured".
   "r2_buckets": [{ "binding": "ATTACHMENTS", "bucket_name": "hedgile-attachments" }],
 }
