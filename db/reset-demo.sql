@@ -1,8 +1,7 @@
 -- Reset the demo tenant (organisation Hedgile) to the hackathon start state:
 -- master data and settings re-seeded, no transactions, no drafts.
 -- Users, memberships and the audit trail are kept, so nobody loses access.
---   pnpm db:reset:local    (your machine)
---   pnpm db:reset:remote   (the deployed database)
+--   pnpm db:migrate -- --reset-demo   (applies pending migrations, then runs this file)
 -- Each module adds its start data here (prices up to 31/12/2018 come with Market Data).
 
 DELETE FROM extraction_drafts WHERE organisation_id = 'org_hedgile';
@@ -19,7 +18,7 @@ DELETE FROM metals WHERE organisation_id = 'org_hedgile';
 DELETE FROM quality_stages WHERE organisation_id = 'org_hedgile';
 DELETE FROM organisation_parameters WHERE organisation_id = 'org_hedgile';
 
-UPDATE organisations SET name = 'Hedgile', base_currency = 'USD', test_mode = 0 WHERE id = 'org_hedgile';
+UPDATE organisations SET name = 'Hedgile', base_currency = 'USD', test_mode = false WHERE id = 'org_hedgile';
 
 -- Master data
 INSERT INTO companies (id, organisation_id, name, legal_name, commercial_name, country,
@@ -45,8 +44,8 @@ INSERT INTO book_metal_periods (id, organisation_id, book_metal_id, status, vali
   ('bkp_co_1', 'org_hedgile', 'bkm_co', 'active', '2018-12-01', NULL);
 
 INSERT INTO metal_references (id, organisation_id, metal, metal_id, name, source, source_type, active) VALUES
-  ('ref_lme_ni_cash', 'org_hedgile', 'Nickel', 'mtl_ni', 'LME Nickel Cash Settlement', 'LME', 'upload', 1),
-  ('ref_mb_co_mbll', 'org_hedgile', 'Cobalt', 'mtl_co', 'Metal Bulletin Low Grade Low (MBLL)', 'MB', 'upload', 1);
+  ('ref_lme_ni_cash', 'org_hedgile', 'Nickel', 'mtl_ni', 'LME Nickel Cash Settlement', 'LME', 'upload', true),
+  ('ref_mb_co_mbll', 'org_hedgile', 'Cobalt', 'mtl_co', 'Metal Bulletin Low Grade Low (MBLL)', 'MB', 'upload', true);
 
 -- Settings > Calendars: LME Ni Monday-Friday with holidays; MB Co Wednesday and Friday
 INSERT INTO publication_calendars (id, organisation_id, metal_reference_id, weekdays) VALUES
@@ -80,4 +79,4 @@ INSERT INTO organisation_parameters (organisation_id, key, value) VALUES
   ('org_hedgile', 'three_way_match_tolerance_pct', '5');
 
 INSERT INTO audit_log (id, organisation_id, user_id, action, object_type, object_id, details)
-VALUES (lower(hex(randomblob(16))), 'org_hedgile', NULL, 'demo.reset', 'organisation', 'org_hedgile', NULL);
+VALUES (replace(gen_random_uuid()::text, '-', ''), 'org_hedgile', NULL, 'demo.reset', 'organisation', 'org_hedgile', NULL);

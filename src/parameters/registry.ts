@@ -55,3 +55,14 @@ export function deviationPct(expected: number, actual: number): number {
 export function exceedsTolerance(expected: number, actual: number, tolerancePct: number): boolean {
   return deviationPct(expected, actual) > tolerancePct;
 }
+
+/** One entry of a parameter's history (from the audit trail), newest first in lists. */
+export interface ParameterChange {
+  id: string;
+  at: string;
+  userId: string | null;
+  userName: string | null;
+  userEmail: string | null;
+  oldValue: unknown;
+  newValue: unknown;
+}

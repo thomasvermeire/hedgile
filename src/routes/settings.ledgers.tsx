@@ -1,16 +1,7 @@
-import { requireTenant } from '../auth/guard.server.js';
 import { LockBanner, LockedCard } from '../settings/LockedSettings';
 import { ledgerSections } from '../settings/locked-content';
-import type { Route } from './+types/settings.ledgers';
 
-export function meta() {
-  return [{ title: 'Ledgers · Settings · Hedgile' }];
-}
-
-export async function loader(args: Route.LoaderArgs) {
-  await requireTenant(args);
-  return null;
-}
+export const handle = { title: 'Ledgers · Settings · Hedgile' };
 
 export default function Page() {
   return (

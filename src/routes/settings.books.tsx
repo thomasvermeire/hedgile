@@ -1,39 +1,39 @@
 import { Pencil } from 'lucide-react';
-import { data, Form, Link, redirect, useNavigation } from 'react-router';
-import { requireTenant } from '../auth/guard.server.js';
 import {
-  activateMetal,
-  addPeriod,
-  BooksError,
-  listBookMetals,
-  periodInput,
-  setBaseUnits,
-  unitsInput,
-  updatePeriod,
-} from '../books/books.server.js';
+  data,
+  Form,
+  Link,
+  redirect,
+  useActionData,
+  useLoaderData,
+  useNavigation,
+  type ActionFunctionArgs,
+  type LoaderFunctionArgs,
+} from 'react-router';
+import type { BookMetal } from '../books/book-metal';
+import { periodInput, unitsInput } from '../books/inputs';
 import { MetalCard } from '../books/MetalCard';
-import { isPastPeriod, type PeriodDraft } from '../books/periods';
+import { isPastPeriod } from '../books/periods';
 import { PeriodicTable } from '../books/PeriodicTable';
-import { today } from '../posting/dates';
-import { ForbiddenError } from '../tenancy/tenant.js';
 import { Combobox } from '../ui/Combobox';
 import { Field } from '../ui/Field';
 import { parseForm } from '../utils/forms';
-import type { Route } from './+types/settings.books';
+import { api, type FieldErrors } from '../web/api';
 
 const statusOptions = [
   { value: 'active', label: 'Active' },
   { value: 'inactive', label: 'Inactive' },
 ];
 
-export function meta() {
-  return [{ title: 'Books · Settings · Hedgile' }];
-}
+export const handle = { title: 'Books · Settings · Hedgile' };
 
-export async function loader(args: Route.LoaderArgs) {
-  const tenant = await requireTenant(args);
-  const url = new URL(args.request.url);
-  const metals = await listBookMetals(tenant);
+export async function loader({ request }: LoaderFunctionArgs) {
+  const url = new URL(request.url);
+  const { metals, today, isAdmin } = await api.get<{
+    metals: BookMetal[];
+    today: string;
+    isAdmin: boolean;
+  }>('/books');
   const periodId = url.searchParams.get('period');
   const addFor = url.searchParams.get('add');
   const editing = periodId
@@ -46,66 +46,57 @@ export async function loader(args: Route.LoaderArgs) {
   if (addFor && !adding) throw data('Not found', { status: 404 });
   return {
     metals,
-    today: today(),
-    isAdmin: tenant.role === 'admin',
+    today,
+    isAdmin,
     picking: url.searchParams.has('pick'),
     editing: editing && {
       metalName: editing.metal.name,
       period: editing.period,
-      locked: isPastPeriod(editing.period, today()),
+      locked: isPastPeriod(editing.period, today),
     },
     adding: adding && { id: adding.id, name: adding.name },
   };
 }
 
-function draftOf(
-  form: FormData
-): { ok: true; draft: PeriodDraft } | { ok: false; errors: Record<string, string | undefined> } {
-  const parsed = parseForm(periodInput, form);
-  if (!parsed.ok) return parsed;
-  return { ok: true, draft: parsed.data };
-}
-
-export async function action(args: Route.ActionArgs) {
-  const tenant = await requireTenant(args);
-  const form = await args.request.formData();
+export async function action({ request }: ActionFunctionArgs) {
+  const form = await request.formData();
   const intent = form.get('intent');
   const id = form.get('id');
-  try {
-    if (intent === 'activate') {
-      const symbol = form.get('symbol');
-      if (typeof symbol !== 'string') throw new BooksError('Choose a metal', 'symbol');
-      await activateMetal(tenant, symbol);
-    } else if (intent === 'units') {
-      const parsed = parseForm(unitsInput, form);
-      if (!parsed.ok) return data({ errors: parsed.errors }, { status: 400 });
-      if (typeof id !== 'string' || !(await setBaseUnits(tenant, id, parsed.data))) {
-        throw data('Not found', { status: 404 });
-      }
-    } else if (intent === 'period-add' || intent === 'period-update') {
-      const draft = draftOf(form);
-      if (!draft.ok) return data({ errors: draft.errors }, { status: 400 });
-      const found =
-        typeof id === 'string' &&
-        (intent === 'period-add'
-          ? await addPeriod(tenant, id, draft.draft)
-          : await updatePeriod(tenant, id, draft.draft));
-      if (!found) throw data('Not found', { status: 404 });
-    } else {
-      throw data('Unknown action', { status: 400 });
-    }
-  } catch (error) {
-    if (error instanceof ForbiddenError) throw data(error.message, { status: 403 });
-    if (error instanceof BooksError) {
-      return data({ errors: { [error.field]: error.message } }, { status: 400 });
-    }
-    throw error;
+  let result;
+  if (intent === 'activate') {
+    const symbol = form.get('symbol');
+    if (typeof symbol !== 'string') return { errors: { symbol: 'Choose a metal' } };
+    result = await api.post('/books/activate', { symbol });
+  } else if (intent === 'units') {
+    const parsed = parseForm(unitsInput, form);
+    if (!parsed.ok) return { errors: parsed.errors };
+    if (typeof id !== 'string') throw data('Not found', { status: 404 });
+    result = await api.put(`/books/${encodeURIComponent(id)}/units`, parsed.data);
+  } else if (intent === 'period-add' || intent === 'period-update') {
+    const parsed = parseForm(periodInput, form);
+    if (!parsed.ok) return { errors: parsed.errors };
+    if (typeof id !== 'string') throw data('Not found', { status: 404 });
+    result =
+      intent === 'period-add'
+        ? await api.post(`/books/${encodeURIComponent(id)}/periods`, parsed.data)
+        : await api.put(`/books/periods/${encodeURIComponent(id)}`, parsed.data);
+  } else {
+    throw data('Unknown action', { status: 400 });
   }
+  if (!result.ok) return { errors: result.errors };
   return redirect('/settings/books');
 }
 
-export default function Books({ loaderData, actionData }: Route.ComponentProps) {
-  const { metals, today: todayDate, isAdmin, picking, editing, adding } = loaderData;
+export default function Books() {
+  const {
+    metals,
+    today: todayDate,
+    isAdmin,
+    picking,
+    editing,
+    adding,
+  } = useLoaderData<typeof loader>();
+  const actionData = useActionData<{ errors: FieldErrors }>();
   const errors: Partial<Record<string, string>> = actionData?.errors ?? {};
   const busy = useNavigation().state === 'submitting';
   const panel = editing ?? adding;

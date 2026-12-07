@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { listActiveReferences } from '../master-data/references.server';
-import { seedOrgWithUser } from '../test/context';
-import { createTestD1, runSqlFile } from '../test/d1';
+import { createTestDb, type TestDb } from '../test/db';
 import { ForbiddenError, type Tenant } from '../tenancy/tenant';
 import {
   addReference,
@@ -20,19 +19,16 @@ import {
 } from './markets.server';
 
 describe('markets', () => {
-  let db: D1Database;
+  let db: TestDb;
   let tenant: Tenant;
   let reader: Tenant;
 
   beforeEach(async () => {
-    db = createTestD1();
-    await seedOrgWithUser(db, {
-      orgId: 'org_hedgile',
-      orgName: 'Hedgile',
-      userId: 'u1',
-      email: 'a@x.test',
-    });
-    await runSqlFile(db, 'db/reset-demo.sql');
+    // The migrations seed organisation Hedgile with Ni and Co, their references and calendars.
+    db = await createTestDb();
+    await db.execute(
+      "INSERT INTO users (id, issuer, subject, email) VALUES ('u1', 'test', 'u1', 'a@x.test')"
+    );
     tenant = {
       db,
       organisationId: 'org_hedgile',
@@ -46,10 +42,10 @@ describe('markets', () => {
   });
 
   async function auditActions(): Promise<string[]> {
-    const { results } = await db
-      .prepare("SELECT action FROM audit_log WHERE action LIKE 'metal%' ORDER BY rowid")
-      .all<{ action: string }>();
-    return results.map((r) => r.action);
+    const rows = await db.query<{ action: string }>(
+      "SELECT action FROM audit_log WHERE action LIKE 'metal%' ORDER BY seq"
+    );
+    return rows.map((r) => r.action);
   }
 
   it('lists the book metals with the two seeded references and their sources', async () => {
@@ -157,7 +153,7 @@ describe('markets', () => {
       referenceInput.parse({ name: 'Old Zinc', source: 'LME', sourceType: 'manual' })
     );
     expect(await deleteMetal(tenant, id)).toBe(true);
-    const row = await db.prepare("SELECT id FROM metal_references WHERE name = 'Old Zinc'").first();
+    const row = await db.first("SELECT id FROM metal_references WHERE name = 'Old Zinc'");
     expect(row).toBeNull();
   });
 

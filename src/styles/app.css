@@ -1,3 +1,9 @@
+/* Tailwind v4 without its preflight reset: the rules below already style the base elements, and
+   preflight (margins, borders, buttons, lists) would change the look. Utilities stay available. */
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme' layer(theme);
+@import 'tailwindcss/utilities' layer(utilities);
+
 /* Hedgile app styles. Colours are tokens so the brand can be matched to hedgile.com in one place. */
 :root {
   --brand: #0f5c4d;

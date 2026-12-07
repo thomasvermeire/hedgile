@@ -3,7 +3,7 @@
  *
  * Every transaction table (contracts, receipts, analyses, invoices, quotes,
  * prices) has these two columns:
- *   system_date  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+ *   system_date  TEXT NOT NULL DEFAULT (now_iso())
  *   posting_date TEXT NOT NULL            -- ISO calendar date, YYYY-MM-DD (UTC)
  * The system date is when the row was written and is never edited. The posting
  * date defaults to today, may be in the past (backdated, flagged in lists) and

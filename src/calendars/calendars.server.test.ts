@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ForbiddenError, type Tenant } from '../tenancy/tenant';
-import { seedOrgWithUser } from '../test/context';
-import { createTestD1 } from '../test/d1';
+import { createTestDb, type TestDb } from '../test/db';
 import {
   addHoliday,
   getCalendar,
@@ -14,7 +13,7 @@ import {
 } from './calendars.server';
 import { countPublicationDays } from './publication-days';
 
-function tenant(db: D1Database, role: 'admin' | 'user'): Tenant {
+function tenant(db: TestDb, role: 'admin' | 'user'): Tenant {
   return {
     db,
     organisationId: 'org_hedgile',
@@ -30,16 +29,12 @@ const LME = 'ref_lme_ni_cash';
 const MB = 'ref_mb_co_mbll';
 
 describe('seeded calendars', () => {
-  let db: D1Database;
+  let db: TestDb;
   beforeEach(async () => {
-    db = createTestD1();
-    await seedOrgWithUser(db, {
-      orgId: 'org_hedgile',
-      orgName: 'Hedgile',
-      userId: 'u_h',
-      email: 'h@x.test',
-      role: 'admin',
-    });
+    db = await createTestDb();
+    await db.execute(
+      "INSERT INTO users (id, issuer, subject, email) VALUES ('u_h', 'test', 'u_h', 'h@x.test')"
+    );
   });
 
   it('lists a calendar per active reference with weekdays and holidays', async () => {
@@ -69,16 +64,12 @@ describe('seeded calendars', () => {
 });
 
 describe('editing calendars', () => {
-  let db: D1Database;
+  let db: TestDb;
   beforeEach(async () => {
-    db = createTestD1();
-    await seedOrgWithUser(db, {
-      orgId: 'org_hedgile',
-      orgName: 'Hedgile',
-      userId: 'u_h',
-      email: 'h@x.test',
-      role: 'admin',
-    });
+    db = await createTestDb();
+    await db.execute(
+      "INSERT INTO users (id, issuer, subject, email) VALUES ('u_h', 'test', 'u_h', 'h@x.test')"
+    );
   });
 
   it('an admin changes the weekdays, and it is audited', async () => {
@@ -89,10 +80,10 @@ describe('editing calendars', () => {
     const mb = await getCalendar(admin, MB);
     expect(mb?.weekdays).toEqual([1, 5]);
     expect(mb && countPublicationDays(mb, '2018-12-03', '2018-12-14')).toBe(4);
-    const row = await db
-      .prepare("SELECT details FROM audit_log WHERE action = 'calendar.weekdays_changed'")
-      .first<{ details: string }>();
-    expect(JSON.parse(row?.details ?? '{}')).toEqual({ weekdays: [1, 5] });
+    const row = await db.first<{ details: unknown }>(
+      "SELECT details FROM audit_log WHERE action = 'calendar.weekdays_changed'"
+    );
+    expect(row?.details).toEqual({ weekdays: [1, 5] });
   });
 
   it('an admin adds a holiday (name optional) and removes it, each audited', async () => {
@@ -112,10 +103,10 @@ describe('editing calendars', () => {
     lme = await getCalendar(admin, LME);
     expect(lme?.holidays).not.toContain('2019-01-02');
 
-    const { results } = await db
-      .prepare("SELECT action FROM audit_log WHERE action LIKE 'calendar.holiday_%' ORDER BY rowid")
-      .all<{ action: string }>();
-    expect(results.map((r) => r.action)).toEqual([
+    const rows = await db.query<{ action: string }>(
+      "SELECT action FROM audit_log WHERE action LIKE 'calendar.holiday_%' ORDER BY seq"
+    );
+    expect(rows.map((r) => r.action)).toEqual([
       'calendar.holiday_added',
       'calendar.holiday_added',
       'calendar.holiday_removed',
@@ -130,11 +121,9 @@ describe('editing calendars', () => {
 
   it('creates a calendar for a reference that has none', async () => {
     const admin = tenant(db, 'admin');
-    await db
-      .prepare(
-        "INSERT INTO metal_references (id, organisation_id, metal, name, source) VALUES ('ref_new', 'org_hedgile', 'Zinc', 'LME Zinc', 'LME')"
-      )
-      .run();
+    await db.execute(
+      "INSERT INTO metal_references (id, organisation_id, metal, name, source) VALUES ('ref_new', 'org_hedgile', 'Zinc', 'LME Zinc', 'LME')"
+    );
     expect((await getCalendar(admin, 'ref_new'))?.weekdays).toEqual([]);
     await addHoliday(admin, 'ref_new', holidayInput.parse({ date: '2019-12-25' }));
     await setWeekdays(admin, 'ref_new', weekdaysInput.parse({ weekdays: [1, 2] }));

@@ -1,16 +1,7 @@
-import { requireTenant } from '../auth/guard.server.js';
 import { ConnectionGroupCard, LockBanner } from '../settings/LockedSettings';
 import { connectionGroups, connectionsIntro } from '../settings/locked-content';
-import type { Route } from './+types/settings.connections';
 
-export function meta() {
-  return [{ title: 'Connections · Settings · Hedgile' }];
-}
-
-export async function loader(args: Route.LoaderArgs) {
-  await requireTenant(args);
-  return null;
-}
+export const handle = { title: 'Connections · Settings · Hedgile' };
 
 export default function Page() {
   return (

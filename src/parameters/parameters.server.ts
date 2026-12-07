@@ -1,6 +1,14 @@
 import { auditStatement } from '../db/audit.js';
+import { sql } from '../db/client.js';
 import { requireAdmin, type Tenant } from '../tenancy/tenant.js';
-import { parameterDefinitions, type ParameterKey, type ParameterValue } from './registry.js';
+import {
+  parameterDefinitions,
+  type ParameterChange,
+  type ParameterKey,
+  type ParameterValue,
+} from './registry.js';
+
+export type { ParameterChange };
 
 export const PARAMETER_CHANGED = 'parameter.changed';
 
@@ -23,10 +31,10 @@ export async function getParameter<K extends ParameterKey>(
   key: K
 ): Promise<ParameterValue<K>> {
   const def = parameterDefinitions[key];
-  const row = await tenant.db
-    .prepare('SELECT value FROM organisation_parameters WHERE organisation_id = ? AND key = ?')
-    .bind(tenant.organisationId, key)
-    .first<{ value: string }>();
+  const row = await tenant.db.first<{ value: string }>(
+    'SELECT value FROM organisation_parameters WHERE organisation_id = $1 AND key = $2',
+    [tenant.organisationId, key]
+  );
   if (!row) return def.default as ParameterValue<K>;
   const parsed = def.schema.safeParse(row.value);
   if (!parsed.success) throw new Error(`Stored value of parameter ${key} is invalid`);
@@ -50,15 +58,17 @@ export async function setParameter<K extends ParameterKey>(
   const newValue = parsed.data as ParameterValue<K>;
   const oldValue = await getParameter(tenant, key);
   await tenant.db.batch([
-    tenant.db
-      .prepare(
-        `INSERT INTO organisation_parameters (organisation_id, key, value, updated_at, updated_by)
-         VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?)
-         ON CONFLICT (organisation_id, key) DO UPDATE SET
-           value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by`
-      )
-      .bind(tenant.organisationId, key, String(newValue), tenant.userId),
-    auditStatement(tenant.db, {
+    sql(
+      `INSERT INTO organisation_parameters (organisation_id, key, value, updated_at, updated_by)
+       VALUES ($1, $2, $3, now_iso(), $4)
+       ON CONFLICT (organisation_id, key) DO UPDATE SET
+         value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
+      tenant.organisationId,
+      key,
+      String(newValue),
+      tenant.userId
+    ),
+    auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
       action: PARAMETER_CHANGED,
@@ -70,42 +80,31 @@ export async function setParameter<K extends ParameterKey>(
   return newValue;
 }
 
-export interface ParameterChange {
-  id: string;
-  at: string;
-  userId: string | null;
-  userName: string | null;
-  userEmail: string | null;
-  oldValue: unknown;
-  newValue: unknown;
-}
-
 /** Changes of one parameter, newest first. */
 export async function parameterHistory(
   tenant: Tenant,
   key: ParameterKey
 ): Promise<ParameterChange[]> {
-  const { results } = await tenant.db
-    .prepare(
-      `SELECT a.id, a.created_at AS at, a.user_id AS userId, u.name AS userName,
-              u.email AS userEmail, a.details
-       FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
-       WHERE a.organisation_id = ? AND a.action = ? AND a.object_type = 'parameter' AND a.object_id = ?
-       ORDER BY a.created_at DESC, a.rowid DESC`
-    )
-    .bind(tenant.organisationId, PARAMETER_CHANGED, key)
-    .all<{
-      id: string;
-      at: string;
-      userId: string | null;
-      userName: string | null;
-      userEmail: string | null;
-      details: string | null;
-    }>();
-  return results.map(({ details, ...rest }) => {
-    const d = (details ? JSON.parse(details) : {}) as { oldValue?: unknown; newValue?: unknown };
-    return { ...rest, oldValue: d.oldValue ?? null, newValue: d.newValue ?? null };
-  });
+  const rows = await tenant.db.query<{
+    id: string;
+    at: string;
+    userId: string | null;
+    userName: string | null;
+    userEmail: string | null;
+    details: { oldValue?: unknown; newValue?: unknown } | null;
+  }>(
+    `SELECT a.id, a.created_at AS at, a.user_id AS "userId", u.name AS "userName",
+            u.email AS "userEmail", a.details
+     FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
+     WHERE a.organisation_id = $1 AND a.action = $2 AND a.object_type = 'parameter' AND a.object_id = $3
+     ORDER BY a.seq DESC`,
+    [tenant.organisationId, PARAMETER_CHANGED, key]
+  );
+  return rows.map(({ details, ...rest }) => ({
+    ...rest,
+    oldValue: details?.oldValue ?? null,
+    newValue: details?.newValue ?? null,
+  }));
 }
 
 /** The three-way-match tolerance in %, as it is right now. The match calls this when it runs. */

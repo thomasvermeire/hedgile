@@ -1,28 +1,11 @@
-import { z } from 'zod';
 import { auditStatement } from '../db/audit.js';
+import { sql } from '../db/client.js';
 import { newId } from '../db/ids.js';
 import type { Tenant } from '../tenancy/tenant.js';
-import { METALS } from './metals.js';
+import { materialInput, type Material, type MaterialInput } from './materials.js';
 
-export interface Material {
-  id: string;
-  code: string;
-  name: string;
-  metal: string;
-}
-
-export const materialInput = z.object({
-  code: z
-    .string()
-    .trim()
-    .toUpperCase()
-    .min(1, 'Enter a code')
-    .max(40)
-    .regex(/^[A-Z0-9-]+$/, 'Letters, digits and dashes only'),
-  name: z.string().trim().min(1, 'Enter a name').max(200),
-  metal: z.enum(METALS, { error: 'Choose a metal from the list' }),
-});
-export type MaterialInput = z.infer<typeof materialInput>;
+export { materialInput };
+export type { Material, MaterialInput };
 
 export class DuplicateCodeError extends Error {
   constructor() {
@@ -32,34 +15,37 @@ export class DuplicateCodeError extends Error {
 }
 
 function isUniqueViolation(error: unknown): boolean {
-  return String(error).includes('UNIQUE');
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === '23505' || /duplicate key|unique constraint/i.test(String(error));
 }
 
 export async function listMaterials(tenant: Tenant): Promise<Material[]> {
-  const { results } = await tenant.db
-    .prepare('SELECT id, code, name, metal FROM materials WHERE organisation_id = ? ORDER BY code')
-    .bind(tenant.organisationId)
-    .all<Material>();
-  return results;
+  return tenant.db.query<Material>(
+    'SELECT id, code, name, metal FROM materials WHERE organisation_id = $1 ORDER BY code',
+    [tenant.organisationId]
+  );
 }
 
 export async function getMaterial(tenant: Tenant, id: string): Promise<Material | null> {
-  return tenant.db
-    .prepare('SELECT id, code, name, metal FROM materials WHERE organisation_id = ? AND id = ?')
-    .bind(tenant.organisationId, id)
-    .first<Material>();
+  return tenant.db.first<Material>(
+    'SELECT id, code, name, metal FROM materials WHERE organisation_id = $1 AND id = $2',
+    [tenant.organisationId, id]
+  );
 }
 
 export async function createMaterial(tenant: Tenant, input: MaterialInput): Promise<string> {
   const id = newId('mat');
   try {
     await tenant.db.batch([
-      tenant.db
-        .prepare(
-          'INSERT INTO materials (id, organisation_id, code, name, metal) VALUES (?, ?, ?, ?, ?)'
-        )
-        .bind(id, tenant.organisationId, input.code, input.name, input.metal),
-      auditStatement(tenant.db, {
+      sql(
+        'INSERT INTO materials (id, organisation_id, code, name, metal) VALUES ($1, $2, $3, $4, $5)',
+        id,
+        tenant.organisationId,
+        input.code,
+        input.name,
+        input.metal
+      ),
+      auditStatement({
         organisationId: tenant.organisationId,
         userId: tenant.userId,
         action: 'material.created',
@@ -80,21 +66,21 @@ export async function updateMaterial(
   input: MaterialInput
 ): Promise<boolean> {
   try {
-    const { results } = await tenant.db
-      .prepare(
-        `UPDATE materials SET code = ?, name = ?, metal = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-           WHERE organisation_id = ? AND id = ? RETURNING id`
-      )
-      .bind(input.code, input.name, input.metal, tenant.organisationId, id)
-      .all();
-    if (results.length === 0) return false;
-    await auditStatement(tenant.db, {
-      organisationId: tenant.organisationId,
-      userId: tenant.userId,
-      action: 'material.updated',
-      objectType: 'material',
-      objectId: id,
-    }).run();
+    const rows = await tenant.db.query(
+      `UPDATE materials SET code = $1, name = $2, metal = $3, updated_at = now_iso()
+         WHERE organisation_id = $4 AND id = $5 RETURNING id`,
+      [input.code, input.name, input.metal, tenant.organisationId, id]
+    );
+    if (rows.length === 0) return false;
+    await tenant.db.batch([
+      auditStatement({
+        organisationId: tenant.organisationId,
+        userId: tenant.userId,
+        action: 'material.updated',
+        objectType: 'material',
+        objectId: id,
+      }),
+    ]);
     return true;
   } catch (error) {
     if (isUniqueViolation(error)) throw new DuplicateCodeError();

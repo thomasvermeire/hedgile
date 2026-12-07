@@ -1,50 +1,29 @@
-import { describe, expect, it } from 'vitest';
-import { contextFor, createTestEnv, seedOrgWithUser, sessionCookie } from '../test/context';
-import { runSqlFile } from '../test/d1';
-import { loader as connections } from './settings.connections';
-import { loader as ledgers } from './settings.ledgers';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loader as valuation } from './settings.valuation';
 
-type Args = Parameters<typeof valuation>[0];
-const argsFor = (request: Request, env: Env) =>
-  ({ request, context: contextFor(env) }) as unknown as Args;
+const valuations = [{ id: 'co_1', name: 'Hedgile Limited', method: 'WAVG' }];
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('locked settings loaders', () => {
-  it.each([
-    ['connections', connections],
-    ['ledgers', ledgers],
-    ['valuation', valuation],
-  ] as const)('redirects %s to sign-in when unauthenticated', async (name, loader) => {
-    const env = createTestEnv();
-    try {
-      await (loader as (a: Args) => Promise<unknown>)(
-        argsFor(new Request(`https://app.test/settings/${name}`), env)
-      );
-      expect.unreachable();
-    } catch (thrown) {
-      expect(thrown).toBeInstanceOf(Response);
-      const res = thrown as Response;
-      expect(res.status).toBe(302);
-      expect(res.headers.get('Location')).toBe(
-        `/auth/login?returnTo=${encodeURIComponent(`/settings/${name}`)}`
-      );
-    }
+  it('sends the valuation page to sign-in when the API says 401', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('window', { location: { assign, pathname: '/settings/valuation', search: '' } });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ error: 'unauthenticated' }, { status: 401 }))
+    );
+    await expect(valuation()).rejects.toBeDefined();
+    expect(assign).toHaveBeenCalledWith(
+      `/auth/login?returnTo=${encodeURIComponent('/settings/valuation')}`
+    );
   });
 
-  it('returns Hedgile Limited with WAVG on the valuation page', async () => {
-    const env = createTestEnv();
-    await seedOrgWithUser(env.DB, {
-      orgId: 'org_hedgile',
-      orgName: 'Hedgile',
-      userId: 'u1',
-      email: 'ann@x.test',
-    });
-    await runSqlFile(env.DB, 'db/reset-demo.sql');
-    const cookie = await sessionCookie(env, 'u1', 'org_hedgile');
-    const request = new Request('https://app.test/settings/valuation', {
-      headers: { Cookie: cookie },
-    });
-    const result = await valuation(argsFor(request, env));
+  it('returns each company with its valuation method from /api/valuation', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ valuations }));
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await valuation();
+    expect(fetchMock).toHaveBeenCalledWith('/api/valuation', expect.anything());
     expect(result.valuations).toContainEqual(
       expect.objectContaining({ name: 'Hedgile Limited', method: 'WAVG' })
     );

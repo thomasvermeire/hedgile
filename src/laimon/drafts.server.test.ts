@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { listAttachments } from '../master-data/attachments.server';
 import { companyInput, listCompanies } from '../master-data/companies.server';
 import { seedOrgWithUser } from '../test/context';
-import { createTestD1 } from '../test/d1';
+import { createTestDb, type TestDb } from '../test/db';
 import { createTestR2 } from '../test/r2';
 import type { Tenant } from '../tenancy/tenant';
 import type { Extractor } from './claude.server';
@@ -34,12 +34,12 @@ const fakeExtractor: Extractor = {
 };
 
 describe('Laimon drafts', () => {
-  let db: D1Database;
+  let db: TestDb;
   let bucket: ReturnType<typeof createTestR2>;
   let tenant: Tenant;
 
   beforeEach(async () => {
-    db = createTestD1();
+    db = await createTestDb();
     bucket = createTestR2();
     await seedOrgWithUser(db, {
       orgId: 'org_drafts_test',
@@ -70,12 +70,12 @@ describe('Laimon drafts', () => {
     expect(draft?.fields.vatNumber?.confidence).toBe(0);
     expect(await listCompanies(tenant)).toEqual([]);
     expect(bucket.keys()).toHaveLength(1);
-    const audit = await db
-      .prepare('SELECT action, details FROM audit_log WHERE object_id = ?')
-      .bind(id)
-      .first<{ action: string; details: string }>();
+    const audit = await db.first<{ action: string; details: Record<string, unknown> }>(
+      'SELECT action, details FROM audit_log WHERE object_id = $1',
+      [id]
+    );
     expect(audit?.action).toBe('laimon.extracted');
-    expect(JSON.parse(audit?.details ?? '{}')).toMatchObject({
+    expect(audit?.details).toMatchObject({
       kind: 'company',
       filename: 'Rival letter.pdf',
       model: 'claude-opus-5-5',
@@ -104,11 +104,11 @@ describe('Laimon drafts', () => {
     });
     expect(bucket.keys()).toEqual([attachment?.r2Key]);
     expect((await getDraft(tenant, id))?.status).toBe('confirmed');
-    const audit = await db
-      .prepare("SELECT details FROM audit_log WHERE action = 'company.created' AND object_id = ?")
-      .bind(companyId)
-      .first<string>('details');
-    expect(JSON.parse(audit ?? '{}')).toEqual({
+    const audit = await db.first<{ details: Record<string, unknown> }>(
+      "SELECT details FROM audit_log WHERE action = 'company.created' AND object_id = $1",
+      [companyId]
+    );
+    expect(audit?.details).toEqual({
       source: 'laimon',
       draftId: id,
       changedFields: ['vatNumber'],

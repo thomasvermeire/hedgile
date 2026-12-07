@@ -1,77 +1,61 @@
-import { data, Form, Link, redirect, useNavigation } from 'react-router';
-import { requireTenant } from '../auth/guard.server.js';
-import { StageStatus } from '../quality/StageStatus';
 import {
-  addQualityStage,
-  listQualityStages,
-  newStageInput,
-  setQualityStageActive,
-  stageInput,
-  StageCodeTakenError,
-  StageLockedError,
-  updateQualityStage,
-} from '../quality/stages.server.js';
-import { ForbiddenError } from '../tenancy/tenant.js';
+  data,
+  Form,
+  Link,
+  redirect,
+  useActionData,
+  useLoaderData,
+  useNavigation,
+  type ActionFunctionArgs,
+  type LoaderFunctionArgs,
+} from 'react-router';
+import { StageStatus } from '../quality/StageStatus';
+import type { QualityStage } from '../quality/stages';
 import { CardList } from '../ui/CardList';
 import { Field } from '../ui/Field';
-import { parseForm } from '../utils/forms';
-import type { Route } from './+types/settings.quality-stages';
+import { api, type FieldErrors } from '../web/api';
 
-export function meta() {
-  return [{ title: 'Quality stages · Settings · Hedgile' }];
-}
+export const handle = { title: 'Quality stages · Settings · Hedgile' };
 
-export async function loader(args: Route.LoaderArgs) {
-  const tenant = await requireTenant(args);
-  const url = new URL(args.request.url);
-  const stages = await listQualityStages(tenant);
+export async function loader({ request }: LoaderFunctionArgs) {
+  const url = new URL(request.url);
+  const { stages, isAdmin } = await api.get<{ stages: QualityStage[]; isAdmin: boolean }>(
+    '/quality-stages'
+  );
   const editId = url.searchParams.get('edit');
   const editing = editId ? (stages.find((s) => s.id === editId) ?? null) : null;
   if (editId && !editing) throw data('Not found', { status: 404 });
-  return {
-    stages,
-    isAdmin: tenant.role === 'admin',
-    editing,
-    adding: url.searchParams.has('new'),
-  };
+  return { stages, isAdmin, editing, adding: url.searchParams.has('new') };
 }
 
-export async function action(args: Route.ActionArgs) {
-  const tenant = await requireTenant(args);
-  const form = await args.request.formData();
+export async function action({ request }: ActionFunctionArgs) {
+  const form = await request.formData();
   const intent = form.get('intent');
   const id = form.get('id');
-  try {
-    if (intent === 'add') {
-      const parsed = parseForm(newStageInput, form);
-      if (!parsed.ok) return data({ errors: parsed.errors }, { status: 400 });
-      await addQualityStage(tenant, parsed.data);
-    } else if (intent === 'edit') {
-      const parsed = parseForm(stageInput, form);
-      if (!parsed.ok) return data({ errors: parsed.errors }, { status: 400 });
-      if (typeof id !== 'string' || !(await updateQualityStage(tenant, id, parsed.data))) {
-        throw data('Not found', { status: 404 });
-      }
-    } else if (intent === 'activate' || intent === 'deactivate') {
-      const done =
-        typeof id === 'string' && (await setQualityStageActive(tenant, id, intent === 'activate'));
-      if (!done) throw data('Not found', { status: 404 });
-    } else {
-      throw data('Unknown action', { status: 400 });
-    }
-  } catch (error) {
-    if (error instanceof ForbiddenError) throw data(error.message, { status: 403 });
-    if (error instanceof StageCodeTakenError)
-      return data({ errors: { code: error.message } }, { status: 400 });
-    if (error instanceof StageLockedError)
-      return data({ errors: { status: error.message } }, { status: 400 });
-    throw error;
+  const fields = {
+    name: form.get('name'),
+    description: form.get('description'),
+    sortOrder: form.get('sortOrder'),
+  };
+  let result;
+  if (intent === 'add') {
+    result = await api.post('/quality-stages', { code: form.get('code'), ...fields });
+  } else if (intent === 'edit' && typeof id === 'string') {
+    result = await api.put(`/quality-stages/${encodeURIComponent(id)}`, fields);
+  } else if ((intent === 'activate' || intent === 'deactivate') && typeof id === 'string') {
+    result = await api.put(`/quality-stages/${encodeURIComponent(id)}/active`, {
+      active: intent === 'activate',
+    });
+  } else {
+    throw data('Unknown action', { status: 400 });
   }
+  if (!result.ok) return { errors: result.errors };
   return redirect('/settings/quality-stages');
 }
 
-export default function QualityStages({ loaderData, actionData }: Route.ComponentProps) {
-  const { stages, isAdmin, editing, adding } = loaderData;
+export default function QualityStages() {
+  const { stages, isAdmin, editing, adding } = useLoaderData<typeof loader>();
+  const actionData = useActionData<{ errors: FieldErrors }>();
   const errors: Partial<Record<string, string>> = actionData?.errors ?? {};
   const busy = useNavigation().state === 'submitting';
 

@@ -1,85 +1,65 @@
-import { data, Form, redirect, useNavigation } from 'react-router';
-import { changeOwnPassword, WrongPasswordError } from '../auth/account.server.js';
-import { appConfig, requireTenant } from '../auth/guard.server.js';
-import { sessionStorage } from '../auth/session.server.js';
-import { passwordChangeInput } from '../settings/members.server.js';
-import { Field } from '../ui/Field';
-import { parseForm } from '../utils/forms';
-import type { Route } from './+types/account';
+import { useState } from 'react';
+import { useLoaderData } from 'react-router';
+import { z } from 'zod';
+import { api } from '../web/api';
 
-export function meta() {
-  return [{ title: 'My account · Hedgile' }];
+export const handle = { title: 'My account · Hedgile' };
+
+const sessionSchema = z.object({
+  user: z.object({ id: z.string(), email: z.string(), name: z.string().nullable() }),
+  organisation: z.object({ id: z.string(), name: z.string() }),
+  role: z.enum(['admin', 'user']),
+});
+
+export async function loader() {
+  return sessionSchema.parse(await api.get<unknown>('/session'));
 }
 
-export async function loader(args: Route.LoaderArgs) {
-  const tenant = await requireTenant(args);
-  const url = new URL(args.request.url);
-  return { email: tenant.email, name: tenant.userName, changed: url.searchParams.has('changed') };
-}
+const logoutResponse = z.object({ redirectTo: z.string() });
 
-export async function action(args: Route.ActionArgs) {
-  const tenant = await requireTenant(args);
-  const parsed = parseForm(passwordChangeInput, await args.request.formData());
-  if (!parsed.ok) return data({ errors: parsed.errors }, { status: 400 });
-  let version: number;
-  try {
-    version = await changeOwnPassword(tenant, parsed.data.current, parsed.data.password);
-  } catch (error) {
-    if (error instanceof WrongPasswordError)
-      return data({ errors: { current: error.message } }, { status: 400 });
-    throw error;
+export default function Account() {
+  const { user, organisation, role } = useLoaderData<typeof loader>();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function signOut() {
+    setBusy(true);
+    setFailed(false);
+    try {
+      const response = await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      if (!response.ok) throw new Error(`Sign-out answered ${response.status}`);
+      const { redirectTo } = logoutResponse.parse(await response.json());
+      window.location.assign(redirectTo);
+    } catch {
+      setFailed(true);
+      setBusy(false);
+    }
   }
-  // Keep this browser signed in; every other session of this account is now signed out.
-  const sessions = sessionStorage(appConfig(args.context));
-  const session = await sessions.getSession(args.request.headers.get('Cookie'));
-  session.set('sessionVersion', version);
-  return redirect('/account?changed', {
-    headers: { 'Set-Cookie': await sessions.commitSession(session) },
-  });
-}
 
-export default function Account({ loaderData, actionData }: Route.ComponentProps) {
-  const errors: Partial<Record<string, string>> = actionData?.errors ?? {};
-  const busy = useNavigation().state === 'submitting';
   return (
     <>
       <h1>My account</h1>
-      <p className="muted">
-        {loaderData.name ? `${loaderData.name} · ` : ''}
-        {loaderData.email}
-      </p>
-      {loaderData.changed && (
-        <p className="notice">Your password was changed. Other sessions were signed out.</p>
+      <dl className="panel-form narrow">
+        <dt>Name</dt>
+        <dd>{user.name ?? 'Not set'}</dd>
+        <dt>Email</dt>
+        <dd>{user.email}</dd>
+        <dt>Organisation</dt>
+        <dd>{organisation.name}</dd>
+        <dt>Role</dt>
+        <dd>{role === 'admin' ? 'Admin' : 'User'}</dd>
+      </dl>
+      <p className="muted">Your password and profile are managed in LaimonID, not in Hedgile.</p>
+      {failed && (
+        <p className="notice" role="alert">
+          Could not sign out. Try again.
+        </p>
       )}
-      <Form method="post" className="panel-form narrow">
-        <h2>Change password</h2>
-        <Field
-          label="Current password"
-          name="current"
-          type="password"
-          error={errors.current}
-          required
-        />
-        <Field
-          label="New password"
-          name="password"
-          type="password"
-          error={errors.password}
-          required
-        />
-        <Field
-          label="New password again"
-          name="confirm"
-          type="password"
-          error={errors.confirm}
-          required
-        />
-        <div className="form-actions">
-          <button type="submit" className="button button--primary" disabled={busy}>
-            Change password
-          </button>
-        </div>
-      </Form>
+      <div className="form-actions">
+        <button type="button" className="button" disabled={busy} onClick={() => void signOut()}>
+          Sign out
+        </button>
+      </div>
     </>
   );
 }

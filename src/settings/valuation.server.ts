@@ -1,12 +1,8 @@
 import { listCompanies } from '../master-data/companies.server.js';
-import type { StockValuationMethod } from '../master-data/companies.js';
 import type { Tenant } from '../tenancy/tenant.js';
+import type { CompanyValuation } from './valuation.js';
 
-export interface CompanyValuation {
-  id: string;
-  name: string;
-  method: StockValuationMethod | null;
-}
+export type { CompanyValuation };
 
 /** The stock valuation method of each legal entity of the organisation (read-only). */
 export async function listCompanyValuations(tenant: Tenant): Promise<CompanyValuation[]> {

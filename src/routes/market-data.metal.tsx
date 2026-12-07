@@ -1,22 +1,25 @@
-import { data } from 'react-router';
-import { requireTenant } from '../auth/guard.server.js';
-import { getReference } from '../master-data/references.server.js';
+import { useLoaderData, type LoaderFunctionArgs } from 'react-router';
 import { KnownBadge } from '../ui/KnownBadge';
-import type { Route } from './+types/market-data.metal';
+import { api } from '../web/api';
 
-export async function loader(args: Route.LoaderArgs) {
-  const tenant = await requireTenant(args);
-  const reference = await getReference(tenant, args.params.referenceId);
-  if (!reference) throw data('Not found', { status: 404 });
+interface MetalReference {
+  id: string;
+  metal: string;
+  name: string;
+  source: string;
+}
+
+export async function loader({ params }: LoaderFunctionArgs) {
+  const { reference } = await api.get<{ reference: MetalReference }>(
+    `/market-data/metals/${encodeURIComponent(params.referenceId ?? '')}`
+  );
   return { reference };
 }
 
-export function meta({ data: loaderData }: Route.MetaArgs) {
-  return [{ title: `${loaderData?.reference.name ?? 'Metal'} · Hedgile` }];
-}
+export const handle = { title: 'Metal · Market Data · Hedgile' };
 
-export default function MetalReference({ loaderData }: Route.ComponentProps) {
-  const { reference } = loaderData;
+export default function MetalReference() {
+  const { reference } = useLoaderData<typeof loader>();
   return (
     <>
       <p className="breadcrumb">Market Data / Metals</p>

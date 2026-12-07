@@ -1,3 +1,5 @@
+import type { Db } from '../db/client.js';
+
 /**
  * Who is asking, and for which organisation. Every read and write of
  * organisation-owned data takes a Tenant and filters on its organisationId,
@@ -6,7 +8,7 @@
 export type Role = 'admin' | 'user';
 
 export interface Tenant {
-  db: D1Database;
+  db: Db;
   organisationId: string;
   organisationName: string;
   userId: string;

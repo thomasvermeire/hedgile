@@ -3,8 +3,7 @@
     "worker-configuration.d.ts",
     "workers/**/*",
     "src/**/*",
-    "db/**/*.ts",
-    ".react-router/types/**/*",
+    "scripts/**/*",
     "*.config.ts"
   ],
   "compilerOptions": {
@@ -20,7 +19,6 @@
     "module": "ES2022",
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
-    "rootDirs": [".", "./.react-router/types"],
     "paths": { "~/*": ["./src/*"] },
     "esModuleInterop": true,
     "resolveJsonModule": true,

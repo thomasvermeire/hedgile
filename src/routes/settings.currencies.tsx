@@ -1,56 +1,64 @@
-import { data, redirect, useNavigation } from 'react-router';
-import { requireTenant } from '../auth/guard.server.js';
-import { CurrencyCards } from '../currencies/CurrencyCards';
 import {
-  getCurrencies,
-  reportingCurrencyInput,
-  setReportingCurrency,
-} from '../currencies/currencies.server.js';
-import { ForbiddenError } from '../tenancy/tenant.js';
-import { parseForm } from '../utils/forms';
-import type { Route } from './+types/settings.currencies';
+  redirect,
+  useActionData,
+  useLoaderData,
+  useNavigation,
+  type ActionFunctionArgs,
+  type LoaderFunctionArgs,
+} from 'react-router';
+import { CurrencyCards, type CurrencyEntity } from '../currencies/CurrencyCards';
+import { api } from '../web/api';
 
-export function meta() {
-  return [{ title: 'Currencies · Settings · Hedgile' }];
+export const handle = { title: 'Currencies · Settings · Hedgile' };
+
+interface CurrenciesResponse {
+  baseCurrency: string;
+  entities: CurrencyEntity[];
+  canEdit: boolean;
 }
 
-export async function loader(args: Route.LoaderArgs) {
-  const tenant = await requireTenant(args);
-  const { baseCurrency, entities } = await getCurrencies(tenant);
-  const editId = new URL(args.request.url).searchParams.get('edit');
+export async function loader({ request }: LoaderFunctionArgs) {
+  const { baseCurrency, entities, canEdit } = await api.get<CurrenciesResponse>('/currencies');
+  const editId = new URL(request.url).searchParams.get('edit');
   return {
     baseCurrency,
     entities,
-    canEdit: tenant.role === 'admin',
+    canEdit,
     editingId: editId && entities.some((e) => e.id === editId) ? editId : null,
   };
 }
 
-export async function action(args: Route.ActionArgs) {
-  const tenant = await requireTenant(args);
-  const parsed = parseForm(reportingCurrencyInput, await args.request.formData());
-  if (!parsed.ok)
-    return data(
-      { error: parsed.errors.reportingCurrency ?? parsed.errors.companyId ?? 'Check the input' },
-      { status: 400 }
-    );
-  try {
-    if (!(await setReportingCurrency(tenant, parsed.data)))
-      throw data('Not found', { status: 404 });
-  } catch (error) {
-    if (error instanceof ForbiddenError) throw data(error.message, { status: 403 });
-    throw error;
+export async function action({ request }: ActionFunctionArgs) {
+  const form = await request.formData();
+  const companyId = String(form.get('companyId') ?? '').trim();
+  if (!companyId) return { error: 'Choose a legal entity' };
+  const result = await api.put(
+    `/currencies/companies/${encodeURIComponent(companyId)}/reporting-currency`,
+    {
+      reportingCurrency: String(form.get('reportingCurrency') ?? ''),
+    }
+  );
+  if (!result.ok) {
+    return {
+      error: result.errors.reportingCurrency ?? result.errors.companyId ?? 'Check the input',
+    };
   }
   return redirect('/settings/currencies');
 }
 
-export default function Currencies({ loaderData, actionData }: Route.ComponentProps) {
+export default function Currencies() {
+  const loaderData = useLoaderData<typeof loader>();
+  const actionData = useActionData<typeof action>();
   const busy = useNavigation().state === 'submitting';
   return (
     <>
       <p className="breadcrumb">Settings</p>
       <h1>Currencies</h1>
-      <CurrencyCards {...loaderData} error={actionData?.error} busy={busy} />
+      <CurrencyCards
+        {...loaderData}
+        error={actionData && 'error' in actionData ? actionData.error : undefined}
+        busy={busy}
+      />
     </>
   );
 }

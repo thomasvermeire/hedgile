@@ -1,64 +1,44 @@
-import { data, Form, redirect, useNavigation } from 'react-router';
-import { z } from 'zod';
-import { requireTenant } from '../auth/guard.server.js';
 import {
-  addHoliday,
-  holidayInput,
-  HolidayExistsError,
-  listCalendars,
-  removeHoliday,
-  setWeekdays,
-  weekdaysInput,
-} from '../calendars/calendars.server.js';
-import { countPublicationDays, WEEKDAY_LABELS } from '../calendars/publication-days.js';
-import { isIsoDate } from '../posting/dates.js';
-import { ForbiddenError } from '../tenancy/tenant.js';
+  data,
+  Form,
+  redirect,
+  useActionData,
+  useLoaderData,
+  useNavigation,
+  type ActionFunctionArgs,
+  type LoaderFunctionArgs,
+} from 'react-router';
+import { holidayInput, rangeInput, weekdaysInput } from '../calendars/inputs';
+import type { ReferenceCalendar } from '../calendars/types';
+import { WEEKDAY_LABELS } from '../calendars/publication-days';
 import { Field } from '../ui/Field';
 import { parseForm } from '../utils/forms';
-import type { Route } from './+types/settings.calendars';
+import { api } from '../web/api';
 
-export function meta() {
-  return [{ title: 'Calendars · Settings · Hedgile' }];
+interface CountResult {
+  from: string;
+  to: string;
+  counts: { referenceId: string; days: number }[];
 }
 
-const MAX_CHECK_DAYS = 3660;
+export const handle = { title: 'Calendars · Settings · Hedgile' };
 
-const rangeInput = z
-  .object({
-    from: z.string().trim().refine(isIsoDate, 'Enter a valid date (YYYY-MM-DD)'),
-    to: z.string().trim().refine(isIsoDate, 'Enter a valid date (YYYY-MM-DD)'),
-  })
-  .superRefine((value, ctx) => {
-    if (!isIsoDate(value.from) || !isIsoDate(value.to)) return;
-    if (value.from > value.to) {
-      ctx.addIssue({ code: 'custom', path: ['to'], message: 'The end date is before the start' });
-    } else if (Date.parse(value.to) - Date.parse(value.from) > MAX_CHECK_DAYS * 86_400_000) {
-      ctx.addIssue({ code: 'custom', path: ['to'], message: 'Choose a range of at most 10 years' });
-    }
-  });
-
-export async function loader(args: Route.LoaderArgs) {
-  const tenant = await requireTenant(args);
-  const calendars = await listCalendars(tenant);
-  const url = new URL(args.request.url);
+export async function loader({ request }: LoaderFunctionArgs) {
+  const { calendars, isAdmin } = await api.get<{
+    calendars: ReferenceCalendar[];
+    isAdmin: boolean;
+  }>('/calendars');
+  const url = new URL(request.url);
   const from = url.searchParams.get('from');
   const to = url.searchParams.get('to');
-  let check: {
-    from: string;
-    to: string;
-    counts: { referenceId: string; days: number }[];
-  } | null = null;
+  let check: CountResult | null = null;
   const checkErrors: Partial<Record<string, string>> = {};
   if (from !== null || to !== null) {
     const parsed = rangeInput.safeParse({ from: from ?? '', to: to ?? '' });
     if (parsed.success) {
-      check = {
-        ...parsed.data,
-        counts: calendars.map((c) => ({
-          referenceId: c.referenceId,
-          days: countPublicationDays(c, parsed.data.from, parsed.data.to),
-        })),
-      };
+      check = await api.get<CountResult>(
+        `/calendars/count?from=${encodeURIComponent(parsed.data.from)}&to=${encodeURIComponent(parsed.data.to)}`
+      );
     } else {
       for (const issue of parsed.error.issues) {
         checkErrors[String(issue.path[0])] ??= issue.message;
@@ -67,7 +47,7 @@ export async function loader(args: Route.LoaderArgs) {
   }
   return {
     calendars,
-    isAdmin: tenant.role === 'admin',
+    isAdmin,
     from: from ?? '',
     to: to ?? '',
     check,
@@ -75,50 +55,43 @@ export async function loader(args: Route.LoaderArgs) {
   };
 }
 
-export async function action(args: Route.ActionArgs) {
-  const tenant = await requireTenant(args);
-  const form = await args.request.formData();
+export async function action({ request }: ActionFunctionArgs) {
+  const form = await request.formData();
   const intent = form.get('intent');
   const referenceId = form.get('referenceId');
   if (typeof referenceId !== 'string') throw data('Not found', { status: 404 });
-  try {
-    if (intent === 'weekdays') {
-      const parsed = weekdaysInput.safeParse({ weekdays: form.getAll('weekday') });
-      if (!parsed.success) {
-        return data(
-          { referenceId, errors: { weekdays: parsed.error.issues[0]?.message ?? 'Invalid' } },
-          { status: 400 }
-        );
-      }
-      if (!(await setWeekdays(tenant, referenceId, parsed.data))) {
-        throw data('Not found', { status: 404 });
-      }
-    } else if (intent === 'add-holiday') {
-      const parsed = parseForm(holidayInput, form);
-      if (!parsed.ok) return data({ referenceId, errors: parsed.errors }, { status: 400 });
-      if (!(await addHoliday(tenant, referenceId, parsed.data))) {
-        throw data('Not found', { status: 404 });
-      }
-    } else if (intent === 'remove-holiday') {
-      const date = form.get('date');
-      if (typeof date !== 'string' || !(await removeHoliday(tenant, referenceId, date))) {
-        throw data('Not found', { status: 404 });
-      }
-    } else {
-      throw data('Unknown action', { status: 400 });
+  const base = `/calendars/${encodeURIComponent(referenceId)}`;
+  let result;
+  if (intent === 'weekdays') {
+    const parsed = weekdaysInput.safeParse({ weekdays: form.getAll('weekday') });
+    if (!parsed.success) {
+      return {
+        referenceId,
+        errors: { weekdays: parsed.error.issues[0]?.message ?? 'Invalid' },
+      };
     }
-  } catch (error) {
-    if (error instanceof ForbiddenError) throw data(error.message, { status: 403 });
-    if (error instanceof HolidayExistsError) {
-      return data({ referenceId, errors: { date: error.message } }, { status: 400 });
-    }
-    throw error;
+    result = await api.put(`${base}/weekdays`, parsed.data);
+  } else if (intent === 'add-holiday') {
+    const parsed = parseForm(holidayInput, form);
+    if (!parsed.ok) return { referenceId, errors: parsed.errors };
+    result = await api.post(`${base}/holidays`, parsed.data);
+  } else if (intent === 'remove-holiday') {
+    const date = form.get('date');
+    if (typeof date !== 'string') throw data('Not found', { status: 404 });
+    result = await api.del(`${base}/holidays/${encodeURIComponent(date)}`);
+  } else {
+    throw data('Unknown action', { status: 400 });
   }
+  if (!result.ok) return { referenceId, errors: result.errors };
   return redirect('/settings/calendars');
 }
 
-export default function Calendars({ loaderData, actionData }: Route.ComponentProps) {
-  const { calendars, isAdmin, from, to, check, checkErrors } = loaderData;
+export default function Calendars() {
+  const { calendars, isAdmin, from, to, check, checkErrors } = useLoaderData<typeof loader>();
+  const actionData = useActionData<{
+    referenceId: string;
+    errors: Partial<Record<string, string>>;
+  }>();
   const busy = useNavigation().state === 'submitting';
   const errorsFor = (referenceId: string): Partial<Record<string, string>> =>
     actionData?.referenceId === referenceId ? actionData.errors : {};

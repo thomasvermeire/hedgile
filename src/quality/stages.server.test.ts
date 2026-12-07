@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { seedOrgWithUser } from '../test/context';
-import { createTestD1, runSqlFile } from '../test/d1';
+import { createTestDb, runSqlFile, type TestDb } from '../test/db';
 import { ForbiddenError, type Tenant } from '../tenancy/tenant';
 import {
   activeQualityStages,
@@ -14,7 +14,7 @@ import {
   updateQualityStage,
 } from './stages.server';
 
-function tenant(db: D1Database, role: 'admin' | 'user' = 'admin'): Tenant {
+function tenant(db: TestDb, role: 'admin' | 'user' = 'admin'): Tenant {
   return {
     db,
     organisationId: 'org_hedgile',
@@ -27,11 +27,11 @@ function tenant(db: D1Database, role: 'admin' | 'user' = 'admin'): Tenant {
 }
 
 describe('quality stages', () => {
-  let db: D1Database;
+  let db: TestDb;
   let admin: Tenant;
 
   beforeEach(async () => {
-    db = createTestD1();
+    db = await createTestDb();
     await seedOrgWithUser(db, {
       orgId: 'org_hedgile',
       orgName: 'Hedgile',
@@ -50,10 +50,10 @@ describe('quality stages', () => {
   }
 
   async function auditActions(): Promise<string[]> {
-    const { results } = await db
-      .prepare("SELECT action FROM audit_log WHERE object_type = 'quality_stage' ORDER BY rowid")
-      .all<{ action: string }>();
-    return results.map((r) => r.action);
+    const rows = await db.query<{ action: string }>(
+      "SELECT action FROM audit_log WHERE object_type = 'quality_stage' ORDER BY created_at, id"
+    );
+    return rows.map((r) => r.action);
   }
 
   it('seeds TA, PA and FA active and the rest locked, in order', async () => {

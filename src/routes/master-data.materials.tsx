@@ -1,57 +1,50 @@
-import { data, Form, Link, redirect, useNavigation } from 'react-router';
-import { requireTenant } from '../auth/guard.server.js';
 import {
-  createMaterial,
-  DuplicateCodeError,
-  getMaterial,
-  listMaterials,
-  materialInput,
-  updateMaterial,
-} from '../master-data/materials.server.js';
+  Form,
+  Link,
+  redirect,
+  useActionData,
+  useLoaderData,
+  useNavigation,
+  type ActionFunctionArgs,
+  type LoaderFunctionArgs,
+} from 'react-router';
+import type { Material } from '../master-data/materials';
 import { metalOptions } from '../master-data/metals';
 import { CardList } from '../ui/CardList';
 import { Combobox } from '../ui/Combobox';
 import { Field } from '../ui/Field';
-import { parseForm } from '../utils/forms';
-import type { Route } from './+types/master-data.materials';
+import { api } from '../web/api';
 
-export function meta() {
-  return [{ title: 'Materials · Hedgile' }];
-}
+export const handle = { title: 'Materials · Hedgile' };
 
-export async function loader(args: Route.LoaderArgs) {
-  const tenant = await requireTenant(args);
-  const url = new URL(args.request.url);
+export async function loader({ request }: LoaderFunctionArgs) {
+  const url = new URL(request.url);
   const editId = url.searchParams.get('edit');
-  const editing = editId ? await getMaterial(tenant, editId) : null;
-  if (editId && !editing) throw data('Not found', { status: 404 });
-  return { materials: await listMaterials(tenant), editing, creating: url.searchParams.has('new') };
+  const [{ materials }, editing] = await Promise.all([
+    api.get<{ materials: Material[] }>('/materials'),
+    editId ? api.get<Material>(`/materials/${encodeURIComponent(editId)}`) : null,
+  ]);
+  return { materials, editing, creating: url.searchParams.has('new') };
 }
 
-export async function action(args: Route.ActionArgs) {
-  const tenant = await requireTenant(args);
-  const form = await args.request.formData();
-  const parsed = parseForm(materialInput, form);
-  if (!parsed.ok) return data({ errors: parsed.errors }, { status: 400 });
-  const id = form.get('id');
-  try {
-    if (typeof id === 'string' && id) {
-      if (!(await updateMaterial(tenant, id, parsed.data)))
-        throw data('Not found', { status: 404 });
-    } else {
-      await createMaterial(tenant, parsed.data);
-    }
-  } catch (error) {
-    if (error instanceof DuplicateCodeError)
-      return data({ errors: { code: error.message } }, { status: 400 });
-    throw error;
-  }
+export async function action({ request }: ActionFunctionArgs) {
+  const form = await request.formData();
+  const values: Record<string, string> = {};
+  for (const [key, value] of form.entries()) if (typeof value === 'string') values[key] = value;
+  const { id, ...body } = values;
+  const result = id
+    ? await api.put(`/materials/${encodeURIComponent(id)}`, body)
+    : await api.post('/materials', body);
+  if (!result.ok) return { errors: result.errors };
   return redirect('/master-data/materials');
 }
 
-export default function Materials({ loaderData, actionData }: Route.ComponentProps) {
+export default function Materials() {
+  const loaderData = useLoaderData<typeof loader>();
+  const actionData = useActionData<typeof action>();
   const { materials, editing, creating } = loaderData;
-  const errors: Partial<Record<string, string>> = actionData?.errors ?? {};
+  const errors: Partial<Record<string, string>> =
+    (actionData && 'errors' in actionData ? actionData.errors : undefined) ?? {};
   const busy = useNavigation().state === 'submitting';
   const showForm = creating || editing;
 

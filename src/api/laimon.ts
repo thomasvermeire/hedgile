@@ -1,0 +1,126 @@
+import Anthropic from '@anthropic-ai/sdk';
+import { Hono, type Context } from 'hono';
+import { z } from 'zod';
+import {
+  chat,
+  claudeExtractor,
+  LaimonDeclinedError,
+  LaimonUnavailableError,
+} from '../laimon/claude.server.js';
+import {
+  confirmCompanyDraft,
+  createDraft,
+  discardDraft,
+  DraftClosedError,
+  getDraft,
+  InvalidDocumentError,
+} from '../laimon/drafts.server.js';
+import { extractionKinds } from '../laimon/kinds.js';
+import { serverExtractionKinds } from '../laimon/kinds.server.js';
+import { companyInput } from '../master-data/companies.js';
+import type { AppEnv } from '../server/types.js';
+
+const api = new Hono<AppEnv>();
+
+const chatBody = z.object({
+  page: z.string().max(300).default('/'),
+  messages: z
+    .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().min(1).max(4000) }))
+    .min(1)
+    .max(30)
+    .refine(
+      (m) => m[0]?.role === 'user' && m[m.length - 1]?.role === 'user',
+      'Must start and end with the user'
+    ),
+});
+
+function laimonDeps(c: Context<AppEnv>) {
+  return { config: c.var.config, fetch: c.var.deps.fetch };
+}
+
+/** Domain and upstream errors become JSON answers; anything else is left to the app's onError. */
+function laimonError(c: Context<AppEnv>, error: unknown, what: string): Response {
+  if (error instanceof LaimonUnavailableError) return c.json({ error: error.message }, 503);
+  if (error instanceof LaimonDeclinedError) return c.json({ error: error.message }, 422);
+  if (error instanceof InvalidDocumentError) {
+    return c.json({ error: 'invalid', issues: { file: error.message } }, 400);
+  }
+  if (error instanceof Anthropic.RateLimitError) {
+    return c.json({ error: 'Laimon is busy, try again in a minute' }, 429);
+  }
+  if (error instanceof Anthropic.APIError) {
+    c.var.logger.error(`Laimon ${what} failed`, { status: error.status, message: error.message });
+    return c.json({ error: `Laimon could not ${what} right now` }, 502);
+  }
+  throw error;
+}
+
+api.post('/chat', async (c) => {
+  const body = chatBody.parse(await c.req.json().catch(() => null));
+  try {
+    const reply = await chat(laimonDeps(c), body.messages, {
+      organisation: c.var.tenant.organisationName,
+      page: body.page,
+    });
+    return c.json({ reply });
+  } catch (error) {
+    return laimonError(c, error, 'answer');
+  }
+});
+
+/** Upload a PDF (multipart `file`, `kind`); Laimon reads it into a draft the user then checks. */
+api.post('/extract', async (c) => {
+  if (!c.var.config.ANTHROPIC_API_KEY) {
+    return c.json({ error: new LaimonUnavailableError().message }, 503);
+  }
+  const form = await c.req.formData().catch(() => null);
+  const file = form?.get('file');
+  const kind = serverExtractionKinds[String(form?.get('kind') ?? 'company')];
+  if (!(file instanceof File) || !kind) {
+    return c.json(
+      { error: 'invalid', issues: { file: 'Attach a PDF and choose what to read from it' } },
+      400
+    );
+  }
+  try {
+    const draftId = await createDraft(
+      c.var.tenant,
+      c.env.ATTACHMENTS,
+      claudeExtractor(laimonDeps(c)),
+      kind,
+      file
+    );
+    return c.json({ draftId, draftUrl: `/laimon/drafts/${draftId}` }, 201);
+  } catch (error) {
+    return laimonError(c, error, 'read this document');
+  }
+});
+
+api.get('/drafts/:id', async (c) => {
+  const draft = await getDraft(c.var.tenant, c.req.param('id'));
+  const kind = draft ? extractionKinds[draft.kind] : undefined;
+  if (!draft || !kind) return c.json({ error: 'not_found' }, 404);
+  return c.json({ draft, kindLabel: kind.label, fieldLabels: kind.fields });
+});
+
+/** The user checked the values: create the object from them. */
+api.post('/drafts/:id/confirm', async (c) => {
+  const input = companyInput.parse(await c.req.json().catch(() => null));
+  try {
+    const id = await confirmCompanyDraft(c.var.tenant, c.req.param('id'), input);
+    return c.json({ id, redirectTo: '/master-data/companies' }, 201);
+  } catch (error) {
+    if (error instanceof DraftClosedError) {
+      return c.json({ error: 'invalid', issues: { form: error.message } }, 400);
+    }
+    throw error;
+  }
+});
+
+api.post('/drafts/:id/discard', async (c) => {
+  const done = await discardDraft(c.var.tenant, c.env.ATTACHMENTS, c.req.param('id'));
+  if (!done) return c.json({ error: 'not_found' }, 404);
+  return c.json({ ok: true });
+});
+
+export default api;

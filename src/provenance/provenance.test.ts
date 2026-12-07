@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { seedOrgWithUser } from '../test/context';
-import { createTestD1 } from '../test/d1';
+import { sql } from '../db/client';
+import { createTestDb, type TestDb } from '../test/db';
 import type { Tenant } from '../tenancy/tenant';
 import { formatValue, provenanceEntry, renderCalculation } from './provenance';
 import { getProvenance, provenanceStatement } from './provenance.server';
 
-function tenantFor(db: D1Database, organisationId: string, userId: string): Tenant {
+function tenantFor(db: TestDb, organisationId: string, userId: string): Tenant {
   return {
     db,
     organisationId,
@@ -18,11 +19,11 @@ function tenantFor(db: D1Database, organisationId: string, userId: string): Tena
 }
 
 describe('recording and reading provenance', () => {
-  let db: D1Database;
+  let db: TestDb;
   let tenant: Tenant;
 
   beforeEach(async () => {
-    db = createTestD1();
+    db = await createTestDb();
     await seedOrgWithUser(db, { orgId: 'org_a', orgName: 'A', userId: 'u_a', email: 'a@x.test' });
     tenant = tenantFor(db, 'org_a', 'u_a');
   });
@@ -85,7 +86,7 @@ describe('recording and reading provenance', () => {
           trigger: 'manual',
           mode: 'manual',
         }),
-        db.prepare('INSERT INTO no_such_table VALUES (1)'),
+        sql('INSERT INTO no_such_table VALUES (1)'),
       ])
     ).rejects.toThrow();
     expect(await getProvenance(tenant, 'line', 'l2', 'amount')).toBeNull();

@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ForbiddenError, type Tenant } from '../tenancy/tenant';
 import { seedOrgWithUser } from '../test/context';
-import { createTestD1 } from '../test/d1';
+import { createTestDb, type TestDb } from '../test/db';
 import { getTestMode, setTestMode } from './test-mode.server';
 
-function tenant(db: D1Database, role: 'admin' | 'user'): Tenant {
+function tenant(db: TestDb, role: 'admin' | 'user'): Tenant {
   return {
     db,
     organisationId: 'org_hedgile',
@@ -17,10 +17,10 @@ function tenant(db: D1Database, role: 'admin' | 'user'): Tenant {
 }
 
 describe('test mode setting', () => {
-  let db: D1Database;
+  let db: TestDb;
 
   beforeEach(async () => {
-    db = createTestD1();
+    db = await createTestDb();
     await seedOrgWithUser(db, {
       orgId: 'org_hedgile',
       orgName: 'Hedgile',
@@ -40,16 +40,11 @@ describe('test mode setting', () => {
     expect(await getTestMode(admin)).toBe(true);
     await setTestMode(admin, false);
     expect(await getTestMode(admin)).toBe(false);
-    const { results } = await db
-      .prepare(
-        "SELECT details FROM audit_log WHERE action = 'organisation.test_mode_changed' AND organisation_id = ? ORDER BY rowid"
-      )
-      .bind('org_hedgile')
-      .all<{ details: string }>();
-    expect(results.map((r) => JSON.parse(r.details))).toEqual([
-      { testMode: true },
-      { testMode: false },
-    ]);
+    const rows = await db.query<{ details: Record<string, unknown> }>(
+      "SELECT details FROM audit_log WHERE action = 'organisation.test_mode_changed' AND organisation_id = $1 ORDER BY seq",
+      ['org_hedgile']
+    );
+    expect(rows.map((r) => r.details)).toEqual([{ testMode: true }, { testMode: false }]);
   });
 
   it('a user who is not an admin cannot change it', async () => {
