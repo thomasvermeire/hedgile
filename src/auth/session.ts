@@ -40,9 +40,13 @@ function fromBase64Url(text: string): Uint8Array | null {
 }
 
 async function hmacKey(secret: string, usage: 'sign' | 'verify'): Promise<CryptoKey> {
-  return crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [
-    usage,
-  ]);
+  return crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    [usage]
+  );
 }
 
 /** Constant-time comparison of two byte arrays of any length. */
@@ -69,7 +73,9 @@ export async function signPayload(
   now: Date = new Date()
 ): Promise<string> {
   const body = toBase64Url(
-    encoder.encode(JSON.stringify({ ...payload, exp: Math.floor(now.getTime() / 1000) + ttlSeconds }))
+    encoder.encode(
+      JSON.stringify({ ...payload, exp: Math.floor(now.getTime() / 1000) + ttlSeconds })
+    )
   );
   const mac = await crypto.subtle.sign('HMAC', await hmacKey(secret, 'sign'), encoder.encode(body));
   return `${body}.${toBase64Url(new Uint8Array(mac))}`;
@@ -112,7 +118,11 @@ export async function signSession(
 ): Promise<string> {
   return signPayload(
     secret,
-    { userId: data.userId, organisationId: data.organisationId, sessionVersion: data.sessionVersion },
+    {
+      userId: data.userId,
+      organisationId: data.organisationId,
+      sessionVersion: data.sessionVersion,
+    },
     SESSION_MAX_AGE_SECONDS,
     now
   );
@@ -166,7 +176,8 @@ export function clearSession(c: Context<AppEnv>): void {
  * Anything else (other origins, protocol-relative, backslashes) becomes "/".
  */
 export function safeReturnTo(value: string | null | undefined): string {
-  if (!value || !value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return '/';
+  if (!value || !value.startsWith('/') || value.startsWith('//') || value.includes('\\'))
+    return '/';
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f]/.test(value)) return '/';
   try {

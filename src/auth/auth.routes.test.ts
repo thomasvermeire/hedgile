@@ -51,7 +51,9 @@ function cookieHeader(res: Response): string {
 }
 
 async function startLogin(app: ReturnType<typeof buildApp>, returnTo?: string) {
-  const res = await app.request(`/auth/login${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ''}`);
+  const res = await app.request(
+    `/auth/login${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ''}`
+  );
   return { res, location: res.headers.get('location')!, cookie: cookieHeader(res) };
 }
 
@@ -106,7 +108,10 @@ describe('GET /auth/callback', () => {
   }
 
   it('signs in the bootstrap admin, sets the session cookie and goes to returnTo', async () => {
-    const { res } = await signIn({ sub: 'sub-boss', email: 'Boss@Hedgile.test', name: 'Boss' }, '/settings/books');
+    const { res } = await signIn(
+      { sub: 'sub-boss', email: 'Boss@Hedgile.test', name: 'Boss' },
+      '/settings/books'
+    );
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toBe('/settings/books');
     const setCookie = res.headers.getSetCookie();
@@ -138,14 +143,21 @@ describe('GET /auth/callback', () => {
   });
 
   it('ignores an unsafe returnTo', async () => {
-    const { res } = await signIn({ sub: 'sub-boss', email: 'boss@hedgile.test' }, 'https://evil.test/');
+    const { res } = await signIn(
+      { sub: 'sub-boss', email: 'boss@hedgile.test' },
+      'https://evil.test/'
+    );
     expect(res.headers.get('location')).toBe('/');
   });
 
   it('refuses a person without an invitation: no session, no-access page', async () => {
     const { res } = await signIn({ sub: 'sub-x', email: 'stranger@x.test' });
     expect(res.headers.get('location')).toBe('/auth/signed-out?reason=no-access');
-    expect(res.headers.getSetCookie().some((h) => h.startsWith(`${SESSION_COOKIE}=`) && !h.startsWith(`${SESSION_COOKIE}=;`))).toBe(false);
+    expect(
+      res.headers
+        .getSetCookie()
+        .some((h) => h.startsWith(`${SESSION_COOKIE}=`) && !h.startsWith(`${SESSION_COOKIE}=;`))
+    ).toBe(false);
   });
 
   it('refuses a wrong state', async () => {
@@ -154,7 +166,9 @@ describe('GET /auth/callback', () => {
     provider.queue({ sub: 's', email: 'boss@hedgile.test' });
     const callback = new URL(provider.authorize(login.location));
     callback.searchParams.set('state', 'tampered');
-    const res = await app.request(callback.pathname + callback.search, { headers: { Cookie: login.cookie } });
+    const res = await app.request(callback.pathname + callback.search, {
+      headers: { Cookie: login.cookie },
+    });
     expect(res.headers.get('location')).toBe('/auth/signed-out?reason=error');
     expect(provider.tokenRequests).toHaveLength(0);
   });
@@ -177,7 +191,11 @@ describe('GET /auth/callback', () => {
   });
 
   it('refuses an id token with the wrong nonce, audience or an expired one', async () => {
-    for (const tamper of [{ nonce: 'other' }, { audience: 'someone' }, { expiresInSeconds: -7200 }]) {
+    for (const tamper of [
+      { nonce: 'other' },
+      { audience: 'someone' },
+      { expiresInSeconds: -7200 },
+    ]) {
       const app = buildApp();
       const login = await startLogin(app);
       provider.queue({ sub: 'sub-boss', email: 'boss@hedgile.test' }, tamper);

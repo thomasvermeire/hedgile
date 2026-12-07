@@ -207,7 +207,9 @@ describe('exchangeCode and verifyIdToken', () => {
   });
 
   it('refuses a wrong audience', async () => {
-    await expect(verifyTampered({ audience: 'someone-else' })).rejects.toBeInstanceOf(LaimonIdError);
+    await expect(verifyTampered({ audience: 'someone-else' })).rejects.toBeInstanceOf(
+      LaimonIdError
+    );
   });
 
   it('refuses a wrong issuer', async () => {

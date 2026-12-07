@@ -25,8 +25,11 @@ describe('normaliseEmail', () => {
 describe('organisation Hedgile', () => {
   it('is seeded', async () => {
     expect(
-      (await db.first<{ name: string }>('SELECT name FROM organisations WHERE id = $1', [HEDGILE_ORG_ID]))
-        ?.name
+      (
+        await db.first<{ name: string }>('SELECT name FROM organisations WHERE id = $1', [
+          HEDGILE_ORG_ID,
+        ])
+      )?.name
     ).toBe('Hedgile');
   });
 });

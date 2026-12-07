@@ -72,7 +72,12 @@ export async function createFakeLaimonId(
     keyCount += 1;
     const pair = await generateKeyPair('RS256');
     privateKey = pair.privateKey;
-    publicJwk = { ...(await exportJWK(pair.publicKey)), kid: `key-${keyCount}`, alg: 'RS256', use: 'sig' };
+    publicJwk = {
+      ...(await exportJWK(pair.publicKey)),
+      kid: `key-${keyCount}`,
+      alg: 'RS256',
+      use: 'sig',
+    };
   };
   await makeKey();
 
@@ -93,13 +98,15 @@ export async function createFakeLaimonId(
       failStatus = null;
       return json({ error: 'invalid_grant' }, status);
     }
-    if (form.get('grant_type') !== 'authorization_code') return json({ error: 'unsupported_grant_type' }, 400);
+    if (form.get('grant_type') !== 'authorization_code')
+      return json({ error: 'unsupported_grant_type' }, 400);
     if (form.get('client_id') !== clientId) return json({ error: 'invalid_client' }, 401);
     const code = form.get('code') ?? '';
     const pending = codes.get(code);
     if (!pending) return json({ error: 'invalid_grant' }, 400);
     codes.delete(code);
-    if (form.get('redirect_uri') !== pending.redirectUri) return json({ error: 'invalid_grant' }, 400);
+    if (form.get('redirect_uri') !== pending.redirectUri)
+      return json({ error: 'invalid_grant' }, 400);
     const verifier = form.get('code_verifier') ?? '';
     const challenge = createHash('sha256').update(verifier).digest('base64url');
     if (verifier.length < 43 || challenge !== pending.challenge) {
@@ -122,7 +129,12 @@ export async function createFakeLaimonId(
       .setIssuedAt(issuedAt)
       .setExpirationTime(issuedAt + expiresIn)
       .sign(privateKey);
-    return json({ id_token: idToken, access_token: 'unused', token_type: 'Bearer', expires_in: expiresIn });
+    return json({
+      id_token: idToken,
+      access_token: 'unused',
+      token_type: 'Bearer',
+      expires_in: expiresIn,
+    });
   };
 
   const fakeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -161,8 +173,10 @@ export async function createFakeLaimonId(
     const state = p.get('state');
     const nonce = p.get('nonce');
     const challenge = p.get('code_challenge');
-    if (!redirectUri || !state || !nonce || !challenge) throw new Error('incomplete authorization request');
-    if (!(p.get('scope') ?? '').split(' ').includes('openid')) throw new Error('scope must include openid');
+    if (!redirectUri || !state || !nonce || !challenge)
+      throw new Error('incomplete authorization request');
+    if (!(p.get('scope') ?? '').split(' ').includes('openid'))
+      throw new Error('scope must include openid');
     return { redirectUri, state, nonce, challenge };
   };
 

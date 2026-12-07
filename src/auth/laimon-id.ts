@@ -237,7 +237,9 @@ export async function verifyIdToken(params: {
     }
   } catch (error) {
     if (error instanceof LaimonIdError) throw error;
-    throw new LaimonIdError(`Invalid id token: ${error instanceof Error ? error.message : 'unknown'}`);
+    throw new LaimonIdError(
+      `Invalid id token: ${error instanceof Error ? error.message : 'unknown'}`
+    );
   }
   if (typeof payload.nonce !== 'string' || payload.nonce !== params.nonce) {
     throw new LaimonIdError('Invalid id token: nonce does not match');

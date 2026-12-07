@@ -36,7 +36,10 @@ const actions = async (org: string) =>
 
 describe('signInWithLaimonId', () => {
   it('refuses someone with no invitation, but remembers the user', async () => {
-    expect(await signInWithLaimonId(db, claims(), options)).toEqual({ ok: false, reason: 'no-access' });
+    expect(await signInWithLaimonId(db, claims(), options)).toEqual({
+      ok: false,
+      reason: 'no-access',
+    });
     expect(
       await db.first('SELECT id FROM users WHERE issuer = $1 AND subject = $2', [issuer, 'sub-ann'])
     ).not.toBeNull();
@@ -48,7 +51,9 @@ describe('signInWithLaimonId', () => {
     const result = await signInWithLaimonId(db, claims(), options);
     expect(result).toMatchObject({ ok: true, organisationId: HEDGILE_ORG_ID, sessionVersion: 0 });
     if (!result.ok) return;
-    expect(await findMembership(db, result.userId, HEDGILE_ORG_ID)).toMatchObject({ role: 'admin' });
+    expect(await findMembership(db, result.userId, HEDGILE_ORG_ID)).toMatchObject({
+      role: 'admin',
+    });
     const user = await db.first<{ email: string; name: string; last: string }>(
       `SELECT email, name, last_sign_in_at AS last FROM users WHERE id = $1`,
       [result.userId]
@@ -86,7 +91,9 @@ describe('signInWithLaimonId', () => {
     await invite(HEDGILE_ORG_ID, 'someone.else@hedgile.test');
     expect(await signInWithLaimonId(db, claims(), options)).toMatchObject({ ok: false });
     expect(
-      await db.first(`SELECT id FROM memberships WHERE user_id IS NULL AND email = 'someone.else@hedgile.test'`)
+      await db.first(
+        `SELECT id FROM memberships WHERE user_id IS NULL AND email = 'someone.else@hedgile.test'`
+      )
     ).not.toBeNull();
   });
 
@@ -103,7 +110,9 @@ describe('signInWithLaimonId', () => {
     const result = await signInWithLaimonId(db, boss, options);
     expect(result).toMatchObject({ ok: true, organisationId: HEDGILE_ORG_ID });
     if (!result.ok) return;
-    expect(await findMembership(db, result.userId, HEDGILE_ORG_ID)).toMatchObject({ role: 'admin' });
+    expect(await findMembership(db, result.userId, HEDGILE_ORG_ID)).toMatchObject({
+      role: 'admin',
+    });
     expect(await actions(HEDGILE_ORG_ID)).toEqual(['membership.bootstrap_admin', 'user.signed_in']);
     // second sign-in: no new membership
     await signInWithLaimonId(db, boss, options);
@@ -112,9 +121,15 @@ describe('signInWithLaimonId', () => {
 
   it('does not bootstrap an unverified email, or anyone else', async () => {
     expect(
-      await signInWithLaimonId(db, claims({ email: 'boss@hedgile.test', emailVerified: false }), options)
+      await signInWithLaimonId(
+        db,
+        claims({ email: 'boss@hedgile.test', emailVerified: false }),
+        options
+      )
     ).toMatchObject({ ok: false });
-    expect(await signInWithLaimonId(db, claims({ subject: 'x' }), options)).toMatchObject({ ok: false });
+    expect(await signInWithLaimonId(db, claims({ subject: 'x' }), options)).toMatchObject({
+      ok: false,
+    });
     expect(
       await signInWithLaimonId(db, claims({ email: 'boss@hedgile.test' }), {
         ...options,
@@ -137,14 +152,21 @@ describe('signInWithLaimonId', () => {
     const first = await signInWithLaimonId(db, claims(), options);
     if (!first.ok) throw new Error('expected sign-in');
     await db.execute('UPDATE users SET session_version = 4 WHERE id = $1', [first.userId]);
-    expect(await signInWithLaimonId(db, claims(), options)).toMatchObject({ ok: true, sessionVersion: 4 });
+    expect(await signInWithLaimonId(db, claims(), options)).toMatchObject({
+      ok: true,
+      sessionVersion: 4,
+    });
   });
 
   it('keeps people with the same subject at different issuers apart', async () => {
     await invite(HEDGILE_ORG_ID, 'ann@hedgile.test');
     await signInWithLaimonId(db, claims(), options);
     expect(
-      await signInWithLaimonId(db, claims({ issuer: 'https://other.test', email: 'zed@x.test' }), options)
+      await signInWithLaimonId(
+        db,
+        claims({ issuer: 'https://other.test', email: 'zed@x.test' }),
+        options
+      )
     ).toMatchObject({ ok: false });
     expect(await db.query('SELECT id FROM users')).toHaveLength(2);
   });
