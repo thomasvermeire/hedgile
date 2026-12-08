@@ -140,7 +140,7 @@ CI (`.github/workflows/ci.yml`) runs these on every push and pull request. Run t
 - **Draft** (Laimon): what Laimon read from a document, waiting for the user to confirm.
 
 ### Gotchas
-- Hedging sync runs in a second batch after the contract save and never fails the save: a pricing line that cannot be split (no calendar, no quality) is logged and retried on the next save. Deleting a pricing condition cascades its hedging lines, KNOWN ones included. The app's lb factor (2.20462262) differs from the workbook's 2.20462, so cobalt shows 13.8346 USD/lb versus the workbook's 13.83458. The 0004 seed prices are placeholders; tests load the workbook table with `hedgileWithQuoteTable`.
+- Hedging sync runs in a second batch after the contract save and never fails the save: a pricing line that cannot be split (no calendar, no quality) is logged and retried on the next save. Deleting a pricing condition cascades its hedging lines, KNOWN ones included. The app's lb factor (2.20462262) differs from the workbook's 2.20462, so cobalt shows 13.8346 USD/lb versus the workbook's 13.83458. The 0004 seed holds the workbook prices up to 31/12/2018; tests that need later quotes load the full workbook table with `hedgileWithQuoteTable`.
 - After changing `wrangler.jsonc`, run `pnpm cf-typegen` and commit `worker-configuration.d.ts`. Secrets are typed in `src/env.d.ts`.
 - Workers are not Node: no `fs`, no `process.env` at runtime. Settings come from the Hono context (`c.env`, validated in `src/config/env.ts`).
 - Settings the team changes in the dashboard must be secrets: `wrangler deploy` overwrites plain vars with `wrangler.jsonc`.

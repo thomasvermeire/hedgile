@@ -21,7 +21,7 @@ export function tenantFor(db: TestDb, organisationId = 'org_hedgile', userId = '
 
 /**
  * Organisation Hedgile as in the demo (db/reset-demo.sql: materials, partners, references, calendars with
- * holidays), with its placeholder prices replaced by the Metal Quote Table of the workbook (USD/kg).
+ * holidays), with its seed prices (up to 2018-12-31) replaced by the full Metal Quote Table of the workbook (USD/kg).
  */
 export async function hedgileWithQuoteTable(db: TestDb): Promise<Tenant> {
   await seedOrgWithUser(db, {
