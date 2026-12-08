@@ -1,39 +1,38 @@
 import { useLoaderData, type LoaderFunctionArgs } from 'react-router';
-import { KnownBadge } from '../ui/KnownBadge';
+import { PriceChart } from '../prices/PriceChart';
+import { PriceSourceInfo } from '../prices/PriceSourceInfo';
+import { PriceTable } from '../prices/PriceTable';
+import type { PricePage } from '../prices/types';
 import { api } from '../web/api';
 
-interface MetalReference {
-  id: string;
-  metal: string;
-  name: string;
-  source: string;
-}
-
 export async function loader({ params }: LoaderFunctionArgs) {
-  const { reference } = await api.get<{ reference: MetalReference }>(
-    `/market-data/metals/${encodeURIComponent(params.referenceId ?? '')}`
+  return api.get<PricePage>(
+    `/market-data/metals/${encodeURIComponent(params.referenceId ?? '')}/prices`
   );
-  return { reference };
 }
 
 export const handle = { title: 'Metal · Market Data · Hedgile' };
 
 export default function MetalReference() {
-  const { reference } = useLoaderData<typeof loader>();
+  const page = useLoaderData<typeof loader>();
+  const { reference } = page;
   return (
     <>
       <p className="breadcrumb">Market Data / Metals</p>
-      <h1>{reference.name}</h1>
-      <p className="muted">
-        {reference.metal} · source {reference.source}
-      </p>
-      <div className="empty-state">
-        <p>
-          Prices arrive with the Market Data module. Each price will show{' '}
-          <KnownBadge status="known" /> when it is published for that date, or{' '}
-          <KnownBadge status="last_known" /> when the latest earlier price is used.
-        </p>
+      <div className="price-page__head">
+        <div>
+          <h1>{reference.name}</h1>
+          <p className="muted">
+            {reference.metal} · publisher {reference.source} · prices in {page.unitLabel}
+          </p>
+        </div>
+        <PriceSourceInfo source={page.source} />
       </div>
+      <PriceChart
+        points={page.prices.map((p) => ({ date: p.date, value: p.value }))}
+        unitLabel={page.unitLabel}
+      />
+      <PriceTable prices={page.prices} unitLabel={page.unitLabel} />
     </>
   );
 }

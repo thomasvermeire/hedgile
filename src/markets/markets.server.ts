@@ -107,6 +107,13 @@ export async function metalUsage(tenant: Tenant, metalId: string): Promise<strin
         .join(', ')}.`
     );
   }
+  const prices = await tenant.db.first<{ n: number }>(
+    `SELECT COUNT(*)::int AS n FROM prices p JOIN metal_references r ON r.id = p.metal_reference_id
+     WHERE p.organisation_id = $1 AND r.metal_id = $2`,
+    [tenant.organisationId, metalId]
+  );
+  if (prices && prices.n > 0)
+    reasons.push(`It has ${prices.n} ${prices.n === 1 ? 'price' : 'prices'} (Market Data).`);
   return reasons;
 }
 

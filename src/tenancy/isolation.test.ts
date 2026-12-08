@@ -62,6 +62,7 @@ import {
   stageInput,
   updateQualityStage,
 } from '../quality/stages.server';
+import { getPricePage, priceOn } from '../prices/prices.server';
 import { getProvenance, provenanceStatement } from '../provenance/provenance.server';
 import { sql } from '../db/client';
 import { createTestDb, runSqlFile, type TestDb } from '../test/db';
@@ -114,6 +115,9 @@ describe('AC6 organisation isolation', () => {
         "INSERT INTO attachments (id, organisation_id, object_type, object_id, r2_key, filename, content_type, size) VALUES ('att_h', 'org_hedgile', 'company', 'co_hedgile_limited', 'k', 'a.pdf', 'application/pdf', 1)"
       ),
       sql(
+        "INSERT INTO prices (id, organisation_id, metal_reference_id, price_date, value, source_type, posting_date) VALUES ('prc_h', 'org_hedgile', 'ref_lme_ni_cash', '2019-01-02', 11.5, 'manual', '2026-12-08')"
+      ),
+      sql(
         "INSERT INTO extraction_drafts (id, organisation_id, user_id, kind, status, r2_key, filename, content_type, size, fields) VALUES ('drf_h', 'org_hedgile', 'u_h', 'company', 'draft', 'k2', 'b.pdf', 'application/pdf', 1, '{}')"
       ),
       provenanceStatement(hedgile, {
@@ -140,6 +144,13 @@ describe('AC6 organisation isolation', () => {
     expect(await getAttachment(hedgile, 'att_h')).not.toBeNull();
     expect(await getDraft(hedgile, 'drf_h')).not.toBeNull();
     expect((await getProvenance(hedgile, 'line', 'l1', 'amount'))?.latest.value).toBe('61500');
+    expect((await getPricePage(hedgile, 'ref_lme_ni_cash'))?.prices.map((p) => p.date)).toContain(
+      '2019-01-02'
+    );
+    expect(await priceOn(hedgile, 'ref_lme_ni_cash', '2019-01-03')).toMatchObject({
+      status: 'LAST_KNOWN',
+      date: '2019-01-02',
+    });
   });
 
   it('AC6 another organisation lists none of it', async () => {
@@ -158,6 +169,8 @@ describe('AC6 organisation isolation', () => {
     expect(await getAttachment(other, 'att_h')).toBeNull();
     expect(await getDraft(other, 'drf_h')).toBeNull();
     expect(await getProvenance(other, 'line', 'l1', 'amount')).toBeNull();
+    expect(await getPricePage(other, 'ref_lme_ni_cash')).toBeNull();
+    expect(await priceOn(other, 'ref_lme_ni_cash', '2018-12-31')).toBeNull();
   });
 
   it('AC6 another organisation cannot change it', async () => {

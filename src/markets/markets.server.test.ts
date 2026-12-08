@@ -145,6 +145,21 @@ describe('markets', () => {
     expect(await getMetal(tenant, id)).not.toBeNull();
   });
 
+  it('a metal whose inactive reference has prices is in use', async () => {
+    const id = await createMetal(tenant, metalInput.parse({ symbol: 'Zn', name: 'Zinc' }));
+    const refId = await addReference(
+      tenant,
+      id,
+      referenceInput.parse({ name: 'LME Zinc Cash', source: 'LME', sourceType: 'manual' })
+    );
+    await db.execute(
+      `INSERT INTO prices (id, organisation_id, metal_reference_id, price_date, value, source_type, posting_date)
+       VALUES ('prc_zn', 'org_hedgile', $1, '2019-01-02', 2.5, 'manual', '2026-12-08')`,
+      [refId]
+    );
+    expect(await metalUsage(tenant, id)).toEqual(['It has 1 price (Market Data).']);
+  });
+
   it('deletes a metal whose references are all inactive, together with them', async () => {
     const id = await createMetal(tenant, metalInput.parse({ symbol: 'Zn', name: 'Zinc' }));
     await addReference(
