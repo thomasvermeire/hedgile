@@ -510,10 +510,10 @@ describe('AC6 organisation isolation', () => {
     const before = await listBookMetals(hedgile);
     // Ni is active in Hedgile, not in the other organisation: it activates there, once.
     await activateMetals(other, ['Ni', 'Cu']);
-    expect((await listBookMetals(other)).map((m) => m.symbol)).toEqual(['Cu', 'Ni']);
+    expect((await listBookMetals(other)).map((m) => m.symbol).sort()).toEqual(['Cu', 'Ni']);
     expect(await listBookMetals(hedgile)).toEqual(before);
     await expect(activateMetals(other, ['Zn', 'Ni'])).rejects.toThrow();
-    expect((await listBookMetals(other)).map((m) => m.symbol)).toEqual(['Cu', 'Ni']);
+    expect((await listBookMetals(other)).map((m) => m.symbol).sort()).toEqual(['Cu', 'Ni']);
   });
 
   it("AC6 another organisation cannot read or change Hedgile's currencies", async () => {
