@@ -69,8 +69,21 @@ export async function seedDecember2018Prices(db: TestDb): Promise<void> {
   `);
 }
 
-/** Contract quality limits of the specimen: H2O 40-50 % (NWW), Ni 38-42 %, Co 2-5 % (NDW). */
+/**
+ * Contract quality of P118317: the typical analysis only (46 % H2O NWW, 40 % Ni, 4 % Co NDW). The contract
+ * sets no minimum or maximum (owner's decision, 08/12), so the spec check reports "no limit".
+ */
 export const specimenQuality = [
+  { element: 'H2O', percentage: '46', basis: 'NWW', minPct: null, maxPct: null },
+  { element: 'Ni', percentage: '40', basis: 'NDW', minPct: null, maxPct: null },
+  { element: 'Co', percentage: '4', basis: 'NDW', minPct: null, maxPct: null },
+] as const;
+
+/**
+ * Illustrative limits, NOT the contract's: used only to prove that the spec check highlights a value
+ * outside a minimum or maximum. H2O 40-50 % (NWW), Ni 38-42 %, Co 2-5 % (NDW).
+ */
+export const illustrativeLimits = [
   { element: 'H2O', percentage: '46', basis: 'NWW', minPct: '40', maxPct: '50' },
   { element: 'Ni', percentage: '40', basis: 'NDW', minPct: '38', maxPct: '42' },
   { element: 'Co', percentage: '4', basis: 'NDW', minPct: '2', maxPct: '5' },
@@ -79,6 +92,8 @@ export const specimenQuality = [
 export interface SpecimenOptions {
   /** NWW and water % of the lot, and its metal percentages (default: the provisional specimen). */
   lot?: { nww: string; h2oPct: string; ni: string; co: string };
+  /** The contract item's quality table (default: the typical analysis of P118317, no limits). */
+  quality?: typeof specimenQuality | typeof illustrativeLimits;
 }
 
 export interface Specimen {
@@ -114,7 +129,7 @@ export async function createSpecimen(s: Setup, options: SpecimenOptions = {}): P
         quantity: '1643.51852',
         unit: 'mt',
         tolerancePct: '10',
-        quality: specimenQuality,
+        quality: options.quality ?? specimenQuality,
         pricing: [
           {
             metalReferenceId: 'ref_lme_ni_cash',

@@ -5,6 +5,7 @@ import {
   addAnalysis,
   createSpecimen,
   get,
+  illustrativeLimits,
   post,
   setupApp,
   type Setup,
@@ -15,9 +16,10 @@ describe('lot analysis against the contract quality limits', () => {
   let s: Setup;
   let chain: Specimen;
 
+  // Illustrative limits: P118317 itself carries only its typical analysis (see the next block).
   beforeEach(async () => {
     s = await setupApp();
-    chain = await createSpecimen(s);
+    chain = await createSpecimen(s, { quality: illustrativeLimits });
   });
 
   const lotCheck = async () => {
@@ -47,7 +49,7 @@ describe('lot analysis against the contract quality limits', () => {
     expect(lot.lines.find((l) => l.element === 'Ni')?.actualPct).toBe('38.26');
   });
 
-  it('AC2: the specimen lot is within spec, nothing is highlighted', async () => {
+  it('AC2: a lot inside the limits is within spec, nothing is highlighted', async () => {
     await addAnalysis(s, chain.lotId, 'qs_pa', { h2o: '48', ni: '38.7', co: '2.5' });
     const { checks, lot } = await lotCheck();
     expect(lot.lines.every((l) => l.status === 'within')).toBe(true);
@@ -83,10 +85,27 @@ describe('lot analysis against the contract quality limits', () => {
   });
 });
 
+describe('P118317: the typical analysis, no limits', () => {
+  it('AC2: in this case all lots are within spec: P118317 sets no limits, so nothing is highlighted', async () => {
+    const s = await setupApp();
+    const chain = await createSpecimen(s);
+    await addAnalysis(s, chain.lotId, 'qs_pa', { h2o: '48', ni: '38.7', co: '2.5' });
+    const checks = await get<ContractChecks>(s, `/api/checks/contracts/${chain.contractId}`);
+    const lot = checks.spec.lots[0];
+    expect(lot?.lines.map((l) => [l.element, l.minPct, l.maxPct, l.status])).toEqual([
+      ['H2O', null, null, 'no_limit'],
+      ['Ni', null, null, 'no_limit'],
+      ['Co', null, null, 'no_limit'],
+    ]);
+    expect(lot?.withinSpec).toBe(true);
+    expect(checks.spec.outOfSpecLots).toBe(0);
+  });
+});
+
 describe('contract quality limits', () => {
   it('AC1: limits are saved with the contract and validated (the maximum cannot be below the minimum)', async () => {
     const s = await setupApp();
-    const chain = await createSpecimen(s);
+    const chain = await createSpecimen(s, { quality: illustrativeLimits });
     const detail = await get<{
       items: { quality: { element: string; minPct: string | null; maxPct: string | null }[] }[];
     }>(s, `/api/contracts/${chain.contractId}`);

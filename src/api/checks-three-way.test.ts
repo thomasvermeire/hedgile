@@ -64,7 +64,7 @@ describe('three-way match: contract vs delivery vs invoice (provisional specimen
     });
     expect(row(m, 'ndw')).toMatchObject({ delivery: '949.97344', invoice: '949.97344' });
     expect(row(m, 'assay:Ni')).toMatchObject({
-      contract: '38 to 42',
+      contract: '40', // the typical analysis: P118317 sets no min/max
       analysis: '38.7',
       invoice: '38.7',
     });
