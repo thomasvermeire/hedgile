@@ -184,6 +184,13 @@ import { threeWayMatch } from '../checks/three-way.server';
 import { checkReceipt } from '../checks/receipt.server';
 import { getContractChecks } from '../checks/contract-checks.server';
 import { checkContractSpec } from '../checks/spec.server';
+import {
+  bookBuild,
+  getBuild,
+  listBuilds,
+  strategicBuildUp,
+  updateBuildMemo,
+} from '../strategic/build.server';
 import { listEligibleLots, StrategicInputError } from '../strategic/eligible.server';
 import { makeLot } from '../strategic/test-support';
 import { sql } from '../db/client';
@@ -911,5 +918,38 @@ describe('AC6 organisation isolation', () => {
     await expect(listEligibleLots(other, 'co_hedgile_limited', 'Nickel')).rejects.toBeInstanceOf(
       StrategicInputError
     );
+  });
+  it("AC6 strategic build-ups: another organisation books, reads and edits none of Hedgile's", async () => {
+    const mine = await makeLot(hedgile, { deliveryDate: '2018-11-05', nickelOnly: true });
+    const id = await bookBuild(
+      hedgile,
+      {
+        companyId: 'co_hedgile_limited',
+        metal: 'Nickel',
+        lotIds: [mine.lotId],
+        auditorNoticeAcknowledged: true,
+      },
+      '2026-12-08'
+    );
+    expect((await listBuilds(hedgile)).map((b) => b.id)).toEqual([id]);
+    expect(await listBuilds(other)).toEqual([]);
+    expect(await getBuild(other, id)).toBeNull();
+    expect(await updateBuildMemo(other, id, 'mine now')).toBeNull();
+    expect((await getBuild(hedgile, id))?.memo).toBe('');
+    expect(
+      await strategicBuildUp(other, { companyId: null, metal: 'Nickel', asOf: '2030-01-01' })
+    ).toBeUndefined();
+    await expect(
+      bookBuild(
+        other,
+        {
+          companyId: 'co_hedgile_limited',
+          metal: 'Nickel',
+          lotIds: [mine.lotId],
+          auditorNoticeAcknowledged: true,
+        },
+        '2026-12-08'
+      )
+    ).rejects.toBeInstanceOf(StrategicInputError);
   });
 });
