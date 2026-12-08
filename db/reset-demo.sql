@@ -4,6 +4,7 @@
 --   pnpm db:migrate -- --reset-demo   (applies pending migrations, then runs this file)
 -- Each module adds its start data here.
 
+DELETE FROM contracts WHERE organisation_id = 'org_hedgile'; -- items, pricing, call-offs, deliveries, lots, invoices cascade
 DELETE FROM extraction_drafts WHERE organisation_id = 'org_hedgile';
 DELETE FROM value_provenance WHERE organisation_id = 'org_hedgile';
 DELETE FROM attachments WHERE organisation_id = 'org_hedgile';

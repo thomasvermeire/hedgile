@@ -1,0 +1,93 @@
+/** The contract overview as the browser needs it (data access: overview.server.ts). */
+import type { CallOff, Delivery, Lot, Totals } from '../deliveries/deliveries.js';
+import type { Invoice } from '../invoices/invoices.js';
+import type { ActiveQuality, Analysis, Certificate, InspectionLot } from '../quality/analysis.js';
+import type { ContractDetail, PricingLine } from './contracts.js';
+import type { DocumentInfo } from './documents.js';
+
+/** The tabs of the overview, in order. */
+export const overviewTabs = [
+  { id: 'details', label: 'Details' },
+  { id: 'deliveries', label: 'Deliveries and lots' },
+  { id: 'quality', label: 'Quality' },
+  { id: 'invoices', label: 'Invoices' },
+  { id: 'pricing', label: 'Pricing lines' },
+  { id: 'hedging', label: 'Hedging lines' },
+  { id: 'waterfall', label: 'Waterfall' },
+  { id: 'documents', label: 'Documents' },
+] as const;
+export type OverviewTabId = (typeof overviewTabs)[number]['id'];
+
+export interface ContractOverview {
+  contract: ContractDetail;
+  /** What all lots of the contract add up to. */
+  totals: Totals;
+  callOffs: CallOff[];
+  deliveries: Delivery[];
+  deliveryTotals: { deliveryId: string; totals: Totals }[];
+  lots: Lot[];
+  inspectionLots: InspectionLot[];
+  analyses: Analysis[];
+  certificates: Certificate[];
+  activeQuality: { lotId: string; quality: ActiveQuality }[];
+  /** Invoices in full, read from the contract (the Invoices menu entries are locked). */
+  invoices: Invoice[];
+  pricingLines: PricingLine[];
+  /** Documents on the contract and on its deliveries, analyses and invoices. */
+  documents: DocumentInfo[];
+}
+
+/** One figure on the overview and where its provenance is recorded. */
+export interface Figure {
+  objectType: string;
+  objectId: string;
+  field: string;
+}
+
+function totalsFigures(objectType: string, objectId: string, totals: Totals): Figure[] {
+  if (totals.lots === 0) return [];
+  return [
+    { objectType, objectId, field: 'nwwKg' },
+    { objectType, objectId, field: 'ndwKg' },
+    ...totals.elements.map((e) => ({ objectType, objectId, field: `kg:${e.element}` })),
+  ];
+}
+
+/**
+ * Every figure the overview shows, each with the provenance record that explains it. The page
+ * renders exactly these as ProvenanceValue, and a test checks each has a record.
+ */
+export function overviewFigures(o: ContractOverview): Figure[] {
+  const c = o.contract;
+  const figures: Figure[] = [];
+  const on = (objectType: string, objectId: string, ...fields: string[]) =>
+    fields.forEach((field) => figures.push({ objectType, objectId, field }));
+  on('contract', c.id, 'provisionalPct', 'spotExchangeRate');
+  if (c.fixedCosts) on('contract', c.id, 'fixedCosts');
+  if (c.freightReimbursement) on('contract', c.id, 'freightReimbursement');
+  on('contract', c.id, ...c.charges.map((x) => `charge:${x.code}`));
+  on('contract', c.id, ...c.containerLimits.map((x) => `limit:${x.containerType}`));
+  for (const item of c.items) on('contract_item', item.id, 'quantity', 'tolerancePct');
+  for (const callOff of o.callOffs) on('call_off', callOff.id, 'quantity');
+  figures.push(...totalsFigures('contract', c.id, o.totals));
+  for (const { deliveryId, totals } of o.deliveryTotals) {
+    figures.push(...totalsFigures('delivery', deliveryId, totals));
+  }
+  for (const lot of o.lots) {
+    on(
+      'lot',
+      lot.id,
+      'nwwKg',
+      'h2oPct',
+      'ndwKg',
+      ...lot.elements.flatMap((e) => [`pct:${e.element}`, `kg:${e.element}`])
+    );
+  }
+  for (const a of o.analyses) on('analysis', a.id, ...a.elements.map((e) => `pct:${e.element}`));
+  for (const inv of o.invoices) {
+    on('invoice', inv.id, 'nwwKg', 'ndwKg', ...inv.lines.map((l) => `amount:${l.element}`));
+    on('invoice', inv.id, 'total', 'amountDue');
+  }
+  for (const line of o.pricingLines) on('pricing_line', line.id, 'quantity', 'payablePct');
+  return figures;
+}
