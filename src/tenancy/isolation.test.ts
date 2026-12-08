@@ -73,6 +73,7 @@ import { getParameter, parameterHistory, setParameter } from '../parameters/para
 import { getTestMode, setTestMode } from '../posting/test-mode.server';
 import { changeRole, listMembers } from '../settings/members.server';
 import { getDraft, discardDraft } from '../laimon/drafts.server';
+import { matchPartner } from '../laimon/partner-match.server';
 import {
   activeQualityStages,
   addQualityStage,
@@ -299,6 +300,17 @@ describe('AC6 organisation isolation', () => {
       'V000001',
     ]);
     expect(await getPartner(hedgile, id)).toBeNull();
+  });
+
+  it('AC6 Laimon partner matching only sees the own organisation partners', async () => {
+    expect(
+      await matchPartner(other, 'vendor', { name: 'Glencore International AG' })
+    ).toMatchObject({
+      status: 'proposed',
+    });
+    expect(
+      await matchPartner(hedgile, 'vendor', { name: 'Glencore International AG' })
+    ).toMatchObject({ status: 'matched' });
   });
 
   it("AC6 another organisation cannot read or change Hedgile's test mode", async () => {

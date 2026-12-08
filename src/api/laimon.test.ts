@@ -165,4 +165,43 @@ describe('/api/laimon', () => {
     );
     expect(row?.status).toBe('discarded');
   });
+  it('AC3 partner-match proposes an unknown partner without creating it; confirm creates it', async () => {
+    const { app, env, cookie } = await setup({ fetch: fakeClaude('x') });
+    const match = await call(app, env, 'POST', '/api/laimon/partner-match', {
+      cookie,
+      body: { role: 'vendor', name: 'Rival Metals GmbH', address: 'Hafenstr. 1, Hamburg' },
+    });
+    expect(match.status).toBe(200);
+    const body = (await match.json()) as { status: string; proposal: { name: string } };
+    expect(body).toMatchObject({ status: 'proposed', proposal: { name: 'Rival Metals GmbH' } });
+    const list = async () =>
+      (
+        (await (await call(app, env, 'GET', '/api/partners', { cookie })).json()) as {
+          partners: unknown[];
+        }
+      ).partners;
+    expect(await list()).toHaveLength(0);
+
+    const created = await call(app, env, 'POST', '/api/laimon/partner-proposals/confirm', {
+      cookie,
+      body: { role: 'vendor', ...body.proposal },
+    });
+    expect(created.status).toBe(201);
+    expect(await list()).toHaveLength(1);
+  });
+
+  it('partner-match refuses a bad body and needs a session', async () => {
+    const { app, env, cookie } = await setup({ fetch: fakeClaude('x') });
+    expect(
+      (await call(app, env, 'POST', '/api/laimon/partner-match', { cookie, body: { role: 'x' } }))
+        .status
+    ).toBe(400);
+    expect(
+      (
+        await call(app, env, 'POST', '/api/laimon/partner-match', {
+          body: { role: 'vendor', name: 'A' },
+        })
+      ).status
+    ).toBe(401);
+  });
 });

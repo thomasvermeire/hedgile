@@ -31,8 +31,86 @@ export const companyKindInfo: ExtractionKindInfo = {
   },
 };
 
+/** The hackathon specimen documents (H1, H3, H5, H6). Laimon only drafts these; the user confirms. */
+export const purchaseContractKindInfo: ExtractionKindInfo = {
+  id: 'purchase_contract',
+  label: 'Purchase contract (from the vendor)',
+  fields: {
+    contractNumber: 'Contract number',
+    contractDate: 'Contract date',
+    vendor: 'Vendor (seller) name',
+    vendorAddress: 'Vendor address',
+    buyer: 'Buyer name',
+    material: 'Material',
+    quantity: 'Quantity and unit',
+    priceBasis: 'Price basis (reference and formula)',
+    pricingPeriod: 'Pricing period',
+    currency: 'Currency',
+    paymentTerms: 'Payment terms',
+    incoterm: 'Incoterm and place',
+    deliveryPeriod: 'Delivery period',
+  },
+};
+
+export const proformaInvoiceKindInfo: ExtractionKindInfo = {
+  id: 'proforma_invoice',
+  label: 'Proforma invoice',
+  fields: {
+    invoiceNumber: 'Invoice number',
+    invoiceDate: 'Invoice date',
+    seller: 'Seller name',
+    contractNumber: 'Contract number',
+    currency: 'Currency',
+    totalAmount: 'Total amount',
+    advancePercent: 'Percentage due now',
+    amountDue: 'Amount due',
+  },
+};
+
+export const certificateOfInspectionKindInfo: ExtractionKindInfo = {
+  id: 'certificate_of_inspection',
+  label: 'Certificate of inspection (weights)',
+  fields: {
+    certificateNumber: 'Certificate number',
+    lotCount: 'Number of lots',
+    billsOfLading: 'Number of bills of lading',
+    netWeightWet: 'Net wet weight (kg)',
+    moisturePercent: 'Moisture (% H2O)',
+    netWeightDry: 'Net dry weight (kg)',
+  },
+};
+
+export const certificateOfAnalysisKindInfo: ExtractionKindInfo = {
+  id: 'certificate_of_analysis',
+  label: 'Certificate of analysis (assays)',
+  fields: {
+    certificateNumber: 'Certificate number',
+    nickelPercent: 'Nickel (% Ni, weighted)',
+    cobaltPercent: 'Cobalt (% Co, weighted)',
+    lots: 'Per lot: lot number, Ni, Co and impurities, one lot per line',
+  },
+};
+
+export const finalInvoiceKindInfo: ExtractionKindInfo = {
+  id: 'final_invoice',
+  label: 'Final invoice',
+  fields: {
+    invoiceNumber: 'Invoice number',
+    pricePerTonne: 'Price per tonne',
+    pricePerPound: 'Price per pound',
+    currency: 'Currency',
+    totalAmount: 'Total amount',
+    amountDue: 'Amount due',
+  },
+};
+
 export const extractionKinds: Record<string, ExtractionKindInfo> = {
   [companyKindInfo.id]: companyKindInfo,
+  [purchaseContractKindInfo.id]: purchaseContractKindInfo,
+  [proformaInvoiceKindInfo.id]: proformaInvoiceKindInfo,
+  [certificateOfInspectionKindInfo.id]: certificateOfInspectionKindInfo,
+  [certificateOfAnalysisKindInfo.id]: certificateOfAnalysisKindInfo,
+  [finalInvoiceKindInfo.id]: finalInvoiceKindInfo,
 };
 
 export function confidenceLevel(confidence: number): 'high' | 'medium' | 'low' {
