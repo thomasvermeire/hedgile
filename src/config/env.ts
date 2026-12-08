@@ -24,8 +24,10 @@ export const envSchema = z.object({
   LAIMON_ID_ISSUER: optionalText.pipe(z.url().optional()),
   LAIMON_ID_CLIENT_ID: optionalText,
   LAIMON_ID_AUDIENCE: optionalText,
-  // The "Claude connector" app of the same pool: the OAuth client claude.ai uses for /mcp (public id, no secret).
+  // The Claude connector (/mcp): the LaimonID "Claude connector" server app. No secret here: the
+  // client secret is entered by the user in claude.ai's connector settings.
   LAIMON_ID_CONNECTOR_CLIENT_ID: optionalText,
+  LAIMON_ID_CONNECTOR_AUDIENCE: optionalText,
   // The first admin: their first LaimonID sign-in with this email makes them admin of Hedgile.
   BOOTSTRAP_ADMIN_EMAIL: optionalText.pipe(z.email().optional()),
   ANTHROPIC_API_KEY: z
@@ -50,6 +52,21 @@ export function laimonIdConfig(config: AppConfig): LaimonIdConfig | null {
   const clientId = config.LAIMON_ID_CLIENT_ID;
   if (!issuer || !clientId) return null;
   return { issuer, clientId, audience: config.LAIMON_ID_AUDIENCE ?? clientId };
+}
+
+export interface ConnectorConfig {
+  issuer: string;
+  clientId: string;
+  /** The `aud` a connector token must carry (besides the resource address); defaults to the connector client id. */
+  audience: string;
+}
+
+/** The Claude connector settings, or null while it is not configured (/mcp then answers 503). */
+export function connectorConfig(config: AppConfig): ConnectorConfig | null {
+  const issuer = config.LAIMON_ID_ISSUER;
+  const clientId = config.LAIMON_ID_CONNECTOR_CLIENT_ID;
+  if (!issuer || !clientId) return null;
+  return { issuer, clientId, audience: config.LAIMON_ID_CONNECTOR_AUDIENCE ?? clientId };
 }
 
 export class ConfigError extends Error {

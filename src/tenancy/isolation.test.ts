@@ -3,6 +3,8 @@
  * read and write, tried from a second organisation against Hedgile's records.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { allTools } from '../mcp/tools/index';
+import { toolProbes } from '../mcp/tools/isolation-probes';
 import {
   activateMetal,
   activateMetals,
@@ -1111,5 +1113,16 @@ describe('AC6 organisation isolation', () => {
       resetDemoData(other, { userId: 'u_r', email: 'r@x.test' }, createTestR2())
     ).rejects.toBeInstanceOf(NotDemoOrganisationError);
     expect(await getAttachment(hedgile, 'att_h2')).not.toBeNull();
+  });
+  it('AC6 Claude connector: every tool has an isolation probe (run in src/mcp/tools/isolation.test.ts)', () => {
+    const probes = toolProbes({
+      contractId: 'c',
+      itemId: 'i',
+      callOffId: 'o',
+      deliveryId: 'd',
+      lotId: 'l',
+      runId: 'r',
+    });
+    expect(allTools.filter((tool) => !probes[tool.name]).map((tool) => tool.name)).toEqual([]);
   });
 });

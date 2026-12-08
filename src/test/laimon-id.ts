@@ -26,11 +26,33 @@ export interface TokenTamper {
   expiresInSeconds?: number;
 }
 
+/** An access token as LaimonID would issue it to the Claude connector. */
+export interface AccessTokenOptions {
+  sub: string;
+  email?: string;
+  name?: string;
+  /** Defaults to the connector client id. */
+  audience?: string | string[];
+  issuer?: string;
+  /** Seconds from now until expiry; negative = already expired. Default 3600. */
+  expiresInSeconds?: number;
+  /** Seconds from now until the token becomes valid (nbf). */
+  notBeforeInSeconds?: number;
+}
+
 export interface FakeLaimonId {
   issuer: string;
   clientId: string;
+  /** The Claude connector's client id (its tokens carry it as audience). */
+  connectorClientId: string;
   /** Settings for the Worker env / config. */
-  settings: { LAIMON_ID_ISSUER: string; LAIMON_ID_CLIENT_ID: string };
+  settings: {
+    LAIMON_ID_ISSUER: string;
+    LAIMON_ID_CLIENT_ID: string;
+    LAIMON_ID_CONNECTOR_CLIENT_ID: string;
+  };
+  /** A signed access token for the connector (what claude.ai presents on /mcp). */
+  issueAccessToken(options: AccessTokenOptions): Promise<string>;
   fetch: typeof fetch;
   /** The next token request is answered with this user's id token. */
   queue(user: FakeUser, tamper?: TokenTamper): void;
@@ -62,6 +84,7 @@ export async function createFakeLaimonId(
   counter += 1;
   const issuer = `https://id-${counter}-${crypto.randomUUID().slice(0, 8)}.laimon.test`;
   const clientId = `client-${counter}`;
+  const connectorClientId = `connector-${counter}`;
   const now = options.now ?? (() => new Date());
   const endSession = options.endSession ?? true;
 
@@ -183,7 +206,28 @@ export async function createFakeLaimonId(
   return {
     issuer,
     clientId,
-    settings: { LAIMON_ID_ISSUER: issuer, LAIMON_ID_CLIENT_ID: clientId },
+    connectorClientId,
+    settings: {
+      LAIMON_ID_ISSUER: issuer,
+      LAIMON_ID_CLIENT_ID: clientId,
+      LAIMON_ID_CONNECTOR_CLIENT_ID: connectorClientId,
+    },
+    async issueAccessToken(options) {
+      const issuedAt = Math.floor(now().getTime() / 1000);
+      const jwt = new SignJWT({
+        ...(options.email ? { email: options.email } : {}),
+        ...(options.name ? { name: options.name } : {}),
+      })
+        .setProtectedHeader({ alg: 'RS256', kid: publicJwk.kid })
+        .setIssuer(options.issuer ?? issuer)
+        .setAudience(options.audience ?? connectorClientId)
+        .setSubject(options.sub)
+        .setIssuedAt(issuedAt)
+        .setExpirationTime(issuedAt + (options.expiresInSeconds ?? 3600));
+      if (options.notBeforeInSeconds !== undefined)
+        jwt.setNotBefore(issuedAt + options.notBeforeInSeconds);
+      return jwt.sign(privateKey);
+    },
     fetch: fakeFetch,
     hits,
     tokenRequests,

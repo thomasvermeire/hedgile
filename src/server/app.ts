@@ -44,6 +44,7 @@ import { neonDb } from '../db/client.js';
 import { ForbiddenError } from '../tenancy/tenant.js';
 import { ValidationError } from '../utils/validation.js';
 import { createLogger } from '../utils/logger.js';
+import mcp, { wellKnown } from '../mcp/mcp.routes.js';
 import health from './health.js';
 import { requireTenant } from './tenant.js';
 import type { AppEnv, Deps } from './types.js';
@@ -134,6 +135,8 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
 
   app.route('/health', health);
   app.route('/auth', authRoutes);
+  app.route('/mcp', mcp);
+  app.route('/.well-known', wellKnown);
   app.route('/api', apiApp());
   app.use('/attachments/*', requireTenant);
   app.route('/attachments', attachments);

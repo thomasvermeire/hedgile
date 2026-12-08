@@ -80,7 +80,7 @@ describe('the help source', () => {
       'List the open purchase contracts in Hedgile.'
     );
     const second = renderPrompt(prompts[1]!, 'Anna Peeters');
-    expect(second).toContain('P118317');
+    expect(second).toContain('LME Nickel Cash Settlement');
     expect(second).toContain('Anna Peeters');
     expect(second).not.toContain('{name}');
   });

@@ -9,8 +9,8 @@ interface HedgileSecrets {
   LAIMON_ID_ISSUER?: string;
   LAIMON_ID_CLIENT_ID?: string;
   LAIMON_ID_AUDIENCE?: string;
-  /** The "Claude connector" app of the LaimonID pool (public id). */
-  LAIMON_ID_CONNECTOR_CLIENT_ID?: string;
+  /** The Claude connector's LaimonID app (client id is a var; audience is optional). */
+  LAIMON_ID_CONNECTOR_AUDIENCE?: string;
   /** The first admin: their first LaimonID sign-in with this email makes them admin of Hedgile. */
   BOOTSTRAP_ADMIN_EMAIL?: string;
   ANTHROPIC_API_KEY?: string;

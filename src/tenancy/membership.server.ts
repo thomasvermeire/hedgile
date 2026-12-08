@@ -44,3 +44,14 @@ export function isConfiguredAdmin(
     normaliseEmail(configuredAdminEmail) === normaliseEmail(email)
   );
 }
+
+/** Every organisation the user belongs to, by name. */
+export async function listMembershipsOf(db: Db, userId: string): Promise<Membership[]> {
+  return db.query<Membership>(
+    `SELECT m.organisation_id AS "organisationId", o.name AS "organisationName", m.role AS role
+     FROM memberships m JOIN organisations o ON o.id = m.organisation_id
+     WHERE m.user_id = $1
+     ORDER BY o.name, m.organisation_id`,
+    [userId]
+  );
+}

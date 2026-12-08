@@ -94,7 +94,7 @@ const topics: HelpTopic[] = [
     ],
     bullets: [
       'Ask for lists: contracts, deliveries, lots, prices, hedging lines and valuation runs.',
-      'Ask Claude to add a manual price or a note, then open the value in Hedgile: its provenance shows your own name.',
+      'Ask Claude to add a manual price, then open the price in Hedgile: its provenance shows your own name.',
       'Ask "how does Hedgile ..." questions: Claude answers from this help text (the get_help tool).',
     ],
     prompts: [
@@ -104,9 +104,9 @@ const topics: HelpTopic[] = [
         text: 'List the open purchase contracts in Hedgile.',
       },
       {
-        id: 'note-with-my-name',
-        label: 'Add a note and check it carries your name',
-        text: 'In Hedgile, add a note to contract P118317 saying "Checked through Claude". Then show me who the note was recorded by: it should be {name}.',
+        id: 'price-with-my-name',
+        label: 'Add a price and check it carries your name',
+        text: 'In Hedgile, add the LME Nickel Cash Settlement price of 2 January 2019: 10,440 USD/t. Then show me who the price was recorded by: it should be {name}.',
       },
     ],
   },

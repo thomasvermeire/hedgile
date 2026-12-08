@@ -81,7 +81,7 @@ describe('the Claude page', () => {
     for (const button of buttons) fireEvent.click(button);
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
     expect(writeText.mock.calls[0]?.[0]).toBe('List the open purchase contracts in Hedgile.');
-    expect(writeText.mock.calls[1]?.[0]).toContain('P118317');
+    expect(writeText.mock.calls[1]?.[0]).toContain('LME Nickel Cash Settlement');
     expect(writeText.mock.calls[1]?.[0]).toContain('Anna Peeters');
   });
 
