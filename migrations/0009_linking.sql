@@ -17,3 +17,8 @@ CREATE INDEX inspection_lots_external_number ON inspection_lots (organisation_id
 -- Item 2: certificates keep the number printed on them (MM/52651, GLN-COA-2019-0052) next to ours (CE000001).
 ALTER TABLE certificates ADD COLUMN external_number TEXT;
 CREATE INDEX certificates_external_number ON certificates (organisation_id, upper(external_number));
+
+-- Item 3: a final invoice settles one specific provisional invoice; that provisional payment is deducted.
+-- A provisional invoice is settled at most once.
+ALTER TABLE invoices ADD COLUMN settles_invoice_id TEXT REFERENCES invoices (id) ON DELETE SET NULL;
+CREATE UNIQUE INDEX invoices_settles_once ON invoices (settles_invoice_id) WHERE settles_invoice_id IS NOT NULL;

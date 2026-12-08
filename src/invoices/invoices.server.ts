@@ -43,7 +43,7 @@ const num = (column: string, alias: string) => `trim_scale(${column})::text AS "
 
 const summarySelect = `i.id, i.contract_id AS "contractId", c.number AS "contractNumber", c.direction,
   i.delivery_id AS "deliveryId", d.number AS "deliveryNumber", i.number,
-  i.external_number AS "externalNumber", i.kind, i.invoice_date AS "invoiceDate", i.currency,
+  i.external_number AS "externalNumber", i.settles_invoice_id AS "settlesInvoiceId", i.kind, i.invoice_date AS "invoiceDate", i.currency,
   ${num('i.total', 'total')}, ${num('i.amount_due', 'amountDue')}, i.system_date AS "systemDate",
   i.posting_date AS "postingDate"`;
 const summaryFrom = `invoices i JOIN contracts c ON c.id = i.contract_id LEFT JOIN deliveries d ON d.id = i.delivery_id`;
@@ -167,6 +167,52 @@ export async function createInvoice(
     }
   }
 
+  // The provisional invoice a final invoice settles: one invoice of this contract, not settled yet.
+  let settles: { id: string; label: string; amountDue: string; deliveryId: string | null } | null =
+    null;
+  if (input.settlesInvoiceId) {
+    const row = await tenant.db.first<{
+      id: string;
+      number: string;
+      externalNumber: string | null;
+      kind: string;
+      contractId: string;
+      deliveryId: string | null;
+      amountDue: string;
+      settledBy: string | null;
+    }>(
+      `SELECT i.id, i.number, i.external_number AS "externalNumber", i.kind, i.contract_id AS "contractId",
+              i.delivery_id AS "deliveryId", trim_scale(i.amount_due)::text AS "amountDue",
+              (SELECT f.number FROM invoices f WHERE f.organisation_id = i.organisation_id
+                  AND f.settles_invoice_id = i.id LIMIT 1) AS "settledBy"
+         FROM invoices i WHERE i.organisation_id = $1 AND i.id = $2`,
+      [tenant.organisationId, input.settlesInvoiceId]
+    );
+    const field = 'settlesInvoiceId';
+    if (!row || row.contractId !== contract.id) {
+      throw new InvoiceInputError(field, 'Choose a provisional invoice of this contract');
+    }
+    if (row.kind !== 'provisional') {
+      throw new InvoiceInputError(field, 'A final invoice settles a provisional invoice');
+    }
+    if (row.settledBy) {
+      throw new InvoiceInputError(
+        field,
+        `${row.externalNumber ?? row.number} is already settled by ${row.settledBy}`
+      );
+    }
+    if (input.deliveryId && row.deliveryId && input.deliveryId !== row.deliveryId) {
+      throw new InvoiceInputError(field, 'That provisional invoice is on another delivery');
+    }
+    settles = {
+      id: row.id,
+      label: row.externalNumber ?? row.number,
+      amountDue: row.amountDue,
+      deliveryId: row.deliveryId,
+    };
+  }
+  const deliveryId = input.deliveryId ?? settles?.deliveryId ?? null;
+
   // Weights: as entered, else what the lots of the delivery (or contract) add up to.
   let nww: Amount;
   let ndw: Amount;
@@ -174,8 +220,8 @@ export async function createInvoice(
     nww = convert(amount(input.nww), input.unit, 'kg');
     ndw = convert(amount(input.ndw), input.unit, 'kg');
   } else {
-    const totals = input.deliveryId
-      ? await getDeliveryTotals(tenant, input.deliveryId)
+    const totals = deliveryId
+      ? await getDeliveryTotals(tenant, deliveryId)
       : await getContractTotals(tenant, contract.id);
     if (totals.lots === 0) {
       throw new InvoiceInputError('nww', 'Enter the weights: there are no lots to take them from');
@@ -227,12 +273,15 @@ export async function createInvoice(
     input.kind === 'final' ? '100' : (input.invoicedPct ?? contract.provisionalPct);
   let provisionalPaid = amount('0');
   let due: Amount;
-  if (input.kind === 'final') {
+  if (input.kind === 'final' && settles) {
+    provisionalPaid = amount(settles.amountDue);
+    due = roundValue(sub(total, provisionalPaid));
+  } else if (input.kind === 'final') {
     const paid = await tenant.db.first<{ paid: string }>(
       `SELECT COALESCE(SUM(amount_due), 0)::text AS paid FROM invoices
         WHERE organisation_id = $1 AND contract_id = $2 AND kind = 'provisional'
           AND delivery_id IS NOT DISTINCT FROM $3`,
-      [tenant.organisationId, contract.id, input.deliveryId]
+      [tenant.organisationId, contract.id, deliveryId]
     );
     provisionalPaid = amount(paid?.paid ?? '0');
     due = roundValue(sub(total, provisionalPaid));
@@ -246,15 +295,15 @@ export async function createInvoice(
       `INSERT INTO invoices (id, organisation_id, contract_id, delivery_id, number, external_number, kind,
                              invoice_date, currency, nww_kg, ndw_kg, fixed_costs, freight_reimbursement,
                              metals_total, charges_total, total, invoiced_pct, provisional_paid, amount_due,
-                             posting_date, created_by)
+                             posting_date, created_by, settles_invoice_id)
        SELECT $1, $2, $3, $4, $5 || lpad((COALESCE(MAX(substr(i.number, 3)::int), 0) + 1)::text, 6, '0'),
-              $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21
+              $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $23
          FROM invoices i JOIN contracts c ON c.id = i.contract_id
         WHERE i.organisation_id = $2 AND c.direction = $22`,
       id,
       tenant.organisationId,
       contract.id,
-      input.deliveryId,
+      deliveryId,
       prefix,
       input.externalNumber,
       input.kind,
@@ -272,7 +321,8 @@ export async function createInvoice(
       exact(due, 2),
       postingDate,
       tenant.userId,
-      contract.direction
+      contract.direction,
+      settles?.id ?? null
     )
   );
   for (const { line, n, containedKg, payableKg, amount: lineAmount } of lines) {
@@ -377,7 +427,12 @@ export async function createInvoice(
             formula: 'total − provisional invoices paid',
             inputs: [
               { name: 'total', value: exact(total, 2) },
-              { name: 'provisional invoices paid', value: exact(provisionalPaid, 2) },
+              {
+                name: settles
+                  ? `provisional invoice paid (${settles.label})`
+                  : 'provisional invoices paid',
+                value: exact(provisionalPaid, 2),
+              },
             ],
           }
         : {
@@ -400,7 +455,11 @@ export async function createInvoice(
       action: 'invoice.created',
       objectType: 'invoice',
       objectId: id,
-      details: { contractId: contract.id, kind: input.kind },
+      details: {
+        contractId: contract.id,
+        kind: input.kind,
+        ...(settles ? { settlesInvoiceId: settles.id } : {}),
+      },
     })
   );
   await tenant.db.batch(statements);

@@ -52,6 +52,8 @@ export const invoiceInput = z
     contractId: z.string().trim().min(1, 'Choose a contract'),
     deliveryId: optionalId,
     kind: z.enum(invoiceKinds),
+    /** A final invoice: the provisional invoice it settles (its payment is deducted). */
+    settlesInvoiceId: optionalId,
     externalNumber: z
       .union([z.string().trim().max(60), z.null()])
       .optional()
@@ -80,6 +82,13 @@ export const invoiceInput = z
     const codes = (inv.charges ?? []).map((c) => c.code);
     if (new Set(codes).size !== codes.length) {
       ctx.addIssue({ code: 'custom', path: ['charges'], message: 'Each charge code once' });
+    }
+    if (inv.settlesInvoiceId && inv.kind !== 'final') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['settlesInvoiceId'],
+        message: 'Only a final invoice settles a provisional invoice',
+      });
     }
     if ((inv.nww === undefined) !== (inv.ndw === undefined)) {
       ctx.addIssue({
@@ -116,6 +125,8 @@ export interface InvoiceSummary {
   deliveryNumber: string | null;
   number: string;
   externalNumber: string | null;
+  /** A final invoice: the provisional invoice it settles. */
+  settlesInvoiceId: string | null;
   kind: InvoiceKind;
   invoiceDate: string;
   currency: string;

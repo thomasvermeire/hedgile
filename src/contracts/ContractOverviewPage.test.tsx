@@ -134,6 +134,7 @@ const overview: ContractOverview = {
       deliveryNumber: 'PC000001/01/1',
       number: 'PI000001',
       externalNumber: null,
+      settlesInvoiceId: null,
       kind: 'provisional',
       invoiceDate: '2019-03-15',
       currency: 'USD',

@@ -69,7 +69,11 @@ export async function listOpenDeliveries(
   );
 }
 
-/** Provisional invoices of a contract that no final invoice settles yet, optionally of one delivery. */
+/**
+ * Provisional invoices of a contract that no final invoice settles yet, optionally of one delivery.
+ * A final invoice settles the invoice it is tied to; one that is tied to none settles all provisional
+ * invoices of its delivery.
+ */
 export async function listOpenProvisionalInvoices(
   tenant: Tenant,
   contractId: string,
@@ -81,7 +85,9 @@ export async function listOpenProvisionalInvoices(
         AND ($3::text IS NULL OR i.delivery_id = $3)
         AND NOT EXISTS (SELECT 1 FROM invoices f
                          WHERE f.organisation_id = i.organisation_id AND f.kind = 'final'
-                           AND f.delivery_id IS NOT DISTINCT FROM i.delivery_id AND f.contract_id = i.contract_id)
+                           AND (f.settles_invoice_id = i.id
+                                OR (f.settles_invoice_id IS NULL AND f.contract_id = i.contract_id
+                                    AND f.delivery_id IS NOT DISTINCT FROM i.delivery_id)))
       ORDER BY i.number`,
     [tenant.organisationId, contractId, deliveryId]
   );
