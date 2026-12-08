@@ -185,6 +185,7 @@ import { checkReceipt } from '../checks/receipt.server';
 import { getContractChecks } from '../checks/contract-checks.server';
 import { checkContractSpec } from '../checks/spec.server';
 import { listAccess, setDisabled } from '../access/access.server';
+import { listRecentChanges } from '../access/changes.server';
 import { sql } from '../db/client';
 import { createTestDb, runSqlFile, type TestDb } from '../test/db';
 import { createTestR2 } from '../test/r2';
@@ -471,6 +472,14 @@ describe('AC6 organisation isolation', () => {
       `SELECT m.role, u.disabled_at AS "disabledAt" FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.id = 'mem_u_h'`
     );
     expect(row).toEqual({ role: 'admin', disabledAt: null });
+  });
+
+  it("AC6 another organisation cannot read Hedgile's recent changes", async () => {
+    await setTestMode(hedgile, true);
+    expect((await listRecentChanges(hedgile)).map((c) => c.action)).toEqual([
+      'organisation.test_mode_changed',
+    ]);
+    expect(await listRecentChanges(other)).toEqual([]);
   });
 
   it("AC6 another organisation cannot read or change Hedgile's parameters", async () => {

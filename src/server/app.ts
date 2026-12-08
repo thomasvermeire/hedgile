@@ -29,6 +29,7 @@ import provenance from '../api/provenance.js';
 import qualityStages from '../api/quality-stages.js';
 import session from '../api/session.js';
 import access from '../api/access.js';
+import recentChanges from '../api/recent-changes.js';
 import settings from '../api/settings.js';
 import valuation from '../api/valuation.js';
 import valuationRuns from '../api/valuation-runs.js';
@@ -65,6 +66,7 @@ function apiApp(): Hono<AppEnv> {
   api.route('/session', session);
   api.route('/settings', settings);
   api.route('/access', access);
+  api.route('/recent-changes', recentChanges);
   api.route('/books', books);
   api.route('/markets', markets);
   api.route('/calendars', calendars);

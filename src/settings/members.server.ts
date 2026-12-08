@@ -74,6 +74,7 @@ export async function getOrganisation(
 
 export async function updateOrganisation(tenant: Tenant, input: OrganisationInput): Promise<void> {
   requireAdmin(tenant);
+  const previous = await getOrganisation(tenant);
   await tenant.db.batch([
     sql(
       'UPDATE organisations SET name = $1, base_currency = $2 WHERE id = $3',
@@ -87,7 +88,7 @@ export async function updateOrganisation(tenant: Tenant, input: OrganisationInpu
       action: 'organisation.updated',
       objectType: 'organisation',
       objectId: tenant.organisationId,
-      details: input,
+      details: { ...input, previous },
     }),
   ]);
 }

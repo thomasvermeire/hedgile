@@ -23,4 +23,5 @@ export const settingsSections: SettingsSection[] = [
   { path: 'ledgers', label: 'Ledgers', locked: true },
   { path: 'valuation', label: 'Valuation & result recognition', locked: true },
   { path: 'access', label: 'Access', adminOnly: true },
+  { path: 'recent-changes', label: 'Recent changes', adminOnly: true },
 ];
