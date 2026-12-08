@@ -87,6 +87,14 @@ import {
 import { buildDownload, uploadPrices } from '../prices/upload.server';
 import { addManualPrice, getPricePage, nextOpenDate, priceOn } from '../prices/prices.server';
 import { getProvenance, provenanceStatement } from '../provenance/provenance.server';
+import {
+  generatePricingLines,
+  getPricingLine,
+  hedgingLinesFor,
+  listPricingLines,
+  refreshPrices,
+  replacePricingLine,
+} from '../hedging/hedging.server';
 import { sql } from '../db/client';
 import { createTestDb, runSqlFile, type TestDb } from '../test/db';
 import { createTestR2 } from '../test/r2';
@@ -425,5 +433,30 @@ describe('AC6 organisation isolation', () => {
     await addQualityStage(other, newStageInput.parse({ code: 'TA', name: 'Their TA' }));
     expect((await listQualityStages(other)).map((s) => s.name)).toEqual(['Their TA']);
     expect(await listQualityStages(hedgile)).toHaveLength(8);
+  });
+
+  it("AC6 metal pricing and hedging lines: another organisation sees and changes none of Hedgile's", async () => {
+    const input = {
+      contractId: 'P-1',
+      itemId: 'P-1-10',
+      direction: 'purchase' as const,
+      metal: 'Nickel',
+      referenceId: 'ref_lme_ni_cash',
+      quantityKgMetal: '1000',
+      qpRule: 'fixed_month' as const,
+      qpParams: { month: '2018-12' },
+      postingDate: '2018-11-18',
+    };
+    const { pricingLines } = await generatePricingLines(hedgile, [input]);
+    const id = pricingLines[0]?.id ?? '';
+    expect((await hedgingLinesFor(hedgile, id)).length).toBeGreaterThan(0);
+    expect(await listPricingLines(other)).toEqual([]);
+    expect(await getPricingLine(other, id)).toBeNull();
+    expect(await hedgingLinesFor(other, id)).toEqual([]);
+    await expect(refreshPrices(other, id)).rejects.toThrow();
+    await expect(replacePricingLine(other, id, input)).rejects.toThrow();
+    // Another organisation cannot price on Hedgile's references either.
+    await expect(generatePricingLines(other, [input])).rejects.toThrow();
+    expect(await listPricingLines(hedgile)).toHaveLength(1);
   });
 });
