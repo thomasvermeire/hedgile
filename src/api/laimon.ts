@@ -18,6 +18,9 @@ import {
 import { extractionKinds } from '../laimon/kinds.js';
 import { serverExtractionKinds } from '../laimon/kinds.server.js';
 import { companyInput } from '../master-data/companies.js';
+import { confirmPartnerProposal, matchPartner } from '../laimon/partner-match.server.js';
+import { partnerInput, partnerRoleSchema } from '../partners/partners.js';
+import { parseJson } from '../server/validate.js';
 import type { AppEnv } from '../server/types.js';
 
 const api = new Hono<AppEnv>();
@@ -115,6 +118,34 @@ api.post('/drafts/:id/confirm', async (c) => {
     }
     throw error;
   }
+});
+
+const partnerMatchBody = z.object({
+  role: partnerRoleSchema,
+  name: z.string().trim().min(1).max(200),
+  address: z.string().trim().max(500).nullish(),
+  country: z.string().trim().max(60).nullish(),
+});
+
+/** Link the partner Laimon read from a document to master data, or get a proposal. Writes nothing. */
+api.post('/partner-match', async (c) => {
+  const { role, ...extracted } = await parseJson(c, partnerMatchBody);
+  return c.json(await matchPartner(c.var.tenant, role, extracted));
+});
+
+// A proposal comes back from partner-match with null for what the document did not say.
+const confirmBody = z.preprocess(
+  (body) =>
+    body && typeof body === 'object'
+      ? Object.fromEntries(Object.entries(body).filter(([, v]) => v !== null))
+      : body,
+  partnerInput.extend({ role: partnerRoleSchema })
+);
+
+/** The user confirmed a proposed partner: only now is it created. */
+api.post('/partner-proposals/confirm', async (c) => {
+  const { role, ...input } = await parseJson(c, confirmBody);
+  return c.json({ id: await confirmPartnerProposal(c.var.tenant, role, input) }, 201);
 });
 
 api.post('/drafts/:id/discard', async (c) => {
