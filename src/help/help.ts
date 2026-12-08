@@ -127,7 +127,7 @@ const topics: HelpTopic[] = [
       'Markets, Calendars: metal references and the days each one publishes a price.',
       'Currencies and Units of measure: the reporting currency, conversion factors and rounding rules.',
       'Quality stages and Parameters: which analysis stages are active, and tolerances such as the three-way match.',
-      'Access and Recent changes (admins only): who signed in, their role, and what changed.',
+      'Access and Recent changes (admins only): who signed in, their role, and what changed. On Access an admin invites people by email and role; the invited person signs in with LaimonID using that email. Hedgile does not send the email yet, so you copy the message and send it yourself.',
       'Integrations (admins only): whether the Claude connector, LaimonID, document storage and email are working. Secrets are never shown, only whether they are set.',
     ],
     walkthrough: [

@@ -12,10 +12,19 @@ export interface Member {
   invited: boolean;
 }
 
+const optionalName = z
+  .string()
+  .trim()
+  .max(100, 'Use at most 100 characters')
+  .transform((v) => (v === '' ? undefined : v))
+  .optional();
+
 /** An admin invites by email and role; the invitation is claimed on the first LaimonID sign-in. */
 export const inviteInput = z.object({
   email: z.string().trim().toLowerCase().email('Enter a valid email address'),
-  role: z.enum(['admin', 'user'], { message: 'Choose a role' }),
+  role: z.enum(['admin', 'user'], { message: 'Choose a role' }).default('user'),
+  firstName: optionalName,
+  lastName: optionalName,
 });
 export type InviteInput = z.infer<typeof inviteInput>;
 

@@ -87,7 +87,7 @@ import { getReference, listActiveReferences } from '../master-data/references.se
 import { getCurrencies, setReportingCurrency } from '../currencies/currencies.server';
 import { getParameter, parameterHistory, setParameter } from '../parameters/parameters.server';
 import { getTestMode, setTestMode } from '../posting/test-mode.server';
-import { changeRole, listMembers } from '../settings/members.server';
+import { changeRole, inviteMember, listMembers } from '../settings/members.server';
 import { claimDraft, DraftClosedError, getDraft, discardDraft } from '../laimon/drafts.server';
 import { matchPartner } from '../laimon/partner-match.server';
 import {
@@ -212,7 +212,7 @@ import {
 import { draftMemo, getPipeline } from '../strategic/memo.server';
 import { listEligibleLots, StrategicInputError } from '../strategic/eligible.server';
 import { makeLot } from '../strategic/test-support';
-import { listAccess, setDisabled } from '../access/access.server';
+import { listAccess, revokeInvitation, setDisabled } from '../access/access.server';
 import { listRecentChanges } from '../access/changes.server';
 import { sql } from '../db/client';
 import { NotDemoOrganisationError, resetDemoData } from '../demo/reset.server';
@@ -501,6 +501,19 @@ describe('AC6 organisation isolation', () => {
       `SELECT m.role, u.disabled_at AS "disabledAt" FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.id = 'mem_u_h'`
     );
     expect(row).toEqual({ role: 'admin', disabledAt: null });
+  });
+
+  it("AC6 another organisation cannot revoke Hedgile's invitation, and sees none of them", async () => {
+    await inviteMember(hedgile, { email: 'pending@x.test', role: 'user' });
+    const pending = (await listAccess(hedgile, { configuredAdminEmail: undefined })).pending;
+    expect(pending.map((p) => p.email)).toEqual(['pending@x.test']);
+    expect(await revokeInvitation(other, pending[0]!.membershipId)).toBe(false);
+    expect((await listAccess(other, { configuredAdminEmail: undefined })).pending).toEqual([]);
+    expect(
+      (await listAccess(hedgile, { configuredAdminEmail: undefined })).pending.map((p) => p.email)
+    ).toEqual(['pending@x.test']);
+    // the same email can be invited in the other organisation without clashing
+    await inviteMember(other, { email: 'pending@x.test', role: 'user' });
   });
 
   it("AC6 another organisation cannot read Hedgile's recent changes", async () => {
