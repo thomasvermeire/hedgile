@@ -25,6 +25,14 @@ export const parameterDefinitions = {
     schema: tolerancePct,
     default: 5,
   },
+  receipt_deviation_threshold_pct: {
+    label: 'Goods receipt deviation threshold',
+    description:
+      'Laimon flags a goods receipt when the received product or metal quantity deviates from the contract by more than this percentage.',
+    unit: '%',
+    schema: tolerancePct,
+    default: 10,
+  },
 } as const;
 
 export type ParameterKey = keyof typeof parameterDefinitions;

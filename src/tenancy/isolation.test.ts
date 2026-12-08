@@ -134,6 +134,7 @@ import {
   listLots,
 } from '../deliveries/deliveries.server';
 import { getContractOverview } from '../contracts/overview.server';
+import { checkReceipt } from '../checks/receipt.server';
 import { getContractChecks } from '../checks/contract-checks.server';
 import { checkContractSpec } from '../checks/spec.server';
 import { sql } from '../db/client';
@@ -667,5 +668,23 @@ describe('AC6 organisation isolation', () => {
     expect((await getContractChecks(hedgile, contractId))?.spec.contractId).toBe(contractId);
     expect(await checkContractSpec(other, contractId)).toBeNull();
     expect(await getContractChecks(other, contractId)).toBeNull();
+  });
+
+  it('AC6 checks: another organisation gets no goods receipt check of a Hedgile delivery', async () => {
+    const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');
+    const itemId = (await listContractItems(hedgile, contractId))[0]?.id ?? '';
+    const callOffId = await createCallOff(
+      hedgile,
+      { contractId, itemId, quantity: '10', unit: 'mt', callOffDate: '2026-12-08' },
+      '2026-12-08'
+    );
+    const deliveryId = await createDelivery(
+      hedgile,
+      { callOffId, deliveryDate: '2026-12-08' },
+      '2026-12-08'
+    );
+    expect((await checkReceipt(hedgile, deliveryId))?.deliveryId).toBe(deliveryId);
+    expect(await checkReceipt(other, deliveryId)).toBeNull();
+    expect((await getContractChecks(other, contractId))?.receipts).toBeUndefined();
   });
 });

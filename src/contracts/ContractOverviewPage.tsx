@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { certificateKindLabels } from '../quality/analysis';
 import { invoiceKindLabels } from '../invoices/invoices';
+import { ReceiptChecks } from '../checks/ReceiptChecks';
 import { SpecCheck } from '../checks/SpecCheck';
 import { useContractChecks, WithChecks, type ChecksState } from '../checks/useContractChecks';
 import { PostingDates } from '../ui/PostingDates';
@@ -182,9 +183,11 @@ function DetailsTab({ o }: { o: ContractOverview }) {
   );
 }
 
-function DeliveriesTab({ o }: { o: ContractOverview }) {
+function DeliveriesTab({ o, checks }: { o: ContractOverview; checks: ChecksState }) {
   return (
     <>
+      <h3>Goods receipts against the contract</h3>
+      <WithChecks state={checks}>{(c) => <ReceiptChecks checks={c.receipts} />}</WithChecks>
       <h3>Contract total</h3>
       <Totals type="contract" id={o.contract.id} {...o.totals} />
       <h3>Call-offs</h3>
@@ -448,10 +451,10 @@ function DocumentsTab({ o }: { o: ContractOverview }) {
 export function ContractOverviewPage({ overview }: { overview: ContractOverview }) {
   const [tab, setTab] = useState<OverviewTabId>('details');
   const c = overview.contract;
-  const checks = useContractChecks(c.id, tab === 'quality');
+  const checks = useContractChecks(c.id, tab === 'quality' || tab === 'deliveries');
   const panels: Record<OverviewTabId, ReactNode> = {
     details: <DetailsTab o={overview} />,
-    deliveries: <DeliveriesTab o={overview} />,
+    deliveries: <DeliveriesTab o={overview} checks={checks} />,
     quality: <QualityTab o={overview} checks={checks} />,
     invoices: <InvoicesTab o={overview} />,
     pricing: <PricingTab o={overview} />,

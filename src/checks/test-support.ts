@@ -5,11 +5,31 @@
  * Ni 8.015 USD/kg = 8,015 USD/t over the first 10 LME days, Co 30.5 USD/kg = 13.8346 USD/lb over
  * the 4 MB days of 3-14 December).
  */
-import { call } from '../test/context';
-import type { TestDb } from '../test/db';
+import { call, seedOrgWithUser, signedInCookie, testApp } from '../test/context';
+import { runSqlFile, type TestDb } from '../test/db';
 import { json, setupApp, type Setup } from '../contracts/test-support';
 
 export { setupApp, type Setup };
+
+/** Like `setupApp`, with an injectable outbound fetch (Claude) and settings. */
+export async function setupAppWith(opts: {
+  fetch?: typeof fetch;
+  env?: Partial<Env>;
+}): Promise<Setup> {
+  const t = await testApp({
+    ...(opts.fetch ? { fetch: opts.fetch } : {}),
+    ...(opts.env ? { env: opts.env } : {}),
+  });
+  await seedOrgWithUser(t.db as TestDb, {
+    orgId: 'org_hedgile',
+    orgName: 'Hedgile',
+    userId: 'u1',
+    email: 'a@x.test',
+    role: 'admin',
+  });
+  await runSqlFile(t.db as TestDb, 'db/reset-demo.sql');
+  return { t, cookie: await signedInCookie(t.env, 'u1', 'org_hedgile') };
+}
 
 export const post = async (s: Setup, path: string, body: unknown): Promise<string> => {
   const res = await call(s.t.app, s.t.env, 'POST', path, { cookie: s.cookie, body });
