@@ -27,6 +27,7 @@ import {
   type SourceLine,
 } from './lines.js';
 import { isSupportedMethod, SUPPORTED_METHODS } from './method.js';
+import { strategicReportInputs } from '../strategic/report-inputs.server.js';
 import { buildMetalReport, type MetalReport } from './report.js';
 import { startRunInput, type RunScope, type StartRunInput, type ValuationRun } from './runs.js';
 
@@ -484,6 +485,7 @@ export async function processRun(
         closingDate: closing.date,
         method,
         lines: ofMetal,
+        inputs: await strategicReportInputs(tenant, existing, metal),
       });
       statements.push(...reportProvenance(tenant, existing, report, ofMetal.length));
     }
