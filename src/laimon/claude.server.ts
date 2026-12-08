@@ -10,7 +10,10 @@ import type { DraftFields, ExtractedField } from './kinds.js';
 import { normaliseFields, type ExtractionKind } from './kinds.server.js';
 
 // On a policy decline the API re-runs the request on a fallback model it picks.
-const FALLBACK = { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const };
+export const FALLBACK = {
+  betas: ['server-side-fallback-2026-07-01'],
+  fallbacks: 'default' as const,
+};
 
 const SYSTEM = `You are Laimon, the assistant inside Hedgile, an application for metal trading teams (contracts, call-offs, deliveries, lots, quality, hedging, master data).
 Answer briefly and concretely. You cannot change data in Hedgile: to create something from a document, the user drops a PDF on the Laimon panel, you prepare a draft, and they confirm it.
@@ -36,7 +39,7 @@ export interface LaimonDeps {
   fetch: typeof fetch;
 }
 
-function client({ config, fetch: fetchImpl }: LaimonDeps): Anthropic {
+export function client({ config, fetch: fetchImpl }: LaimonDeps): Anthropic {
   if (!config.ANTHROPIC_API_KEY) throw new LaimonUnavailableError();
   return new Anthropic({
     apiKey: config.ANTHROPIC_API_KEY,

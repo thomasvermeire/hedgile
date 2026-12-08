@@ -74,6 +74,17 @@ import { getTestMode, setTestMode } from '../posting/test-mode.server';
 import { changeRole, listMembers } from '../settings/members.server';
 import { getDraft, discardDraft } from '../laimon/drafts.server';
 import { matchPartner } from '../laimon/partner-match.server';
+import { S118360_ESSENTIALS, S118360_POSTING_DATE } from '../sales-drafts/s118360.fixture';
+import {
+  createSalesDraft,
+  discardSalesDraft,
+  editClauses,
+  getSalesDraft,
+  listSalesDrafts,
+  sendChatMessage,
+  setDraftCustomer,
+  updateDraftHeader,
+} from '../sales-drafts/sales-drafts.server';
 import {
   activeQualityStages,
   addQualityStage,
@@ -311,6 +322,30 @@ describe('AC6 organisation isolation', () => {
     expect(
       await matchPartner(hedgile, 'vendor', { name: 'Glencore International AG' })
     ).toMatchObject({ status: 'matched' });
+  });
+
+  it('AC6 another organisation cannot read or change a Hedgile sales contract draft chat', async () => {
+    const id = await createSalesDraft(hedgile, { postingDate: S118360_POSTING_DATE });
+    await sendChatMessage(hedgile, { interpret: async () => S118360_ESSENTIALS }, id, 'Traxys ...');
+    expect(await getSalesDraft(other, id)).toBeNull();
+    expect(await listSalesDrafts(other)).toEqual([]);
+    await expect(
+      sendChatMessage(other, { interpret: async () => ({ material: 'x' }) }, id, 'x')
+    ).rejects.toThrow('not found');
+    await expect(editClauses(other, id, [{ id: 'delivery', text: 'x' }])).rejects.toThrow(
+      'not found'
+    );
+    await expect(updateDraftHeader(other, id, { contractNumber: 'S999999' })).rejects.toThrow(
+      'not found'
+    );
+    const hedgileCustomer = (await listPartners(hedgile, { role: 'customer' }))[0]!;
+    await expect(setDraftCustomer(other, id, hedgileCustomer.id)).rejects.toThrow('not found');
+    expect(await discardSalesDraft(other, id)).toBe(false);
+    // the other organisation cannot even link Hedgile's customer to its own draft
+    const own = await createSalesDraft(other);
+    await expect(setDraftCustomer(other, own, hedgileCustomer.id)).rejects.toMatchObject({
+      issues: { customerId: 'Choose one of your customers' },
+    });
   });
 
   it("AC6 another organisation cannot read or change Hedgile's test mode", async () => {
