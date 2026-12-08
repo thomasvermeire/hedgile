@@ -1550,3 +1550,16 @@ a.topbar__user:hover {
   color: var(--brand-strong);
   font-weight: 600;
 }
+
+/* Metal Report (Hedging > Reporting) */
+.metal-report {
+  margin-bottom: 28px;
+}
+.metal-report .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.metal-report__total th,
+.metal-report__total td {
+  font-weight: 700;
+}

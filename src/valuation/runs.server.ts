@@ -5,7 +5,7 @@
  * `queued`) and returns; `processRun` does the work in steps and can be handed to `waitUntil` or called
  * again by a poll of the browser (`POST /api/valuation-runs/:id/process`). It claims the run atomically
  * (queued, or running with a heartbeat older than a minute), classifies every hedging line, writes the lines
- * in chunks while counting the progress, and ends with the closing rates, their provenance and the status
+ * in chunks while counting the progress, and ends with the closing rates, the provenance of every Metal Report figure and the status
  * `done` in one batch. A failure leaves status `failed` with its message.
  *
  * Only what is posted on or before the run date counts: contracts, pricing lines, hedging lines, lots,
@@ -27,6 +27,7 @@ import {
   type SourceLine,
 } from './lines.js';
 import { isSupportedMethod, SUPPORTED_METHODS } from './method.js';
+import { buildMetalReport, type MetalReport } from './report.js';
 import { startRunInput, type RunScope, type StartRunInput, type ValuationRun } from './runs.js';
 
 /** A running run whose heartbeat is older than this is taken over by the next `processRun`. */
@@ -348,6 +349,36 @@ function closingRateProvenance(
   });
 }
 
+/** Provenance of every figure of the Metal Report of a run: the formula and the inputs it was worked out from. */
+export function reportProvenance(
+  tenant: Tenant,
+  run: Pick<ValuationRun, 'id' | 'runDate'>,
+  report: MetalReport,
+  lineCount: number
+): Statement[] {
+  return report.rows.map((row) =>
+    provenanceStatement(tenant, {
+      objectType: 'valuation_run',
+      objectId: run.id,
+      field: `${report.metal}.${row.key}`,
+      value:
+        row.valueUsd === null
+          ? `${row.kg} kg`
+          : `${row.kg} kg | ${row.valueUsd} USD | ${row.unitPrice} USD/kg`,
+      trigger: 'market',
+      mode: 'automatic',
+      formula: row.formula.slice(0, 300),
+      inputs: [
+        { name: 'run date', value: run.runDate },
+        { name: 'metal', value: report.metal },
+        { name: 'closing rate (USD/kg)', value: report.closingRate, source: report.closingDate },
+        { name: 'valuation method', value: report.method },
+        { name: 'hedging lines', value: lineCount },
+      ],
+    })
+  );
+}
+
 /**
  * Takes the run (queued, or running but stale) and works it through to done or failed. Returns the run as it
  * is afterwards; a run that someone else is processing, or has finished, is returned untouched.
@@ -447,6 +478,14 @@ export async function processRun(
         )
       );
       statements.push(closingRateProvenance(tenant, existing, metal, referenceId, closing));
+      const report = buildMetalReport({
+        metal,
+        closingRate: closing.value,
+        closingDate: closing.date,
+        method,
+        lines: ofMetal,
+      });
+      statements.push(...reportProvenance(tenant, existing, report, ofMetal.length));
     }
     statements.push(
       sql(

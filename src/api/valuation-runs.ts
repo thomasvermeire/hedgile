@@ -1,12 +1,19 @@
 import { Hono, type Context } from 'hono';
+import { z } from 'zod';
 import { notFound } from '../server/http.js';
-import { parseJson } from '../server/validate.js';
+import { parseJson, parseQuery } from '../server/validate.js';
 import type { AppEnv } from '../server/types.js';
+import {
+  drillDown,
+  getMetalReports,
+  ReportRowNotFoundError,
+  RunNotReadyError,
+} from '../valuation/report.server.js';
 import { getRun, listRuns, processRun, RunInputError, startRun } from '../valuation/runs.server.js';
 import { startRunInput } from '../valuation/runs.js';
 
 /**
- * Valuation runs (simulations). A run is started with POST and processed
+ * Valuation runs (simulations) and the Metal Report they feed. A run is started with POST and processed
  * in the background; the browser polls GET /:id for its status and progress, and may poke
  * POST /:id/process when the run stays queued (the background task was cut off).
  */
@@ -15,6 +22,12 @@ const api = new Hono<AppEnv>();
 function fail(c: Context<AppEnv>, error: unknown): Response {
   if (error instanceof RunInputError) {
     return c.json({ error: 'invalid', issues: { [error.field]: error.message } }, 400);
+  }
+  if (error instanceof RunNotReadyError) {
+    return c.json({ error: 'not_ready', message: error.message }, 409);
+  }
+  if (error instanceof ReportRowNotFoundError) {
+    return c.json({ error: 'not_found', message: error.message }, 404);
   }
   throw error;
 }
@@ -64,6 +77,30 @@ api.post('/:id/process', async (c) => {
   if (!(await getRun(c.var.tenant, id))) return notFound();
   const run = await processRun(c.var.tenant, id, { now: c.var.deps.now });
   return c.json({ run });
+});
+
+api.get('/:id/report', async (c) => {
+  try {
+    const reports = await getMetalReports(c.var.tenant, c.req.param('id'));
+    if (!reports) return notFound();
+    return c.json(reports);
+  } catch (error) {
+    return fail(c, error);
+  }
+});
+
+const drillQuery = z.object({ metal: z.string().trim().min(1), row: z.string().trim().min(1) });
+
+/** The contracts, lots and hedging lines behind one figure: `?metal=Nickel&row=purchases.deliveredFixed`. */
+api.get('/:id/drill', async (c) => {
+  const query = parseQuery(c, drillQuery);
+  try {
+    const result = await drillDown(c.var.tenant, c.req.param('id'), query.metal, query.row);
+    if (!result) return notFound();
+    return c.json(result);
+  } catch (error) {
+    return fail(c, error);
+  }
 });
 
 export default api;
