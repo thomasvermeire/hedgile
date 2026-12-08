@@ -8,7 +8,11 @@ import {
   type ActionFunctionArgs,
   type LoaderFunctionArgs,
 } from 'react-router';
-import type { Material } from '../master-data/materials';
+import { uomOptions } from '../books/lists';
+import type { AnalysisLine, Material, MaterialDetail } from '../master-data/materials';
+import { TypicalAnalysis } from '../master-data/TypicalAnalysis';
+import { TypicalAnalysisEditor } from '../master-data/TypicalAnalysisEditor';
+import { Lock } from '../ui/Lock';
 import { metalOptions } from '../master-data/metals';
 import { CardList } from '../ui/CardList';
 import { Combobox } from '../ui/Combobox';
@@ -21,8 +25,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const url = new URL(request.url);
   const editId = url.searchParams.get('edit');
   const [{ materials }, editing] = await Promise.all([
-    api.get<{ materials: Material[] }>('/materials'),
-    editId ? api.get<Material>(`/materials/${encodeURIComponent(editId)}`) : null,
+    api.get<{ materials: (Material & { typicalAnalysis: AnalysisLine[] })[] }>('/materials'),
+    editId ? api.get<MaterialDetail>(`/materials/${encodeURIComponent(editId)}`) : null,
   ]);
   return { materials, editing, creating: url.searchParams.has('new') };
 }
@@ -31,12 +35,29 @@ export async function action({ request }: ActionFunctionArgs) {
   const form = await request.formData();
   const values: Record<string, string> = {};
   for (const [key, value] of form.entries()) if (typeof value === 'string') values[key] = value;
-  const { id, ...body } = values;
+  const { id, payableMetals, typicalAnalysis, ...rest } = values;
+  const body = {
+    ...rest,
+    payableMetals: (payableMetals ?? '')
+      .split(/[\s,]+/)
+      .filter(Boolean)
+      .map((symbol) => symbol.charAt(0).toUpperCase() + symbol.slice(1).toLowerCase()),
+    typicalAnalysis: parseLines(typicalAnalysis),
+  };
   const result = id
     ? await api.put(`/materials/${encodeURIComponent(id)}`, body)
     : await api.post('/materials', body);
   if (!result.ok) return { errors: result.errors };
   return redirect('/master-data/materials');
+}
+
+function parseLines(json: string | undefined): unknown[] {
+  try {
+    const parsed: unknown = JSON.parse(json ?? '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
 }
 
 export default function Materials() {
@@ -61,6 +82,7 @@ export default function Materials() {
             id: m.id,
             title: m.name,
             subtitle: `${m.code} · ${m.metal}`,
+            details: <TypicalAnalysis lines={m.typicalAnalysis} />,
             editTo: `?edit=${m.id}`,
           }))}
         />
@@ -91,6 +113,66 @@ export default function Materials() {
               required
             />
             {errors.metal && <p className="field__error">{errors.metal}</p>}
+            <Field
+              label="Internal number"
+              name="internalNumber"
+              defaultValue={editing?.internalNumber}
+              error={errors.internalNumber}
+              placeholder="M-0001"
+            />
+            <Field
+              label="Product family"
+              name="productFamily"
+              defaultValue={editing?.productFamily}
+              placeholder="Ni"
+            />
+            <Field
+              label="Subgroup"
+              name="subgroup"
+              defaultValue={editing?.subgroup}
+              placeholder="Int"
+            />
+            <Field
+              label="Payable metals (symbols, separated by commas)"
+              name="payableMetals"
+              defaultValue={editing?.payableMetals.join(', ')}
+              error={errors.payableMetals}
+              placeholder="Ni, Co"
+            />
+            <TypicalAnalysisEditor
+              initial={editing?.typicalAnalysis ?? []}
+              error={errors.typicalAnalysis}
+            />
+            <Combobox
+              label="Stock unit"
+              name="stockUom"
+              options={uomOptions}
+              defaultValue={editing?.stockUom ?? 'kg'}
+            />
+            <Field
+              label="Min stock"
+              name="minStock"
+              defaultValue={editing?.minStock}
+              error={errors.minStock}
+              placeholder="750000"
+            />
+            <Field
+              label="Standard lead time (days)"
+              name="leadTimeDays"
+              defaultValue={editing?.leadTimeDays?.toString()}
+              error={errors.leadTimeDays}
+              placeholder="90"
+            />
+            <Field
+              label="Min re-order"
+              name="minReorder"
+              defaultValue={editing?.minReorder}
+              error={errors.minReorder}
+              placeholder="750000"
+            />
+            <p>
+              Dangerous goods <Lock label="Dangerous goods is not available yet" />
+            </p>
             <div className="form-actions">
               <button type="submit" className="button button--primary" disabled={busy}>
                 Save

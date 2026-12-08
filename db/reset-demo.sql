@@ -11,6 +11,7 @@ DELETE FROM storage_locations WHERE organisation_id = 'org_hedgile';
 DELETE FROM plants WHERE organisation_id = 'org_hedgile';
 DELETE FROM companies WHERE organisation_id = 'org_hedgile';
 DELETE FROM materials WHERE organisation_id = 'org_hedgile';
+DELETE FROM business_partners WHERE organisation_id = 'org_hedgile';
 DELETE FROM publication_holidays WHERE organisation_id = 'org_hedgile';
 DELETE FROM publication_calendars WHERE organisation_id = 'org_hedgile';
 DELETE FROM metal_references WHERE organisation_id = 'org_hedgile';
@@ -39,6 +40,27 @@ INSERT INTO storage_locations (id, organisation_id, plant_id, code, description)
 INSERT INTO materials (id, organisation_id, code, name, metal) VALUES
   ('mat_ni_cathode', 'org_hedgile', 'NI-CATH', 'Nickel cathodes', 'Nickel'),
   ('mat_ni_briquette', 'org_hedgile', 'NI-BRIQ', 'Nickel briquettes', 'Nickel');
+
+-- M-0001 with its typical analysis (stage TA), payable metals and replenishment fields
+INSERT INTO materials (id, organisation_id, code, name, metal, internal_number, product_family,
+  subgroup, stock_uom, min_stock, lead_time_days, min_reorder) VALUES
+  ('mat_m0001', 'org_hedgile', 'M-0001', 'Intermediate Product of Nickel Metallurgy', 'Nickel',
+   'M-0001', 'Ni', 'Int', 'kg', 750000, 90, 750000);
+INSERT INTO material_payable_metals (id, organisation_id, material_id, symbol, sort_order) VALUES
+  ('mpm_m0001_ni', 'org_hedgile', 'mat_m0001', 'Ni', 0),
+  ('mpm_m0001_co', 'org_hedgile', 'mat_m0001', 'Co', 1);
+INSERT INTO material_typical_analysis (id, organisation_id, material_id, element, percentage, basis, sort_order) VALUES
+  ('mta_m0001_h2o', 'org_hedgile', 'mat_m0001', 'H2O', 46, 'NWW', 0),
+  ('mta_m0001_ni', 'org_hedgile', 'mat_m0001', 'Ni', 40, 'NDW', 1),
+  ('mta_m0001_co', 'org_hedgile', 'mat_m0001', 'Co', 4, 'NDW', 2);
+
+-- Vendor and customer from the contract specimens
+INSERT INTO business_partners (id, organisation_id, role, number, name, address_line_1, address_line_2,
+  city, postal_code, country, contact_person) VALUES
+  ('bp_glencore', 'org_hedgile', 'vendor', 'V000001', 'Glencore International AG',
+   'Baarermattstrasse 3', NULL, 'Baar', '6340', 'CH', NULL),
+  ('bp_traxys_fe', 'org_hedgile', 'customer', 'C000001', 'Traxys Far East Limited',
+   '15th Floor, Centre Point', '181-185 Gloucester Road', 'Wan Chai', NULL, 'HK', 'Nicholas Nickelby');
 
 -- Settings > Books and Markets: Ni and Co, kg, USD, active from 01/12/2018, open-ended
 INSERT INTO metals (id, organisation_id, symbol, name) VALUES

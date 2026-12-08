@@ -34,7 +34,8 @@ describe('db/reset-demo.sql', () => {
         "SELECT name FROM companies WHERE organisation_id = 'org_hedgile' ORDER BY name"
       )
     ).toEqual([{ name: 'Hedgile Limited' }]);
-    expect(await count(db, 'materials')).toBe(2);
+    expect(await count(db, 'materials')).toBe(3);
+    expect(await count(db, 'business_partners')).toBe(2);
     expect(await count(db, 'metal_references')).toBe(2);
     expect(await count(db, 'metals')).toBe(2);
     expect(await count(db, 'book_metals')).toBe(2);

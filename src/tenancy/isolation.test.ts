@@ -10,6 +10,14 @@ import {
   setBaseUnits,
   updatePeriod,
 } from '../books/books.server';
+import {
+  createPartner,
+  getPartner,
+  listPartners,
+  partnerInput,
+  pickPartner,
+  updatePartner,
+} from '../partners/partners.server';
 import { getAttachment, listAttachments } from '../master-data/attachments.server';
 import {
   createCompany,
@@ -32,7 +40,10 @@ import {
   createMaterial,
   getMaterial,
   listMaterials,
+  materialInput,
   updateMaterial,
+  defaultQualityFromTypicalAnalysis,
+  listTypicalAnalyses,
 } from '../master-data/materials.server';
 import {
   addReference,
@@ -149,7 +160,7 @@ describe('AC6 organisation isolation', () => {
 
   it('AC6 Hedgile sees its own data', async () => {
     expect((await listCompanies(hedgile)).map((c) => c.name)).toEqual(['Hedgile Limited']);
-    expect(await listMaterials(hedgile)).toHaveLength(2);
+    expect(await listMaterials(hedgile)).toHaveLength(3);
     expect(await listActiveReferences(hedgile)).toHaveLength(2);
     expect((await listBookMetals(hedgile)).map((m) => m.symbol)).toEqual(['Co', 'Ni']);
     expect(await getAttachment(hedgile, 'att_h')).not.toBeNull();
@@ -195,7 +206,11 @@ describe('AC6 organisation isolation', () => {
       await updateCompany(other, 'co_hedgile_limited', companyInput.parse({ name: 'Taken' }))
     ).toBe(false);
     expect(
-      await updateMaterial(other, 'mat_ni_cathode', { code: 'X', name: 'Taken', metal: 'Zinc' })
+      await updateMaterial(
+        other,
+        'mat_ni_cathode',
+        materialInput.parse({ code: 'X', name: 'Taken', metal: 'Zinc' })
+      )
     ).toBe(false);
     expect(await updatePlant(other, 'plt_hedgile_hk', { code: 'X', description: 'Taken' })).toBe(
       false
@@ -251,6 +266,41 @@ describe('AC6 organisation isolation', () => {
     expect((await getPricePage(hedgile, 'ref_lme_ni_cash'))?.prices.length).toBe(before);
   });
 
+  it('AC6 another organisation cannot read the typical analysis of a material', async () => {
+    const id = 'mat_m0001';
+    expect((await getMaterial(hedgile, id))?.typicalAnalysis).toHaveLength(3);
+    expect(await getMaterial(other, id)).toBeNull();
+    expect(await defaultQualityFromTypicalAnalysis(other, id)).toBeNull();
+    expect(await listTypicalAnalyses(other)).toEqual({});
+    expect(Object.keys(await listTypicalAnalyses(hedgile))).toEqual([id]);
+    expect(
+      await updateMaterial(
+        other,
+        id,
+        materialInput.parse({ code: 'M-0001', name: 'Taken', metal: 'Nickel' })
+      )
+    ).toBe(false);
+    expect((await getMaterial(hedgile, id))?.typicalAnalysis).toHaveLength(3);
+  });
+
+  it('AC6 another organisation cannot read, pick or change Hedgile vendors and customers', async () => {
+    expect(await listPartners(hedgile)).toHaveLength(2);
+    expect(await listPartners(other)).toEqual([]);
+    expect(await listPartners(other, { role: 'vendor' })).toEqual([]);
+    expect(await getPartner(other, 'bp_glencore')).toBeNull();
+    expect(await pickPartner(other, 'bp_glencore', 'vendor')).toBeNull();
+    expect(await updatePartner(other, 'bp_glencore', partnerInput.parse({ name: 'Taken' }))).toBe(
+      false
+    );
+    expect((await getPartner(hedgile, 'bp_glencore'))?.name).toBe('Glencore International AG');
+    const id = await createPartner(other, 'vendor', partnerInput.parse({ name: 'Rival vendor' }));
+    expect((await getPartner(other, id))?.number).toBe('V000001');
+    expect((await listPartners(hedgile, { role: 'vendor' })).map((p) => p.number)).toEqual([
+      'V000001',
+    ]);
+    expect(await getPartner(hedgile, id)).toBeNull();
+  });
+
   it("AC6 another organisation cannot read or change Hedgile's test mode", async () => {
     await setTestMode(other, true);
     expect(await getTestMode(other)).toBe(true);
@@ -276,7 +326,10 @@ describe('AC6 organisation isolation', () => {
 
   it("AC6 each organisation's new records stay its own", async () => {
     await createCompany(other, companyInput.parse({ name: 'Rival Metals', country: 'DE' }));
-    await createMaterial(other, { code: 'NI-CATH', name: 'Their cathodes', metal: 'Nickel' });
+    await createMaterial(
+      other,
+      materialInput.parse({ code: 'NI-CATH', name: 'Their cathodes', metal: 'Nickel' })
+    );
     expect((await listCompanies(hedgile)).map((c) => c.name)).toEqual(['Hedgile Limited']);
     expect((await listMaterials(hedgile)).find((m) => m.code === 'NI-CATH')?.name).toBe(
       'Nickel cathodes'
