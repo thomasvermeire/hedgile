@@ -133,6 +133,12 @@ import {
   listDeliveries,
   listLots,
 } from '../deliveries/deliveries.server';
+import {
+  listOpenContracts,
+  listOpenDeliveries,
+  listOpenProvisionalInvoices,
+  proposeLinks,
+} from '../linking/linking.server';
 import { getContractOverview } from '../contracts/overview.server';
 import { sql } from '../db/client';
 import { createTestDb, runSqlFile, type TestDb } from '../test/db';
@@ -651,6 +657,45 @@ describe('AC6 organisation isolation', () => {
       DocumentInputError
     );
     expect(bucket.keys()).toHaveLength(1);
+  });
+
+  it('AC6 assisted linking: another organisation is proposed and offered none of them', async () => {
+    const contractId = await createContract(
+      hedgile,
+      sampleContract({ externalNumber: 'P118317' }),
+      '2026-12-08'
+    );
+    const itemId = (await listContractItems(hedgile, contractId))[0]?.id ?? '';
+    const callOffId = await createCallOff(
+      hedgile,
+      { contractId, itemId, quantity: '10', unit: 'mt', callOffDate: '2026-12-08' },
+      '2026-12-08'
+    );
+    const deliveryId = await createDelivery(
+      hedgile,
+      { callOffId, deliveryDate: '2026-12-08' },
+      '2026-12-08'
+    );
+    const own = await proposeLinks(hedgile, {
+      kind: 'proforma_invoice',
+      contractReference: 'P118317',
+    });
+    expect(own.status).toBe('proposed');
+    const theirs = await proposeLinks(other, {
+      kind: 'proforma_invoice',
+      contractReference: 'P118317',
+      contractId,
+      deliveryId,
+    });
+    expect(theirs.status).toBe('ask');
+    if (theirs.status === 'ask') {
+      expect(theirs.contract).toBeNull();
+      expect(theirs.openContracts).toEqual([]);
+      expect(theirs.openDeliveries).toEqual([]);
+    }
+    expect(await listOpenContracts(other)).toEqual([]);
+    expect(await listOpenDeliveries(other, { contractId })).toEqual([]);
+    expect(await listOpenProvisionalInvoices(other, contractId)).toEqual([]);
   });
 
   it('AC6 contract overview: another organisation gets none of it', async () => {

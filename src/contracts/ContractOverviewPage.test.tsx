@@ -28,6 +28,8 @@ const overview: ContractOverview = {
     status: 'open',
     systemDate: '2019-01-01T00:00:00Z',
     postingDate: '2019-01-01',
+    externalNumber: null,
+    counterpartyReference: null,
     provisionalPct: '90',
     spotExchangeRate: '1',
     deliveryDate: null,

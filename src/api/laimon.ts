@@ -17,10 +17,12 @@ import {
 } from '../laimon/drafts.server.js';
 import { extractionKinds } from '../laimon/kinds.js';
 import { serverExtractionKinds } from '../laimon/kinds.server.js';
+import { referencesFromDraft } from '../linking/draft-references.js';
+import { partnerChoices, proposeLinks } from '../linking/linking.server.js';
 import { companyInput } from '../master-data/companies.js';
 import { confirmPartnerProposal, matchPartner } from '../laimon/partner-match.server.js';
 import { partnerInput, partnerRoleSchema } from '../partners/partners.js';
-import { parseJson } from '../server/validate.js';
+import { parseJson, parseQuery } from '../server/validate.js';
 import type { AppEnv } from '../server/types.js';
 
 const api = new Hono<AppEnv>();
@@ -104,6 +106,32 @@ api.get('/drafts/:id', async (c) => {
   const kind = draft ? extractionKinds[draft.kind] : undefined;
   if (!draft || !kind) return c.json({ error: 'not_found' }, 404);
   return c.json({ draft, kindLabel: kind.label, fieldLabels: kind.fields });
+});
+
+const linkAnswers = z.object({
+  partnerId: z.string().min(1).optional(),
+  contractId: z.string().min(1).optional(),
+  deliveryId: z.string().min(1).optional(),
+  settlesInvoiceId: z.string().min(1).optional(),
+});
+
+/**
+ * Where Laimon would link the document of a draft: a proposal with its reasons, or the question it asks
+ * (with the open contracts and deliveries to choose from). The query carries the user's answers.
+ * Reads only: nothing is linked until the draft is confirmed.
+ */
+api.get('/drafts/:id/links', async (c) => {
+  const draft = await getDraft(c.var.tenant, c.req.param('id'));
+  const refs = draft ? referencesFromDraft(draft.kind, draft.fields) : null;
+  if (!draft || !refs) return c.json({ error: 'not_found' }, 404);
+  const answers = parseQuery(c, linkAnswers);
+  const result = await proposeLinks(c.var.tenant, { ...refs, ...answers });
+  return c.json({
+    result,
+    ...(result.status === 'ask' && result.asking === 'partner'
+      ? { partners: await partnerChoices(c.var.tenant) }
+      : {}),
+  });
 });
 
 /** The user checked the values: create the object from them. */

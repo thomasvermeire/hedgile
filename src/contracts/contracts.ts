@@ -70,6 +70,9 @@ const optionalText = z
   .optional()
   .transform((v) => (v ? v : null));
 
+/** Left out keeps what is stored; an empty text clears it. */
+const referenceText = z.string().trim().max(60).nullish();
+
 const month = z
   .string()
   .trim()
@@ -146,6 +149,10 @@ export const contractInput = z
       .trim()
       .toUpperCase()
       .refine(isCurrencyCode, 'Choose a currency from the list'),
+    /** The counterparty's number for this contract (e.g. P118317); also the client reference on certificates. */
+    externalNumber: referenceText,
+    /** The counterparty's own reference on their documents. */
+    counterpartyReference: referenceText,
     provisionalPct: percentage.optional().default('90'),
     spotExchangeRate: positive.optional().default('1'),
     deliveryDate: z
@@ -250,6 +257,8 @@ export interface ContractSummary {
   status: 'open' | 'closed';
   systemDate: string;
   postingDate: string;
+  externalNumber: string | null;
+  counterpartyReference: string | null;
 }
 
 export interface ContractDetail extends ContractSummary {

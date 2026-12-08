@@ -26,6 +26,11 @@ export const inspectionLotInput = z.object({
   lotId: optionalId,
   inspector: z.string().trim().min(1, 'Enter the inspector').max(120),
   inspectionDate: isoDate,
+  /** The inspector's number for this inspection (e.g. MM/52651), printed on its certificates. */
+  externalNumber: z
+    .union([z.string().trim().max(60), z.null()])
+    .optional()
+    .transform((v) => (v ? v : null)),
 });
 export type InspectionLotInput = z.input<typeof inspectionLotInput>;
 
@@ -84,6 +89,7 @@ export interface InspectionLot {
   number: string;
   inspector: string;
   inspectionDate: string;
+  externalNumber: string | null;
   systemDate: string;
   postingDate: string;
 }
