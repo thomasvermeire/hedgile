@@ -11,12 +11,17 @@ import {
   type ProvenanceResult,
 } from './provenance.js';
 
+/** The input added to the provenance of a value that came in through Claude (the trigger keeps its meaning). */
+export const VIA_CLAUDE_INPUT = { name: 'Entered via', value: 'Claude' } as const;
+
 /**
  * The statement that records where a value came from. Put it in the same
  * `db.batch([...])` as the write of the value itself. Throws a ZodError on a bad entry.
  */
 export function provenanceStatement(tenant: Tenant, entry: ProvenanceEntryInput): Statement {
   const e = provenanceEntry.parse(entry);
+  // Entered through the Claude connector: still the user's own name (user_id); the way in is one more input.
+  const inputs = tenant.via ? [...(e.inputs ?? []), VIA_CLAUDE_INPUT] : e.inputs;
   return sql(
     `INSERT INTO value_provenance
        (id, organisation_id, object_type, object_id, field, value, trigger, mode, formula, inputs, user_id)
@@ -30,7 +35,7 @@ export function provenanceStatement(tenant: Tenant, entry: ProvenanceEntryInput)
     e.trigger,
     e.mode,
     e.formula ?? null,
-    e.inputs?.length ? JSON.stringify(e.inputs) : null,
+    inputs?.length ? JSON.stringify(inputs) : null,
     tenant.userId
   );
 }

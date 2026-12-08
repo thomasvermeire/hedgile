@@ -32,12 +32,16 @@ function when(iso: string): string {
 }
 
 function Calculation({ record }: { record: ProvenanceRecord }) {
-  if (!record.formula) return null;
+  const hasInputs = Boolean(record.inputs && record.inputs.length > 0);
+  // A value without a formula can still say how it came in (e.g. "Entered via Claude").
+  if (!record.formula && !hasInputs) return null;
   return (
     <div className="provenance__calc">
-      <p className="provenance__formula">
-        {renderCalculation(record.formula, record.inputs ?? [], record.value)}
-      </p>
+      {record.formula ? (
+        <p className="provenance__formula">
+          {renderCalculation(record.formula, record.inputs ?? [], record.value)}
+        </p>
+      ) : null}
       {record.inputs && record.inputs.length > 0 ? (
         <ul className="provenance__inputs">
           {record.inputs.map((input) => (

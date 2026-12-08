@@ -107,4 +107,24 @@ describe('ProvenanceValue', () => {
     fireEvent.click(screen.getByRole('button', { name: '61 500' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Network down');
   });
+
+  it('AC1: a manual value without a formula still shows how it came in ("Entered via Claude") under the user\'s name', async () => {
+    stubFetch(
+      Response.json({
+        latest: {
+          ...result.latest,
+          trigger: 'manual',
+          mode: 'manual',
+          formula: null,
+          inputs: [{ name: 'Entered via', value: 'Claude' }],
+        },
+        history: [],
+      })
+    );
+    renderFigure();
+    fireEvent.click(screen.getByRole('button', { name: '61 500' }));
+    await waitFor(() => expect(screen.getByText('Entered via')).toBeInTheDocument());
+    expect(screen.getByText('Claude')).toBeInTheDocument();
+    expect(screen.getAllByText(/Ann Admin/).length).toBeGreaterThan(0);
+  });
 });

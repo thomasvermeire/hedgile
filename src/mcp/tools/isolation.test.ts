@@ -116,4 +116,40 @@ describe('Claude tools stay inside the caller organisation', () => {
       expect(result.text).toMatch(/not a member/);
     }
   });
+
+  it("AC3: nothing the probes of the write tools tried changed Hedgile's data", async () => {
+    const count = async (table: string) =>
+      (
+        await s.t.db.first<{ n: number }>(
+          `SELECT COUNT(*)::int AS n FROM ${table} WHERE organisation_id = 'org_hedgile'`
+        )
+      )?.n;
+    const tables = [
+      'business_partners',
+      'materials',
+      'companies',
+      'prices',
+      'contracts',
+      'call_offs',
+      'deliveries',
+      'lots',
+      'analyses',
+      'valuation_runs',
+      'organisation_parameters',
+    ];
+    const before = await Promise.all(tables.map(count));
+    const names = async () =>
+      s.t.db.query(
+        `SELECT 'p' AS k, name FROM business_partners WHERE id = 'bp_glencore'
+         UNION ALL SELECT 'm', name FROM materials WHERE id = 'mat_m0001'
+         UNION ALL SELECT 'c', name FROM companies WHERE id = 'co_hedgile_limited'`
+      );
+    const namesBefore = await names();
+    for (const [name, probes] of Object.entries(toolProbes(ids))) {
+      if (allTools.find((t) => t.name === name)?.readOnly) continue;
+      for (const probe of probes) await h.callTool(bob, name, probe);
+    }
+    expect(await Promise.all(tables.map(count))).toEqual(before);
+    expect(await names()).toEqual(namesBefore);
+  });
 });

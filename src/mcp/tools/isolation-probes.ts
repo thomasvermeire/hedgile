@@ -43,7 +43,73 @@ export function toolProbes(ids: HedgileIds): Record<string, Probe[]> {
   };
 }
 
-/** Probes of the write tools (they must fail, or write only in the caller's own organisation). */
-function writeProbes(_ids: HedgileIds): Record<string, Probe[]> {
-  return {};
+/** Probes of the write tools: against Hedgile's ids they must fail; with own data they write in the caller's own organisation. */
+function writeProbes(ids: HedgileIds): Record<string, Probe[]> {
+  return {
+    create_partner: [{ role: 'vendor', partner: { name: 'Rival Vendor' } }],
+    update_partner: [{ partnerId: 'bp_glencore', partner: { name: 'Hijacked' } }],
+    create_material: [{ material: { code: 'R-1', name: 'Rival material', metal: 'Nickel' } }],
+    update_material: [
+      {
+        materialId: 'mat_m0001',
+        material: { code: 'M-0001', name: 'Hijacked', metal: 'Nickel' },
+      },
+    ],
+    create_company: [{ company: { name: 'Rival Ltd', country: 'NL' } }],
+    update_company: [
+      { companyId: 'co_hedgile_limited', company: { name: 'Hijacked', country: 'HK' } },
+    ],
+    add_price: [{ referenceId: 'ref_lme_ni_cash', date: '2019-01-02', value: '11000' }],
+    create_contract: [
+      {
+        contract: {
+          direction: 'purchase',
+          partnerId: 'bp_glencore',
+          startDate: '2019-01-01',
+          endDate: '2019-12-31',
+          currency: 'USD',
+          items: [{ materialId: 'mat_m0001', quantity: '10', unit: 'mt' }],
+        },
+      },
+    ],
+    create_call_off: [
+      {
+        callOff: {
+          contractId: ids.contractId,
+          itemId: ids.itemId,
+          quantity: '1',
+          unit: 'mt',
+          callOffDate: '2019-01-02',
+        },
+      },
+    ],
+    create_delivery: [{ delivery: { callOffId: ids.callOffId, deliveryDate: '2019-01-02' } }],
+    create_lot: [
+      {
+        lot: {
+          deliveryId: ids.deliveryId,
+          nww: '1000',
+          h2oPct: '10',
+          deliveryDate: '2019-01-02',
+          storageLocationId: 'sloc_hedgile_hk_main',
+          elements: [{ element: 'Ni', percentage: '40' }],
+        },
+      },
+    ],
+    create_analysis: [
+      {
+        analysis: {
+          lotId: ids.lotId,
+          stageId: 'qs_fa',
+          analysisDate: '2019-01-02',
+          elements: [{ element: 'Ni', percentage: '40', basis: 'NDW' }],
+        },
+      },
+    ],
+    start_valuation_run: [
+      { runDate: '2019-01-02', scope: { contractId: ids.contractId } },
+      { runDate: '2019-01-02', scope: { companyId: 'co_hedgile_limited' } },
+    ],
+    set_parameter: [{ key: 'three_way_match_tolerance_pct', value: 1 }],
+  };
 }
