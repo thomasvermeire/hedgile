@@ -62,6 +62,7 @@ export async function qpPrice(
   const rows = await tenant.db.query<{ date: string; value: string }>(
     `SELECT price_date AS date, value::text AS value FROM prices
       WHERE organisation_id = $1 AND metal_reference_id = $2 AND price_date >= $3 AND price_date <= $4
+        AND review_status <> 'flagged'
       ORDER BY price_date`,
     [tenant.organisationId, condition.metalReferenceId, from, to]
   );

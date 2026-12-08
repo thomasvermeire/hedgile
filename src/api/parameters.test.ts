@@ -57,6 +57,12 @@ describe('/api/parameters', () => {
         unit: '%',
         history: [],
       }),
+      expect.objectContaining({
+        key: 'price_outlier_threshold_pct',
+        value: '10',
+        unit: '%',
+        history: [],
+      }),
     ]);
   });
 

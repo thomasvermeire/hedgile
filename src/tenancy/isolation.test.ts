@@ -19,6 +19,8 @@ import {
   updatePartner,
 } from '../partners/partners.server';
 import { getAttachment, listAttachments } from '../master-data/attachments.server';
+import { baselineBefore } from '../prices/outliers.server';
+import { acceptPrice, correctPrice, explainFlaggedPrice } from '../prices/review.server';
 import { getWaterfall, listSnapshots, recordSnapshot } from '../snapshots/snapshots.server';
 import {
   createCompany,
@@ -826,6 +828,30 @@ describe('AC6 organisation isolation', () => {
       })
     ).toBeNull();
     expect(await listSnapshots(hedgile, contractId)).toHaveLength(1);
+  });
+
+  it('AC6 price review: another organisation sees, explains, accepts and corrects none of the flagged prices', async () => {
+    await db.execute(
+      `INSERT INTO prices (id, organisation_id, metal_reference_id, price_date, value, source_type, posting_date,
+                           review_status, review_previous_date, review_previous_value, review_deviation_pct,
+                           review_threshold_pct, review_explanation, review_explanation_source)
+       VALUES ('prc_flag', 'org_hedgile', 'ref_lme_ni_cash', '2019-02-01', 13, 'manual', '2026-12-08',
+               'flagged', '2019-01-31', 11.1, '17.11712', '10', 'rules text', 'rules')`
+    );
+    const ask = async () => 'Laimon text';
+    expect(await explainFlaggedPrice(other, 'prc_flag', ask)).toBeNull();
+    expect(await acceptPrice(other, 'prc_flag')).toBe(false);
+    expect(await correctPrice(other, 'prc_flag', '11300.00')).toBe(false);
+    expect(await baselineBefore(other, 'ref_lme_ni_cash', '2019-03-01')).toBeNull();
+    const row = await db.first<{ review_status: string; review_explanation: string }>(
+      "SELECT review_status, review_explanation FROM prices WHERE id = 'prc_flag'"
+    );
+    expect(row).toEqual({ review_status: 'flagged', review_explanation: 'rules text' });
+    // the flagged price is no baseline: the latest trusted price of the reference is
+    expect((await baselineBefore(hedgile, 'ref_lme_ni_cash', '2019-03-01'))?.date).not.toBe(
+      '2019-02-01'
+    );
+    expect(await explainFlaggedPrice(hedgile, 'prc_flag', ask)).toMatchObject({ source: 'laimon' });
   });
 
   it("AC6 metal pricing and hedging lines: another organisation sees and changes none of Hedgile's", async () => {

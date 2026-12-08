@@ -1852,3 +1852,36 @@ rect.arch-source--feed {
   padding: 12px 16px;
   margin-top: 12px;
 }
+
+/* Flagged prices (outliers) */
+.price-row--flagged td {
+  background: #fff4e5;
+}
+.price-badge {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  font-size: 0.75rem;
+  text-transform: none;
+  border: 1px solid var(--border);
+}
+.price-badge--flagged {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+.price-review td {
+  background: #fff4e5;
+}
+.price-review__body p {
+  margin: 4px 0;
+}
+.price-review__source {
+  font-weight: 600;
+}
+.price-review__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 6px;
+}

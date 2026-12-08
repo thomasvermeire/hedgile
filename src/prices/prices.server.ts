@@ -11,6 +11,7 @@ import type { Tenant } from '../tenancy/tenant.js';
 import type { Unit } from '../units/units.js';
 import { publicationDays } from '../calendars/publication-days.js';
 import { monthlyAverages } from './averages.js';
+import { assessNewPrice, type NewPriceReview } from './outliers.server.js';
 import { nextPublicationDay } from './next-date.js';
 import {
   priceEntryInput,
@@ -55,7 +56,8 @@ export interface PriceOn {
 /**
  * The price of a reference on a date: the one published that day (KNOWN), else the latest
  * earlier one (LAST_KNOWN), else null. Tenant-scoped and read at the moment of use; the entry
- * point for the hedging engine. `isoDate` is YYYY-MM-DD.
+ * point for the hedging engine. `isoDate` is YYYY-MM-DD. A price flagged as an outlier does not
+ * count until it is accepted or corrected.
  */
 export async function priceOn(
   tenant: Tenant,
@@ -65,6 +67,7 @@ export async function priceOn(
   const row = await tenant.db.first<{ date: string; value: string }>(
     `SELECT price_date AS date, value::text AS value FROM prices
      WHERE organisation_id = $1 AND metal_reference_id = $2 AND price_date <= $3
+       AND review_status <> 'flagged'
      ORDER BY price_date DESC LIMIT 1`,
     [tenant.organisationId, referenceId, isoDate]
   );
@@ -83,6 +86,13 @@ interface PriceDbRow {
   sourceType: SourceType;
   postingDate: string;
   systemDate: string;
+  reviewStatus: 'none' | 'flagged' | 'accepted' | 'corrected';
+  reviewPreviousDate: string | null;
+  reviewPreviousKg: string | null;
+  reviewDeviationPct: string | null;
+  reviewThresholdPct: string | null;
+  reviewExplanation: string | null;
+  reviewExplanationSource: 'rules' | 'laimon' | null;
 }
 
 /** Every price of a reference, newest date first. */
@@ -93,7 +103,13 @@ export async function listPrices(
 ): Promise<PriceRow[]> {
   const rows = await tenant.db.query<PriceDbRow>(
     `SELECT id, price_date AS date, value::text AS "valueKg", source_type AS "sourceType",
-            posting_date AS "postingDate", system_date AS "systemDate"
+            posting_date AS "postingDate", system_date AS "systemDate",
+            review_status AS "reviewStatus", review_previous_date AS "reviewPreviousDate",
+            review_previous_value::text AS "reviewPreviousKg",
+            review_deviation_pct AS "reviewDeviationPct",
+            review_threshold_pct AS "reviewThresholdPct",
+            review_explanation AS "reviewExplanation",
+            review_explanation_source AS "reviewExplanationSource"
        FROM prices WHERE organisation_id = $1 AND metal_reference_id = $2
       ORDER BY price_date DESC`,
     [tenant.organisationId, referenceId]
@@ -106,6 +122,19 @@ export async function listPrices(
     sourceType: r.sourceType,
     postingDate: r.postingDate,
     systemDate: r.systemDate,
+    review:
+      r.reviewStatus === 'none'
+        ? null
+        : {
+            status: r.reviewStatus,
+            previousDate: r.reviewPreviousDate,
+            previousValue:
+              r.reviewPreviousKg === null ? null : priceFromKg(r.reviewPreviousKg, unit),
+            deviationPct: r.reviewDeviationPct,
+            thresholdPct: r.reviewThresholdPct,
+            explanation: r.reviewExplanation,
+            explanationSource: r.reviewExplanationSource,
+          },
   }));
 }
 
@@ -209,6 +238,8 @@ export interface NewPrice {
   attachmentId?: string | null;
   /** Where in the file the price was read, for provenance (e.g. `line 12`). */
   origin?: string;
+  /** Set when the outlier rule flagged the price: it is stored flagged and audited as `price.flagged`. */
+  review?: NewPriceReview | null;
 }
 
 /** The statements that store one price and its provenance: put them in one `db.batch`. */
@@ -219,13 +250,17 @@ export function priceStatements(
   const id = newId('prc');
   const manual = price.sourceType === 'manual';
   const shown = `${price.value} ${priceUnitLabel(price.unit)}`;
+  const review = price.review ?? null;
   return {
     id,
     statements: [
       sql(
         `INSERT INTO prices (id, organisation_id, metal_reference_id, price_date, value, source_type,
-                             file_name, attachment_id, posting_date, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+                             file_name, attachment_id, posting_date, created_by,
+                             review_status, review_previous_date, review_previous_value,
+                             review_deviation_pct, review_threshold_pct, review_explanation,
+                             review_explanation_source)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
         id,
         tenant.organisationId,
         price.referenceId,
@@ -235,7 +270,14 @@ export function priceStatements(
         price.fileName ?? null,
         price.attachmentId ?? null,
         price.postingDate,
-        tenant.userId
+        tenant.userId,
+        review ? 'flagged' : 'none',
+        review?.previousDate ?? null,
+        review?.previousKg ?? null,
+        review?.deviationPct ?? null,
+        review ? String(review.thresholdPct) : null,
+        review?.explanation ?? null,
+        review ? 'rules' : null
       ),
       provenanceStatement(
         tenant,
@@ -265,6 +307,26 @@ export function priceStatements(
               ],
             }
       ),
+      ...(review
+        ? [
+            auditStatement({
+              organisationId: tenant.organisationId,
+              userId: tenant.userId,
+              action: 'price.flagged',
+              objectType: 'price',
+              objectId: id,
+              details: {
+                referenceId: price.referenceId,
+                date: price.date,
+                value: price.value,
+                unit: price.unit,
+                previousDate: review.previousDate,
+                deviationPct: review.deviationPct,
+                thresholdPct: review.thresholdPct,
+              },
+            }),
+          ]
+        : []),
     ],
   };
 }
@@ -326,14 +388,24 @@ export async function addManualPrice(
   );
   if (existing) throw new PriceEntryError('date', `There is already a price for ${date}`);
 
+  const valueKg = priceToKg(value.data, reference.unit);
+  const review = await assessNewPrice(tenant, {
+    referenceId,
+    referenceName: reference.name,
+    unit: reference.unit,
+    date,
+    valueKg,
+    value: value.data,
+  });
   const { id, statements } = priceStatements(tenant, {
     referenceId,
     date,
-    valueKg: priceToKg(value.data, reference.unit),
+    valueKg,
     value: value.data,
     unit: reference.unit,
     postingDate: posting.data,
     sourceType: 'manual',
+    review,
   });
   await tenant.db.batch([
     ...statements,
@@ -343,9 +415,16 @@ export async function addManualPrice(
       action: 'price.entered',
       objectType: 'price',
       objectId: id,
-      details: { referenceId, date, value: value.data, unit: reference.unit },
+      details: {
+        referenceId,
+        date,
+        value: value.data,
+        unit: reference.unit,
+        flagged: review !== null,
+      },
     }),
   ]);
-  await snapshotAfterPrices(tenant, [referenceId], date, id);
+  // a flagged price is out of valuation until it is accepted or corrected: nothing to re-value yet
+  if (!review) await snapshotAfterPrices(tenant, [referenceId], date, id);
   return id;
 }
