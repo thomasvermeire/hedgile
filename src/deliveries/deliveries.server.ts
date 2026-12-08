@@ -4,6 +4,7 @@ import { sql, type Statement } from '../db/client.js';
 import { newId } from '../db/ids.js';
 import { getContractSummary } from '../contracts/contracts.server.js';
 import { hedgeContract } from '../hedging/contract-sync.server.js';
+import { snapshotAfter } from '../snapshots/snapshots.server.js';
 import { getStorageLocation } from '../master-data/plants.server.js';
 import { provenanceStatement } from '../provenance/provenance.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
@@ -437,6 +438,12 @@ export async function createLot(
   await tenant.db.batch(statements);
   // The item's hedging lines are kept per lot from now on.
   await hedgeContract(tenant, delivery.contractId);
+  await snapshotAfter(tenant, delivery.contractId, {
+    event: 'goods_receipt',
+    objectType: 'lot',
+    objectId: id,
+    eventDate: postingDate,
+  });
   return id;
 }
 

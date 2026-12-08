@@ -19,6 +19,7 @@ import {
   updatePartner,
 } from '../partners/partners.server';
 import { getAttachment, listAttachments } from '../master-data/attachments.server';
+import { getWaterfall, listSnapshots, recordSnapshot } from '../snapshots/snapshots.server';
 import {
   createCompany,
   getCompany,
@@ -809,6 +810,22 @@ describe('AC6 organisation isolation', () => {
     const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');
     expect((await getContractOverview(hedgile, contractId))?.contract.id).toBe(contractId);
     expect(await getContractOverview(other, contractId)).toBeNull();
+  });
+
+  it('AC6 value snapshots: another organisation sees, records and attributes none of them', async () => {
+    const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');
+    expect((await listSnapshots(hedgile, contractId)).map((x) => x.event)).toEqual(['contracting']);
+    expect(await listSnapshots(other, contractId)).toEqual([]);
+    expect(await getWaterfall(other, contractId)).toBeNull();
+    expect(
+      await recordSnapshot(other, contractId, {
+        event: 'quality_update',
+        objectType: 'analysis',
+        objectId: 'x',
+        eventDate: '2026-12-08',
+      })
+    ).toBeNull();
+    expect(await listSnapshots(hedgile, contractId)).toHaveLength(1);
   });
 
   it("AC6 metal pricing and hedging lines: another organisation sees and changes none of Hedgile's", async () => {

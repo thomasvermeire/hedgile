@@ -10,6 +10,7 @@ import {
   getDeliveryTotals,
 } from '../deliveries/deliveries.server.js';
 import { provenanceStatement } from '../provenance/provenance.server.js';
+import { snapshotAfter } from '../snapshots/snapshots.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import {
   add,
@@ -463,6 +464,12 @@ export async function createInvoice(
     })
   );
   await tenant.db.batch(statements);
+  await snapshotAfter(tenant, contract.id, {
+    event: input.kind === 'final' ? 'final_invoice' : 'provisional_invoice',
+    objectType: 'invoice',
+    objectId: id,
+    eventDate: postingDate,
+  });
   return id;
 }
 

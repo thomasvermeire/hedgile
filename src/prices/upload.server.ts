@@ -22,6 +22,7 @@ import {
 import type { PriceConflict, SkippedCell, UploadReport } from './types.js';
 import { PRICE_PLACES, priceFromKg, priceToKg, priceUnitLabel } from './price-units.js';
 import { getPriceReference, priceStatements, type PriceReference } from './prices.server.js';
+import { snapshotAfterPrices } from '../snapshots/snapshots.server.js';
 
 export { PriceFileError } from './price-file.js';
 export type { PriceConflict, SkippedCell, UploadReport } from './types.js';
@@ -309,5 +310,11 @@ export async function uploadPrices(
     throw error;
   }
   report.attachmentId = attachmentId;
+  await snapshotAfterPrices(
+    tenant,
+    report.addedByReference.map((r) => r.referenceId),
+    accepted.map((a) => a.date).sort()[accepted.length - 1] ?? todayDate,
+    uploadId
+  );
   return report;
 }

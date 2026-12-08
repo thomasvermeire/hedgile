@@ -6,6 +6,7 @@ import type { SourceType } from '../markets/markets.js';
 import { getTestMode } from '../posting/test-mode.server.js';
 import { isIsoDate, postingDateSchema, today } from '../posting/dates.js';
 import { provenanceStatement } from '../provenance/provenance.server.js';
+import { snapshotAfterPrices } from '../snapshots/snapshots.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import type { Unit } from '../units/units.js';
 import { publicationDays } from '../calendars/publication-days.js';
@@ -345,5 +346,6 @@ export async function addManualPrice(
       details: { referenceId, date, value: value.data, unit: reference.unit },
     }),
   ]);
+  await snapshotAfterPrices(tenant, [referenceId], date, id);
   return id;
 }
