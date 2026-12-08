@@ -56,25 +56,100 @@ export const routes: RouteObject[] = [
                 ...page(() => import('../routes/settings.quality-stages')),
               },
               { path: 'parameters', ...page(() => import('../routes/settings.parameters')) },
+              { path: 'architecture', ...page(() => import('../routes/settings.architecture')) },
               { path: 'connections', ...page(() => import('../routes/settings.connections')) },
               { path: 'ledgers', ...page(() => import('../routes/settings.ledgers')) },
               { path: 'valuation', ...page(() => import('../routes/settings.valuation')) },
+              { path: 'access', ...page(() => import('../routes/settings.access')) },
+              { path: 'integrations', ...page(() => import('../routes/settings.integrations')) },
+              {
+                path: 'recent-changes',
+                ...page(() => import('../routes/settings.recent-changes')),
+              },
             ],
           },
           { path: 'account', ...page(() => import('../routes/account')) },
+          { path: 'claude', ...page(() => import('../routes/claude')) },
           {
             path: 'master-data/companies',
             ...page(() => import('../routes/master-data.companies')),
+          },
+          {
+            path: 'master-data/plants',
+            ...page(() => import('../routes/master-data.plants')),
           },
           {
             path: 'master-data/materials',
             ...page(() => import('../routes/master-data.materials')),
           },
           {
+            path: 'master-data/vendors',
+            ...page(() => import('../routes/master-data.vendors')),
+          },
+          {
+            path: 'master-data/customers',
+            ...page(() => import('../routes/master-data.customers')),
+          },
+          {
             path: 'market-data/metals/:referenceId',
             ...page(() => import('../routes/market-data.metal')),
           },
+          {
+            path: 'process/purchasing/contracts',
+            ...page(() => import('../routes/process.purchasing.contracts')),
+          },
+          {
+            path: 'process/sales/contracts',
+            ...page(() => import('../routes/process.sales.contracts')),
+          },
+          { path: 'process/:side/call-offs', ...page(() => import('../routes/process.call-offs')) },
+          {
+            path: 'process/:side/deliveries',
+            ...page(() => import('../routes/process.deliveries')),
+          },
+          {
+            path: 'process/purchasing/inbound-delivery',
+            ...page(() => import('../routes/process.deliveries')),
+          },
+          { path: 'process/:side/lots', ...page(() => import('../routes/process.lots')) },
+          {
+            path: 'process/quality/inspection-lots',
+            ...page(() => import('../routes/process.quality.inspection-lots')),
+          },
+          {
+            path: 'process/quality/analysis',
+            ...page(() => import('../routes/process.quality.analysis')),
+          },
+          {
+            path: 'process/quality/certificates-of-analysis',
+            ...page(() => import('../routes/process.quality.certificates')),
+          },
+          {
+            path: 'process/:side/contracts/:contractId',
+            ...page(() => import('../routes/process.contract')),
+          },
+          {
+            path: 'process/hedging/valuation-run',
+            ...page(() => import('../routes/process.hedging.valuation-run')),
+          },
+          {
+            path: 'process/hedging/valuation-run/compare',
+            ...page(() => import('../routes/process.hedging.valuation-run.compare')),
+          },
+          {
+            path: 'process/hedging/strategic-inventory',
+            ...page(() => import('../routes/process.hedging.strategic-inventory')),
+          },
+          {
+            path: 'process/hedging/reporting',
+            ...page(() => import('../routes/process.hedging.reporting')),
+          },
+          { path: 'process/hedging', ...page(() => import('../routes/process.hedging')) },
           { path: 'laimon/drafts/:draftId', ...page(() => import('../routes/laimon.draft')) },
+          {
+            path: 'laimon/sales-drafts/:draftId',
+            ...page(() => import('../routes/laimon.sales-draft')),
+          },
           { path: 'releases', ...page(() => import('../routes/releases')) },
           { path: '*', ...page(() => import('../routes/module-placeholder')) },
         ],

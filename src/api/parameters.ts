@@ -6,7 +6,12 @@ import {
   parameterHistory,
   setParameter,
 } from '../parameters/parameters.server.js';
-import { isParameterKey, parameterDefinitions, parameterKeys } from '../parameters/registry.js';
+import {
+  isParameterKey,
+  parameterDefinitions,
+  parameterKeys,
+  unitRuleKeys,
+} from '../parameters/registry.js';
 import { badRequest, notFound } from '../server/http.js';
 import type { AppEnv } from '../server/types.js';
 import { parseJson } from '../server/validate.js';
@@ -19,17 +24,19 @@ const valueInput = z.object({ value: z.union([z.string(), z.number()]) });
 api.get('/', async (c) => {
   const tenant = c.var.tenant;
   const parameters = await Promise.all(
-    parameterKeys.map(async (key) => {
-      const def = parameterDefinitions[key];
-      return {
-        key,
-        label: def.label,
-        description: def.description,
-        unit: def.unit,
-        value: String(await getParameter(tenant, key)),
-        history: await parameterHistory(tenant, key),
-      };
-    })
+    parameterKeys
+      .filter((key) => !unitRuleKeys.includes(key))
+      .map(async (key) => {
+        const def = parameterDefinitions[key];
+        return {
+          key,
+          label: def.label,
+          description: def.description,
+          unit: def.unit,
+          value: String(await getParameter(tenant, key)),
+          history: await parameterHistory(tenant, key),
+        };
+      })
   );
   return c.json({ parameters, isAdmin: tenant.role === 'admin' });
 });

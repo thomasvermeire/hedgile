@@ -1,0 +1,151 @@
+/** Invoices as the browser needs them too (data access: invoices.server.ts). */
+import { z } from 'zod';
+import { isCurrencyCode } from '../currencies/currencies.js';
+import { isIsoDate } from '../posting/dates.js';
+import { decimalString } from '../units/decimal.js';
+import { unitSchema } from '../units/units.js';
+import type { Direction } from '../contracts/contracts.js';
+
+export const invoiceKinds = ['provisional', 'final'] as const;
+export type InvoiceKind = (typeof invoiceKinds)[number];
+export const invoiceKindLabels: Record<InvoiceKind, string> = {
+  provisional: 'Provisional invoice',
+  final: 'Final invoice',
+};
+
+const percentage = decimalString.refine((v) => Number(v) >= 0 && Number(v) <= 100, {
+  message: 'Enter a percentage between 0 and 100',
+});
+const nonNegative = decimalString.refine((v) => Number(v) >= 0, {
+  message: 'Enter a number of 0 or more',
+});
+const optionalId = z
+  .union([z.string().trim(), z.null()])
+  .optional()
+  .transform((v) => (v ? v : null));
+
+export const invoiceLineInput = z.object({
+  element: z.string().trim().min(1).max(10),
+  assayPct: percentage,
+  payablePct: percentage,
+  /** Metal price per mt in the invoice currency. */
+  metalPrice: nonNegative,
+});
+
+export const invoiceChargeInput = z.object({
+  code: z
+    .string()
+    .trim()
+    .min(1)
+    .max(10)
+    .transform((v) => v.toUpperCase()),
+  amountPerWmt: nonNegative,
+});
+
+/**
+ * An invoice as entered. Left out: the weights (the lots of the delivery, or of the contract), the
+ * currency, the charges per WMT, fixed costs and freight (the contract's) and, for a provisional
+ * invoice, the invoiced % (the contract's provisional %).
+ */
+export const invoiceInput = z
+  .object({
+    contractId: z.string().trim().min(1, 'Choose a contract'),
+    deliveryId: optionalId,
+    kind: z.enum(invoiceKinds),
+    /** A final invoice: the provisional invoice it settles (its payment is deducted). */
+    settlesInvoiceId: optionalId,
+    externalNumber: z
+      .union([z.string().trim().max(60), z.null()])
+      .optional()
+      .transform((v) => (v ? v : null)),
+    invoiceDate: z.string().trim().refine(isIsoDate, 'Enter a valid date (YYYY-MM-DD)'),
+    currency: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .refine(isCurrencyCode, 'Choose a currency from the list')
+      .optional(),
+    nww: decimalString.optional(),
+    ndw: decimalString.optional(),
+    unit: unitSchema.optional().default('kg'),
+    lines: z.array(invoiceLineInput).min(1, 'An invoice needs at least one metal line').max(20),
+    charges: z.array(invoiceChargeInput).max(20).optional(),
+    fixedCosts: nonNegative.optional(),
+    freightReimbursement: nonNegative.optional(),
+    invoicedPct: percentage.optional(),
+  })
+  .superRefine((inv, ctx) => {
+    const elements = inv.lines.map((l) => l.element);
+    if (new Set(elements).size !== elements.length) {
+      ctx.addIssue({ code: 'custom', path: ['lines'], message: 'Each metal once per invoice' });
+    }
+    const codes = (inv.charges ?? []).map((c) => c.code);
+    if (new Set(codes).size !== codes.length) {
+      ctx.addIssue({ code: 'custom', path: ['charges'], message: 'Each charge code once' });
+    }
+    if (inv.settlesInvoiceId && inv.kind !== 'final') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['settlesInvoiceId'],
+        message: 'Only a final invoice settles a provisional invoice',
+      });
+    }
+    if ((inv.nww === undefined) !== (inv.ndw === undefined)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [inv.nww === undefined ? 'nww' : 'ndw'],
+        message: 'Enter both the wet and the dry weight, or neither',
+      });
+    }
+  });
+export type InvoiceInput = z.input<typeof invoiceInput>;
+
+export interface InvoiceLine {
+  element: string;
+  assayPct: string;
+  containedKg: string;
+  payablePct: string;
+  payableKg: string;
+  metalPrice: string;
+  amount: string;
+}
+
+export interface InvoiceCharge {
+  code: string;
+  amountPerWmt: string;
+  amount: string;
+}
+
+export interface InvoiceSummary {
+  id: string;
+  contractId: string;
+  contractNumber: string;
+  direction: Direction;
+  deliveryId: string | null;
+  deliveryNumber: string | null;
+  number: string;
+  externalNumber: string | null;
+  /** A final invoice: the provisional invoice it settles. */
+  settlesInvoiceId: string | null;
+  kind: InvoiceKind;
+  invoiceDate: string;
+  currency: string;
+  total: string;
+  amountDue: string;
+  systemDate: string;
+  postingDate: string;
+}
+
+export interface Invoice extends InvoiceSummary {
+  /** Weights in kg. */
+  nwwKg: string;
+  ndwKg: string;
+  fixedCosts: string;
+  freightReimbursement: string;
+  metalsTotal: string;
+  chargesTotal: string;
+  invoicedPct: string;
+  provisionalPaid: string;
+  lines: InvoiceLine[];
+  charges: InvoiceCharge[];
+}

@@ -1,39 +1,155 @@
-import { useLoaderData, type LoaderFunctionArgs } from 'react-router';
-import { KnownBadge } from '../ui/KnownBadge';
+import {
+  Form,
+  useActionData,
+  useSubmit,
+  useLoaderData,
+  useNavigation,
+  type ActionFunctionArgs,
+  type LoaderFunctionArgs,
+} from 'react-router';
+import { PriceAverages } from '../prices/PriceAverages';
+import { PriceChart } from '../prices/PriceChart';
+import { PriceEntryRow } from '../prices/PriceEntryRow';
+import { PriceFilePanel } from '../prices/PriceFilePanel';
+import { RunValuationOffer } from '../prices/RunValuationOffer';
+import { PriceSourceInfo } from '../prices/PriceSourceInfo';
+import { PriceTable } from '../prices/PriceTable';
+import type { PricePage, UploadReport } from '../prices/types';
 import { api } from '../web/api';
 
-interface MetalReference {
-  id: string;
-  metal: string;
-  name: string;
-  source: string;
-}
+const ENTRY_FORM = 'price-entry';
 
 export async function loader({ params }: LoaderFunctionArgs) {
-  const { reference } = await api.get<{ reference: MetalReference }>(
-    `/market-data/metals/${encodeURIComponent(params.referenceId ?? '')}`
+  return api.get<PricePage>(
+    `/market-data/metals/${encodeURIComponent(params.referenceId ?? '')}/prices`
   );
-  return { reference };
+}
+
+type ActionResult = {
+  kind: 'entry' | 'upload' | 'review';
+  /** The flagged price a review action was for, so its error is shown under it. */
+  priceId?: string;
+  errors: Partial<Record<string, string>>;
+  report?: UploadReport;
+  /** The price that was just saved: the date offered as run date for a valuation run. */
+  saved?: { date: string; postingDate: string };
+};
+
+export async function action({ request, params }: ActionFunctionArgs): Promise<ActionResult> {
+  const form = await request.formData();
+  const text = (name: string) => {
+    const value = form.get(name);
+    return typeof value === 'string' ? value : '';
+  };
+  const referenceId = params.referenceId ?? '';
+  const review = text('intent');
+  if (review === 'accept' || review === 'correct' || review === 'explain') {
+    const priceId = text('priceId');
+    const path = `/market-data/prices/${encodeURIComponent(priceId)}/${review}`;
+    const result =
+      review === 'correct' ? await api.post(path, { value: text('value') }) : await api.post(path);
+    return result.ok
+      ? { kind: 'review', priceId, errors: {} }
+      : { kind: 'review', priceId, errors: result.errors };
+  }
+  if (text('intent') === 'upload') {
+    const body = new FormData();
+    const file = form.get('file');
+    if (file instanceof File) body.append('file', file);
+    if (text('scope') !== 'all') body.append('referenceId', referenceId);
+    const result = await api.upload<UploadReport>('/market-data/prices/upload', body);
+    return result.ok
+      ? { kind: 'upload', errors: {}, report: result.data }
+      : { kind: 'upload', errors: result.errors };
+  }
+  const result = await api.post<{ id: string }>(
+    `/market-data/metals/${encodeURIComponent(referenceId)}/prices`,
+    { date: text('date'), value: text('value'), postingDate: text('postingDate') }
+  );
+  return result.ok
+    ? {
+        kind: 'entry',
+        errors: {},
+        saved: { date: text('date'), postingDate: text('postingDate') },
+      }
+    : { kind: 'entry', errors: result.errors };
 }
 
 export const handle = { title: 'Metal · Market Data · Hedgile' };
 
 export default function MetalReference() {
-  const { reference } = useLoaderData<typeof loader>();
+  const page = useLoaderData<typeof loader>();
+  const actionData = useActionData<typeof action>();
+  const navigation = useNavigation();
+  const submit = useSubmit();
+  const { reference } = page;
+  const reviewing =
+    navigation.state === 'submitting' ? String(navigation.formData?.get('priceId') ?? '') : null;
   return (
     <>
       <p className="breadcrumb">Market Data / Metals</p>
-      <h1>{reference.name}</h1>
-      <p className="muted">
-        {reference.metal} · source {reference.source}
-      </p>
-      <div className="empty-state">
-        <p>
-          Prices arrive with the Market Data module. Each price will show{' '}
-          <KnownBadge status="known" /> when it is published for that date, or{' '}
-          <KnownBadge status="last_known" /> when the latest earlier price is used.
-        </p>
+      <div className="price-page__head">
+        <div>
+          <h1>{reference.name}</h1>
+          <p className="muted">
+            {reference.metal} · publisher {reference.source} · prices in {page.unitLabel}
+          </p>
+        </div>
+        <PriceSourceInfo source={page.source} />
       </div>
+      <PriceChart
+        points={page.prices.map((p) => ({ date: p.date, value: p.value }))}
+        unitLabel={page.unitLabel}
+      />
+      <Form method="post" id={ENTRY_FORM}>
+        <input type="hidden" name="intent" value="add-price" />
+      </Form>
+      <PriceTable
+        prices={page.prices}
+        unitLabel={page.unitLabel}
+        review={{
+          onAccept: (priceId) => submit({ intent: 'accept', priceId }, { method: 'post' }),
+          onCorrect: (priceId, value) =>
+            submit({ intent: 'correct', priceId, value }, { method: 'post' }),
+          onExplain: (priceId) => submit({ intent: 'explain', priceId }, { method: 'post' }),
+          errors:
+            actionData?.kind === 'review' && actionData.priceId
+              ? { [actionData.priceId]: Object.values(actionData.errors).join(' ') }
+              : {},
+          busyId: reviewing,
+        }}
+        entryRow={
+          // key: a saved price moves the proposal to the next date, so the row starts afresh
+          <PriceEntryRow
+            key={page.entry.nextDate ?? 'none'}
+            formId={ENTRY_FORM}
+            entry={page.entry}
+            unitLabel={page.unitLabel}
+            errors={actionData?.kind === 'entry' ? actionData.errors : undefined}
+            saving={
+              navigation.state === 'submitting' &&
+              navigation.formData?.get('intent') === 'add-price'
+            }
+          />
+        }
+      />
+      {actionData?.kind === 'entry' && actionData.saved ? (
+        <RunValuationOffer
+          key={`${actionData.saved.date}-${actionData.saved.postingDate}`}
+          date={actionData.saved.date}
+          postingDate={actionData.saved.postingDate}
+        />
+      ) : null}
+      <PriceAverages averages={page.averages} unitLabel={page.unitLabel} />
+      <PriceFilePanel
+        referenceId={reference.id}
+        referenceName={reference.name}
+        saving={
+          navigation.state === 'submitting' && navigation.formData?.get('intent') === 'upload'
+        }
+        report={actionData?.report ?? null}
+        errors={actionData?.kind === 'upload' ? actionData.errors : undefined}
+      />
     </>
   );
 }

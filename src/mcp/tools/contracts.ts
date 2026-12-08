@@ -1,0 +1,201 @@
+import { z } from 'zod';
+import { directionSchema, type ContractSummary } from '../../contracts/contracts.js';
+import { listContractItems, listContracts } from '../../contracts/contracts.server.js';
+import { getContractOverview } from '../../contracts/overview.server.js';
+import { listMaterials } from '../../master-data/materials.server.js';
+import { listPartners } from '../../partners/partners.server.js';
+import type { Tenant } from '../../tenancy/tenant.js';
+import { urls } from '../urls.js';
+import { paginate, pageFields } from './paging.js';
+import { organisationTool, ToolError } from './types.js';
+
+const contains = (text: string | null | undefined, needle: string) =>
+  (text ?? '').toLowerCase().includes(needle.toLowerCase());
+
+/** The contract summary with its address and the materials of its items. */
+function describeContract(
+  baseUrl: string,
+  c: ContractSummary,
+  materials: { code: string; name: string }[]
+) {
+  return { ...c, materials, url: urls(baseUrl).contract(c.direction, c.id) };
+}
+
+async function materialsOf(tenant: Tenant, contractId: string) {
+  return (await listContractItems(tenant, contractId)).map((i) => ({
+    id: i.materialId,
+    code: i.materialCode,
+    name: i.materialName,
+  }));
+}
+
+export const listContractsTool = organisationTool({
+  name: 'list_contracts',
+  title: 'Contracts',
+  description:
+    'Purchase and sales contracts, with filters. "Open" means the contract is open (not closed). side: purchase or sales. number matches Hedgile numbers (PC000001), the counterparty number (P118317) and their own reference. partner matches a vendor or customer by name or number, material by code or name. Each contract carries its url.',
+  readOnly: true,
+  input: z.object({
+    side: directionSchema.optional().describe('purchase or sales'),
+    open: z.boolean().optional().describe('true: only open contracts; false: only closed ones.'),
+    number: z.string().trim().min(1).optional().describe('Part of a contract number or reference.'),
+    partner: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe('Part of the vendor or customer name or number.'),
+    material: z.string().trim().min(1).optional().describe('Part of a material code or name.'),
+    ...pageFields,
+  }),
+  run: async (ctx, input) => {
+    const { tenant, baseUrl } = ctx;
+    let contracts = await listContracts(tenant, input.side ? { direction: input.side } : {});
+    if (input.open !== undefined) {
+      contracts = contracts.filter((c) => (c.status === 'open') === input.open);
+    }
+    const number = input.number;
+    if (number) {
+      contracts = contracts.filter(
+        (c) =>
+          contains(c.number, number) ||
+          contains(c.externalNumber, number) ||
+          contains(c.counterpartyReference, number)
+      );
+    }
+    const partner = input.partner;
+    if (partner) {
+      contracts = contracts.filter(
+        (c) => contains(c.partnerName, partner) || contains(c.partnerNumber, partner)
+      );
+    }
+    const material = input.material;
+    const known = new Map<string, { id: string; code: string; name: string }[]>();
+    if (material) {
+      const kept: ContractSummary[] = [];
+      for (const c of contracts) {
+        const found = await materialsOf(tenant, c.id);
+        known.set(c.id, found);
+        if (found.some((m) => contains(m.code, material) || contains(m.name, material)))
+          kept.push(c);
+      }
+      contracts = kept;
+    }
+    const page = paginate(contracts, input);
+    const items = await Promise.all(
+      page.items.map(async (c) =>
+        describeContract(baseUrl, c, known.get(c.id) ?? (await materialsOf(tenant, c.id)))
+      )
+    );
+    return { ...page, items };
+  },
+});
+
+export const getContractTool = organisationTool({
+  name: 'get_contract',
+  title: 'One contract in full',
+  description:
+    'One contract with its items (quality, pricing conditions), charges, call-offs, deliveries, lots, inspection lots, analyses, certificates, the active quality of each lot (final FA, else PA, else TA; null when no analysis is known), invoices and pricing lines. Pass the contract id or its number (e.g. PC000001 or P118317).',
+  readOnly: true,
+  input: z.object({
+    contract: z.string().trim().min(1).describe('Contract id or number.'),
+  }),
+  run: async (ctx, input) => {
+    const { tenant, baseUrl } = ctx;
+    const link = urls(baseUrl);
+    let id = input.contract;
+    if (!(await getContractOverview(tenant, id))) {
+      const wanted = input.contract.toLowerCase();
+      const found = (await listContracts(tenant)).filter(
+        (c) =>
+          c.number.toLowerCase() === wanted ||
+          c.externalNumber?.toLowerCase() === wanted ||
+          c.counterpartyReference?.toLowerCase() === wanted
+      );
+      if (found.length > 1) {
+        throw new ToolError(
+          `More than one contract matches ${input.contract}: ${found.map((c) => `${c.number} (${c.id})`).join(', ')}. Pass the id.`
+        );
+      }
+      const only = found[0];
+      if (!only) throw new ToolError(`There is no contract ${input.contract} in this organisation`);
+      id = only.id;
+    }
+    const o = await getContractOverview(tenant, id);
+    if (!o) throw new ToolError(`There is no contract ${input.contract} in this organisation`);
+    const side = o.contract.direction;
+    const url = link.contract(side, id);
+    return {
+      contract: { ...o.contract, url },
+      totals: o.totals,
+      callOffs: o.callOffs.map((x) => ({ ...x, url: link.callOffs(side) })),
+      deliveries: o.deliveries.map((x) => ({ ...x, url: link.deliveries(side) })),
+      deliveryTotals: o.deliveryTotals,
+      lots: o.lots.map((x) => ({ ...x, url: link.lot(side, x.id) })),
+      inspectionLots: o.inspectionLots,
+      analyses: o.analyses.map((x) => ({ ...x, url: link.analyses() })),
+      certificates: o.certificates,
+      activeQuality: o.activeQuality,
+      invoices: o.invoices.map((x) => ({ ...x, url })),
+      pricingLines: o.pricingLines,
+    };
+  },
+});
+
+export const searchTool = organisationTool({
+  name: 'search',
+  title: 'Search by number, partner or material',
+  description:
+    'Find contracts (by Hedgile number, counterparty number or reference such as P118317), vendors and customers (by name or number) and materials (by code or name) with one text. Each hit carries its url; at most 10 per kind.',
+  readOnly: true,
+  input: z.object({ query: z.string().trim().min(2).describe('What to look for.') }),
+  run: async (ctx, input) => {
+    const q = input.query;
+    const link = urls(ctx.baseUrl);
+    const [contracts, partners, materials] = await Promise.all([
+      listContracts(ctx.tenant),
+      listPartners(ctx.tenant),
+      listMaterials(ctx.tenant),
+    ]);
+    return {
+      contracts: contracts
+        .filter(
+          (c) =>
+            contains(c.number, q) ||
+            contains(c.externalNumber, q) ||
+            contains(c.counterpartyReference, q) ||
+            contains(c.partnerName, q)
+        )
+        .slice(0, 10)
+        .map((c) => ({
+          id: c.id,
+          number: c.number,
+          externalNumber: c.externalNumber,
+          side: c.direction,
+          status: c.status,
+          partner: c.partnerName,
+          url: link.contract(c.direction, c.id),
+        })),
+      partners: partners
+        .filter((p) => contains(p.name, q) || contains(p.number, q))
+        .slice(0, 10)
+        .map((p) => ({
+          id: p.id,
+          number: p.number,
+          role: p.role,
+          name: p.name,
+          url: link.partner(p.role, p.id),
+        })),
+      materials: materials
+        .filter((m) => contains(m.code, q) || contains(m.name, q))
+        .slice(0, 10)
+        .map((m) => ({
+          id: m.id,
+          code: m.code,
+          name: m.name,
+          metal: m.metal,
+          url: link.material(m.id),
+        })),
+    };
+  },
+});

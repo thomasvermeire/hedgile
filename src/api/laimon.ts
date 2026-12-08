@@ -17,7 +17,20 @@ import {
 } from '../laimon/drafts.server.js';
 import { extractionKinds } from '../laimon/kinds.js';
 import { serverExtractionKinds } from '../laimon/kinds.server.js';
+import { referencesFromDraft } from '../linking/draft-references.js';
+import { partnerChoices, proposeLinks } from '../linking/linking.server.js';
+import { guardedWrite, postingDateOf } from '../deliveries/api-support.js';
+import {
+  confirmCertificateDraft,
+  confirmContractDraft,
+  confirmInvoiceDraft,
+  type Confirmed,
+} from '../laimon/confirm.server.js';
+import type { Tenant } from '../tenancy/tenant.js';
 import { companyInput } from '../master-data/companies.js';
+import { confirmPartnerProposal, matchPartner } from '../laimon/partner-match.server.js';
+import { partnerInput, partnerRoleSchema } from '../partners/partners.js';
+import { parseJson, parseQuery } from '../server/validate.js';
 import type { AppEnv } from '../server/types.js';
 
 const api = new Hono<AppEnv>();
@@ -103,18 +116,118 @@ api.get('/drafts/:id', async (c) => {
   return c.json({ draft, kindLabel: kind.label, fieldLabels: kind.fields });
 });
 
-/** The user checked the values: create the object from them. */
+const documentConfirmers: Record<
+  string,
+  (
+    t: Tenant,
+    draftId: string,
+    raw: unknown,
+    postingDate: string
+  ) => Promise<Confirmed & { details: Record<string, unknown> }>
+> = {
+  purchase_contract: confirmContractDraft,
+  proforma_invoice: confirmInvoiceDraft,
+  final_invoice: confirmInvoiceDraft,
+  certificate_of_inspection: confirmCertificateDraft,
+  certificate_of_analysis: confirmCertificateDraft,
+};
+
+/** Where the user lands after confirming: the object that was created. */
+function redirectOf(done: Confirmed): string {
+  return `/process/purchasing/contracts/${done.contractId}`;
+}
+
+const linkAnswers = z.object({
+  partnerId: z.string().min(1).optional(),
+  contractId: z.string().min(1).optional(),
+  deliveryId: z.string().min(1).optional(),
+  settlesInvoiceId: z.string().min(1).optional(),
+});
+
+/**
+ * Where Laimon would link the document of a draft: a proposal with its reasons, or the question it asks
+ * (with the open contracts and deliveries to choose from). The query carries the user's answers.
+ * Reads only: nothing is linked until the draft is confirmed.
+ */
+api.get('/drafts/:id/links', async (c) => {
+  const draft = await getDraft(c.var.tenant, c.req.param('id'));
+  const refs = draft ? referencesFromDraft(draft.kind, draft.fields) : null;
+  if (!draft || !refs) return c.json({ error: 'not_found' }, 404);
+  const answers = parseQuery(c, linkAnswers);
+  const result = await proposeLinks(c.var.tenant, { ...refs, ...answers });
+  return c.json({
+    result,
+    ...(result.status === 'ask' && result.asking === 'partner'
+      ? { partners: await partnerChoices(c.var.tenant) }
+      : {}),
+  });
+});
+
+/**
+ * The user checked the values: create the object from them. The body depends on the kind of the draft:
+ * a company (the company form), a contract (the contract form, vendor chosen), an invoice (the invoice
+ * form with the confirmed contract, delivery and, for a final invoice, the provisional invoice it settles)
+ * or a certificate (the delivery, issuer, dates and for an analysis the quality stage).
+ */
 api.post('/drafts/:id/confirm', async (c) => {
-  const input = companyInput.parse(await c.req.json().catch(() => null));
+  const draftId = c.req.param('id');
+  const draft = await getDraft(c.var.tenant, draftId);
+  if (!draft) return c.json({ error: 'not_found' }, 404);
+  const raw = await c.req.json().catch(() => null);
   try {
-    const id = await confirmCompanyDraft(c.var.tenant, c.req.param('id'), input);
-    return c.json({ id, redirectTo: '/master-data/companies' }, 201);
+    if (draft.kind === 'company') {
+      const input = companyInput.parse(raw);
+      const id = await confirmCompanyDraft(c.var.tenant, draftId, input);
+      return c.json({ id, redirectTo: '/master-data/companies' }, 201);
+    }
+    const confirm = documentConfirmers[draft.kind];
+    if (!confirm) return c.json({ error: 'not_found' }, 404);
+    const postingDate = await postingDateOf(c.var.tenant, raw);
+    const done = await guardedWrite(() => confirm(c.var.tenant, draftId, raw, postingDate));
+    return c.json(
+      {
+        id: done.objectId,
+        objectType: done.objectType,
+        created: done.created,
+        ...(done.details.matchesDocument ? { matchesDocument: done.details.matchesDocument } : {}),
+        redirectTo: redirectOf(done),
+      },
+      201
+    );
   } catch (error) {
     if (error instanceof DraftClosedError) {
       return c.json({ error: 'invalid', issues: { form: error.message } }, 400);
     }
     throw error;
   }
+});
+
+const partnerMatchBody = z.object({
+  role: partnerRoleSchema,
+  name: z.string().trim().min(1).max(200),
+  address: z.string().trim().max(500).nullish(),
+  country: z.string().trim().max(60).nullish(),
+});
+
+/** Link the partner Laimon read from a document to master data, or get a proposal. Writes nothing. */
+api.post('/partner-match', async (c) => {
+  const { role, ...extracted } = await parseJson(c, partnerMatchBody);
+  return c.json(await matchPartner(c.var.tenant, role, extracted));
+});
+
+// A proposal comes back from partner-match with null for what the document did not say.
+const confirmBody = z.preprocess(
+  (body) =>
+    body && typeof body === 'object'
+      ? Object.fromEntries(Object.entries(body).filter(([, v]) => v !== null))
+      : body,
+  partnerInput.extend({ role: partnerRoleSchema })
+);
+
+/** The user confirmed a proposed partner: only now is it created. */
+api.post('/partner-proposals/confirm', async (c) => {
+  const { role, ...input } = await parseJson(c, confirmBody);
+  return c.json({ id: await confirmPartnerProposal(c.var.tenant, role, input) }, 201);
 });
 
 api.post('/drafts/:id/discard', async (c) => {

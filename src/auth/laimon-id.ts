@@ -2,7 +2,13 @@
  * LaimonID (OpenID Connect) client: authorization code + PKCE, public client.
  * Pure of globals: `fetch` and the clock are passed in, so tests use a fake provider.
  */
-import { createLocalJWKSet, errors as joseErrors, jwtVerify, type JSONWebKeySet } from 'jose';
+import {
+  createLocalJWKSet,
+  errors as joseErrors,
+  jwtVerify,
+  type JSONWebKeySet,
+  type JWTPayload,
+} from 'jose';
 import { z } from 'zod';
 import { base64UrlEncode } from './session.js';
 
@@ -200,6 +206,29 @@ export async function exchangeCode(params: {
   return parsed.data.id_token;
 }
 
+interface VerifyOptions {
+  issuer: string;
+  audience: string | string[];
+  clockTolerance: number;
+  currentDate: Date;
+}
+
+/** Verify a signed token against the provider's keys, fetching them again once when the key id is unknown (rotation). */
+async function verifySigned(
+  token: string,
+  discovery: Discovery,
+  fetchFn: typeof fetch,
+  now: Date,
+  options: VerifyOptions
+): Promise<JWTPayload> {
+  try {
+    return (await jwtVerify(token, await getKeys(discovery, fetchFn, now, false), options)).payload;
+  } catch (error) {
+    if (!(error instanceof joseErrors.JWKSNoMatchingKey)) throw error;
+    return (await jwtVerify(token, await getKeys(discovery, fetchFn, now, true), options)).payload;
+  }
+}
+
 /**
  * Check the id token's signature (provider keys), issuer, audience, expiry and nonce,
  * and return the identity. Tokens without an email are refused.
@@ -212,29 +241,14 @@ export async function verifyIdToken(params: {
   nonce: string;
   now: Date;
 }): Promise<Claims> {
-  const options = {
-    issuer: params.discovery.issuer,
-    audience: params.client.audience ?? params.client.clientId,
-    clockTolerance: CLOCK_TOLERANCE_SECONDS,
-    currentDate: params.now,
-  };
-  let payload;
+  let payload: JWTPayload;
   try {
-    try {
-      ({ payload } = await jwtVerify(
-        params.idToken,
-        await getKeys(params.discovery, params.fetch, params.now, false),
-        options
-      ));
-    } catch (error) {
-      // The provider may have rotated its keys: fetch them again once.
-      if (!(error instanceof joseErrors.JWKSNoMatchingKey)) throw error;
-      ({ payload } = await jwtVerify(
-        params.idToken,
-        await getKeys(params.discovery, params.fetch, params.now, true),
-        options
-      ));
-    }
+    payload = await verifySigned(params.idToken, params.discovery, params.fetch, params.now, {
+      issuer: params.discovery.issuer,
+      audience: params.client.audience ?? params.client.clientId,
+      clockTolerance: CLOCK_TOLERANCE_SECONDS,
+      currentDate: params.now,
+    });
   } catch (error) {
     if (error instanceof LaimonIdError) throw error;
     throw new LaimonIdError(
@@ -271,4 +285,75 @@ export function endSessionUrl(params: {
   url.searchParams.set('client_id', params.clientId);
   url.searchParams.set('post_logout_redirect_uri', params.postLogoutRedirectUri);
   return url.toString();
+}
+
+/** Why a bearer token was refused: `expired` is the one a client can fix by refreshing or signing in again. */
+export class AccessTokenError extends LaimonIdError {
+  constructor(
+    message: string,
+    public readonly reason: 'expired' | 'invalid'
+  ) {
+    super(message);
+    this.name = 'AccessTokenError';
+  }
+}
+
+export interface AccessTokenClaims {
+  issuer: string;
+  subject: string;
+  email: string | null;
+  name: string | null;
+  /** Seconds since the epoch. */
+  expiresAt: number;
+}
+
+/**
+ * Check an access token LaimonID issued to a client (the Claude connector): signature (provider
+ * keys), issuer, expiry / not-before and that `aud` is one of `audiences`. Tokens are JWTs; an
+ * opaque token is refused as invalid (token introspection would be added here as a fallback).
+ * @throws AccessTokenError, with reason `expired` for an expired token
+ */
+export async function verifyAccessToken(params: {
+  token: string;
+  discovery: Discovery;
+  fetch: typeof fetch;
+  audiences: string[];
+  now: Date;
+}): Promise<AccessTokenClaims> {
+  if (params.token.split('.').length !== 3) {
+    throw new AccessTokenError('The access token is not a JWT', 'invalid');
+  }
+  let payload: JWTPayload;
+  try {
+    payload = await verifySigned(params.token, params.discovery, params.fetch, params.now, {
+      issuer: params.discovery.issuer,
+      audience: params.audiences,
+      clockTolerance: CLOCK_TOLERANCE_SECONDS,
+      currentDate: params.now,
+    });
+  } catch (error) {
+    if (error instanceof LaimonIdError) throw error;
+    if (error instanceof joseErrors.JWTExpired) {
+      throw new AccessTokenError('The access token has expired', 'expired');
+    }
+    throw new AccessTokenError(
+      `Invalid access token: ${error instanceof Error ? error.message : 'unknown'}`,
+      'invalid'
+    );
+  }
+  if (typeof payload.sub !== 'string' || !payload.sub) {
+    throw new AccessTokenError('Invalid access token: no subject', 'invalid');
+  }
+  if (typeof payload.exp !== 'number') {
+    throw new AccessTokenError('Invalid access token: no expiry', 'invalid');
+  }
+  const text = (value: unknown) =>
+    typeof value === 'string' && value.trim() ? value.trim() : null;
+  return {
+    issuer: params.discovery.issuer,
+    subject: payload.sub,
+    email: text(payload.email),
+    name: text(payload.name),
+    expiresAt: payload.exp,
+  };
 }

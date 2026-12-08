@@ -34,13 +34,14 @@ describe('db/reset-demo.sql', () => {
         "SELECT name FROM companies WHERE organisation_id = 'org_hedgile' ORDER BY name"
       )
     ).toEqual([{ name: 'Hedgile Limited' }]);
-    expect(await count(db, 'materials')).toBe(2);
+    expect(await count(db, 'materials')).toBe(3);
+    expect(await count(db, 'business_partners')).toBe(2);
     expect(await count(db, 'metal_references')).toBe(2);
     expect(await count(db, 'metals')).toBe(2);
     expect(await count(db, 'book_metals')).toBe(2);
     expect(await count(db, 'book_metal_periods')).toBe(2);
     expect(await count(db, 'publication_calendars')).toBe(2);
-    expect(await count(db, 'publication_holidays')).toBe(9);
+    expect(await count(db, 'publication_holidays')).toBe(10);
     expect(await count(db, 'quality_stages')).toBe(8);
     expect(
       (
@@ -50,7 +51,15 @@ describe('db/reset-demo.sql', () => {
       )?.value
     ).toBe('5');
     expect(await count(db, 'extraction_drafts')).toBe(0);
-    expect(await count(db, 'value_provenance')).toBe(0);
+    // Only the seeded prices have provenance: what the user made during the demo is gone.
+    expect(
+      (
+        await db.first<{ n: number }>(
+          "SELECT COUNT(*)::int AS n FROM value_provenance WHERE organisation_id = 'org_hedgile' AND object_type <> 'price'"
+        )
+      )?.n
+    ).toBe(0);
+    expect(await count(db, 'prices')).toBe(57); // Excel prices 01/11/2018 to 31/12/2018
     expect(await count(db, 'memberships')).toBe(1);
     expect(
       (await db.first<{ name: string }>("SELECT name FROM companies WHERE id = 'c_rival'"))?.name

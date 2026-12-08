@@ -13,6 +13,7 @@ import {
   metalInput,
   metalRenameInput,
   referenceInput,
+  priceUnitOptions,
   sourceTypeOptions,
   type MetalReferenceView,
   type MetalView,
@@ -208,6 +209,14 @@ export default function Markets() {
               required
             />
             {errors.sourceType && <p className="field__error">{errors.sourceType}</p>}
+            <Combobox
+              label="Price unit"
+              name="priceUnit"
+              options={priceUnitOptions}
+              defaultValue={editingReference?.priceUnit ?? 'kg'}
+              required
+            />
+            {errors.priceUnit && <p className="field__error">{errors.priceUnit}</p>}
             <label className="switch">
               <input
                 type="checkbox"

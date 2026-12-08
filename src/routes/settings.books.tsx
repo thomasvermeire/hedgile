@@ -14,7 +14,7 @@ import type { BookMetal } from '../books/book-metal';
 import { periodInput, unitsInput } from '../books/inputs';
 import { MetalCard } from '../books/MetalCard';
 import { isPastPeriod } from '../books/periods';
-import { PeriodicTable } from '../books/PeriodicTable';
+import { MetalPicker } from '../books/MetalPicker';
 import { Combobox } from '../ui/Combobox';
 import { Field } from '../ui/Field';
 import { parseForm } from '../utils/forms';
@@ -29,10 +29,12 @@ export const handle = { title: 'Books · Settings · Hedgile' };
 
 export async function loader({ request }: LoaderFunctionArgs) {
   const url = new URL(request.url);
-  const { metals, today, isAdmin } = await api.get<{
+  const { metals, today, isAdmin, organisationName, baseCurrency } = await api.get<{
     metals: BookMetal[];
     today: string;
     isAdmin: boolean;
+    organisationName: string;
+    baseCurrency: string;
   }>('/books');
   const periodId = url.searchParams.get('period');
   const addFor = url.searchParams.get('add');
@@ -48,6 +50,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
     metals,
     today,
     isAdmin,
+    organisationName,
+    baseCurrency,
     picking: url.searchParams.has('pick'),
     editing: editing && {
       metalName: editing.metal.name,
@@ -63,10 +67,11 @@ export async function action({ request }: ActionFunctionArgs) {
   const intent = form.get('intent');
   const id = form.get('id');
   let result;
-  if (intent === 'activate') {
-    const symbol = form.get('symbol');
-    if (typeof symbol !== 'string') return { errors: { symbol: 'Choose a metal' } };
-    result = await api.post('/books/activate', { symbol });
+  if (intent === 'activate-many') {
+    // Only the confirm step of the picker posts this.
+    const symbols = form.getAll('symbol').filter((v): v is string => typeof v === 'string');
+    if (symbols.length === 0) return { errors: { symbol: 'Choose at least one metal' } };
+    result = await api.post('/books/activate-many', { symbols });
   } else if (intent === 'units') {
     const parsed = parseForm(unitsInput, form);
     if (!parsed.ok) return { errors: parsed.errors };
@@ -92,6 +97,8 @@ export default function Books() {
     metals,
     today: todayDate,
     isAdmin,
+    organisationName,
+    baseCurrency,
     picking,
     editing,
     adding,
@@ -120,23 +127,10 @@ export default function Books() {
             </Link>
           )}
         </header>
-        {pageError && (
+        {pageError && !picking && (
           <p className="field__error" role="alert">
             {pageError}
           </p>
-        )}
-        {picking && isAdmin && (
-          <Form method="post" className="panel-form books__picker">
-            <input type="hidden" name="intent" value="activate" />
-            <h3>Click a metal to activate it</h3>
-            <p className="muted">
-              Activating starts today and runs indefinitely. Non-metals cannot be chosen.
-            </p>
-            <PeriodicTable
-              activeSymbols={metals.filter((m) => m.activeToday).map((m) => m.symbol)}
-              disabled={busy}
-            />
-          </Form>
         )}
         {metals.length === 0 ? (
           <p className="muted">
@@ -150,6 +144,16 @@ export default function Books() {
           </ul>
         )}
       </section>
+      {picking && isAdmin && (
+        <MetalPicker
+          activeSymbols={metals.filter((m) => m.activeToday).map((m) => m.symbol)}
+          organisationName={organisationName}
+          baseCurrency={baseCurrency}
+          closeTo="/settings/books"
+          busy={busy}
+          error={pageError}
+        />
+      )}
       {panel && isAdmin && (
         <Form method="post" className="panel-form" key={editing?.period.id ?? adding?.id}>
           <h2>

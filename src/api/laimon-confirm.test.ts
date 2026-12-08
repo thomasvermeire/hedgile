@@ -1,0 +1,327 @@
+/**
+ * Confirming what Laimon read, for every extraction kind: contract, proforma and final invoice, certificate of
+ * inspection and of analysis. Claude is faked with the specimen answers; everything else is the real app.
+ */
+import { beforeEach, describe, expect, it } from 'vitest';
+import { sampleContract } from '../contracts/test-support';
+import { fixtureResponse } from '../laimon/specimens';
+import { call, seedOrgWithUser, signedInCookie, testApp } from '../test/context';
+import { runSqlFile, type TestDb } from '../test/db';
+
+interface Ctx {
+  app: Awaited<ReturnType<typeof testApp>>['app'];
+  env: Env;
+  db: TestDb;
+  cookie: string;
+}
+
+let kindToRead = 'purchase_contract';
+const fakeClaude: typeof fetch = async () =>
+  new Response(
+    JSON.stringify({
+      id: 'msg_1',
+      type: 'message',
+      role: 'assistant',
+      model: 'claude-opus-5-5',
+      content: [{ type: 'text', text: JSON.stringify(fixtureResponse(kindToRead)) }],
+      stop_reason: 'end_turn',
+      stop_sequence: null,
+      usage: { input_tokens: 1, output_tokens: 1 },
+    }),
+    { status: 200, headers: { 'content-type': 'application/json' } }
+  );
+
+async function json<T>(res: Response): Promise<T> {
+  return (await res.json()) as T;
+}
+
+describe('confirming Laimon drafts', () => {
+  let x: Ctx;
+  let contractId: string;
+  let deliveryId: string;
+  const post = (path: string, body: unknown, cookie = x.cookie) =>
+    call(x.app, x.env, 'POST', path, { cookie, body });
+  const get = (path: string, cookie = x.cookie) => call(x.app, x.env, 'GET', path, { cookie });
+
+  /** Upload a PDF of this specimen kind; Laimon (faked) reads it into a draft. */
+  async function draftOf(kind: string): Promise<string> {
+    kindToRead = kind;
+    const form = new FormData();
+    form.set('file', new File(['%PDF-1.7\nspecimen'], `${kind}.pdf`, { type: 'application/pdf' }));
+    form.set('kind', kind);
+    const res = await call(x.app, x.env, 'POST', '/api/laimon/extract', {
+      cookie: x.cookie,
+      body: form,
+    });
+    expect(res.status).toBe(201);
+    return (await json<{ draftId: string }>(res)).draftId;
+  }
+
+  const invoiceBody = (total: string, extra: Record<string, unknown> = {}) => ({
+    contractId,
+    deliveryId,
+    invoiceDate: '2018-12-20',
+    nww: '2000',
+    ndw: '1000',
+    lines: [{ element: 'Ni', assayPct: '100', payablePct: '100', metalPrice: total }],
+    charges: [],
+    fixedCosts: '0',
+    freightReimbursement: '0',
+    ...extra,
+  });
+
+  beforeEach(async () => {
+    const t = await testApp({ fetch: fakeClaude, env: { ANTHROPIC_API_KEY: 'sk-test' } });
+    await seedOrgWithUser(t.db, {
+      orgId: 'org_hedgile',
+      orgName: 'Hedgile',
+      userId: 'u1',
+      email: 'a@x.test',
+      role: 'admin',
+    });
+    await runSqlFile(t.db, 'db/reset-demo.sql');
+    x = { ...t, cookie: await signedInCookie(t.env, 'u1', 'org_hedgile') };
+    const created = async (path: string, body: unknown): Promise<string> => {
+      const res = await post(path, body);
+      if (res.status !== 201) throw new Error(`${path}: ${await res.text()}`);
+      return (await json<{ id: string }>(res)).id;
+    };
+    contractId = await created(
+      '/api/contracts',
+      sampleContract({ externalNumber: 'P118317', counterpartyReference: '54917731' })
+    );
+    const detail = await json<{ items: { id: string }[] }>(
+      await get(`/api/contracts/${contractId}`)
+    );
+    const callOffId = await created('/api/call-offs', {
+      contractId,
+      itemId: detail.items[0]?.id,
+      quantity: '2000',
+      unit: 'mt',
+      callOffDate: '2018-12-01',
+    });
+    deliveryId = await created('/api/deliveries', { callOffId, deliveryDate: '2018-12-13' });
+    for (const nww of ['50000', '20000']) {
+      await created('/api/lots', { deliveryId, nww, h2oPct: '46', deliveryDate: '2018-12-13' });
+    }
+  });
+
+  it('a purchase contract draft becomes a contract with the PDF attached and the confirmation in the audit trail', async () => {
+    const draftId = await draftOf('purchase_contract');
+    const body = { ...sampleContract(), partnerId: 'bp_glencore' };
+    const res = await post(`/api/laimon/drafts/${draftId}/confirm`, body);
+    expect(res.status).toBe(201);
+    const done = await json<{ id: string; objectType: string; redirectTo: string }>(res);
+    expect(done.objectType).toBe('contract');
+    expect(done.redirectTo).toBe(`/process/purchasing/contracts/${done.id}`);
+    // Left out by the user: taken from what Laimon read
+    const contract = await json<{ number: string; externalNumber: string; partnerName: string }>(
+      await get(`/api/contracts/${done.id}`)
+    );
+    expect(contract).toMatchObject({ number: 'PC000002', externalNumber: 'P118317' });
+    const docs = await json<{ documents: { filename: string }[] }>(
+      await get(`/api/documents?objectType=contract&objectId=${done.id}`)
+    );
+    expect(docs.documents.map((d) => d.filename)).toEqual(['purchase_contract.pdf']);
+    const audit = await x.db.first<{ details: Record<string, unknown> }>(
+      "SELECT details FROM audit_log WHERE action = 'laimon.confirmed' AND object_id = $1",
+      [done.id]
+    );
+    expect(audit?.details).toMatchObject({
+      draftId,
+      kind: 'purchase_contract',
+      partner: {
+        chosenPartnerId: 'bp_glencore',
+        matched: 'matched',
+        matchedPartnerId: 'bp_glencore',
+      },
+    });
+    const page = await json<{ draft: { status: string; objectId: string } }>(
+      await get(`/api/laimon/drafts/${draftId}`)
+    );
+    expect(page.draft).toMatchObject({ status: 'confirmed', objectId: done.id });
+    // Twice is refused; a customer is not a vendor
+    expect((await post(`/api/laimon/drafts/${draftId}/confirm`, body)).status).toBe(400);
+    const second = await draftOf('purchase_contract');
+    const wrong = await post(`/api/laimon/drafts/${second}/confirm`, {
+      ...body,
+      partnerId: 'bp_traxys_fe',
+    });
+    expect(wrong.status).toBe(400);
+    // A refused confirmation leaves the draft open
+    expect(
+      (await json<{ draft: { status: string } }>(await get(`/api/laimon/drafts/${second}`))).draft
+        .status
+    ).toBe('draft');
+  });
+
+  it('proforma invoice, certificates and final invoice: linked, confirmed, settled (the H3, H5 and H6 flow)', async () => {
+    // H3: GLN-PI-2018-0412 is proposed against P118317 and its delivery
+    const pi = await draftOf('proforma_invoice');
+    const links = await json<{
+      result: {
+        status: string;
+        contract: { id: string };
+        delivery: { id: string };
+        reasons: string[];
+      };
+    }>(await get(`/api/laimon/drafts/${pi}/links`));
+    expect(links.result).toMatchObject({
+      status: 'proposed',
+      contract: { id: contractId },
+      delivery: { id: deliveryId },
+    });
+    expect(links.result.reasons.join(' ')).toContain('54917731');
+    const piDone = await post(
+      `/api/laimon/drafts/${pi}/confirm`,
+      invoiceBody('2185755.86', { postingDate: '2018-12-20' })
+    );
+    expect(piDone.status).toBe(201);
+    const piBody = await json<{ id: string; matchesDocument: Record<string, boolean> }>(piDone);
+    expect(piBody.matchesDocument).toEqual({ total: true, amountDue: true });
+    const piInvoice = await json<{ externalNumber: string; amountDue: string }>(
+      await get(`/api/invoices/${piBody.id}`)
+    );
+    expect(piInvoice).toMatchObject({
+      externalNumber: 'GLN-PI-2018-0412',
+      amountDue: '1967180.27',
+    });
+
+    // H5: CoI MM/52651, then CoA GLN-COA-2019-0052 on the same inspection
+    const coi = await draftOf('certificate_of_inspection');
+    const coiLinks = await json<{ result: { status: string; delivery: { id: string } } }>(
+      await get(`/api/laimon/drafts/${coi}/links`)
+    );
+    expect(coiLinks.result).toMatchObject({ status: 'proposed', delivery: { id: deliveryId } });
+    const coiDone = await post(`/api/laimon/drafts/${coi}/confirm`, {
+      deliveryId,
+      issuer: 'Alex Stewart',
+      issuedDate: '2018-12-20',
+      postingDate: '2018-12-20',
+    });
+    expect(coiDone.status).toBe(201);
+    const coa = await draftOf('certificate_of_analysis');
+    // The specimen has 20 lots, the delivery 2: Laimon's lots do not fit, nothing is written
+    const tooMany = await post(`/api/laimon/drafts/${coa}/confirm`, {
+      deliveryId,
+      issuer: 'Glencore',
+      issuedDate: '2019-01-10',
+      stageId: 'qs_fa',
+    });
+    expect(tooMany.status).toBe(400);
+    expect(JSON.stringify(await tooMany.json())).toContain('is not a lot of delivery');
+    const analyses = async () => json<{ analyses: unknown[] }>(await get('/api/analyses'));
+    expect((await analyses()).analyses).toHaveLength(0);
+    const coaDone = await post(`/api/laimon/drafts/${coa}/confirm`, {
+      deliveryId,
+      issuer: 'Glencore',
+      issuedDate: '2019-01-10',
+      stageId: 'qs_fa',
+      lots: [
+        { lotNo: 1, elements: [{ element: 'Ni', percentage: '38.26' }] },
+        { lotNo: 2, elements: [{ element: 'Ni', percentage: '38.26' }] },
+      ],
+    });
+    expect(coaDone.status).toBe(201);
+    expect((await analyses()).analyses).toHaveLength(2);
+    const certificates = await json<{
+      certificates: { kind: string; externalNumber: string; inspectionLotNumber: string }[];
+    }>(await get(`/api/certificates?contractId=${contractId}`));
+    expect(certificates.certificates.map((c) => `${c.kind} ${c.externalNumber}`)).toEqual([
+      'COI MM/52651',
+      'COI MM/52651',
+      'COA GLN-COA-2019-0052',
+      'COA GLN-COA-2019-0052',
+    ]);
+    expect(new Set(certificates.certificates.map((c) => c.inspectionLotNumber)).size).toBe(1);
+    const docs = await json<{ documents: { filename: string }[] }>(
+      await get(`/api/documents?objectType=delivery&objectId=${deliveryId}`)
+    );
+    expect(docs.documents.map((d) => d.filename).sort()).toEqual([
+      'certificate_of_analysis.pdf',
+      'certificate_of_inspection.pdf',
+    ]);
+
+    // H6: GLN-FI-2019-0187 settles GLN-PI-2018-0412
+    const fi = await draftOf('final_invoice');
+    const fiLinks = await json<{
+      result: { status: string; settles: { id: string }; delivery: { id: string } };
+    }>(await get(`/api/laimon/drafts/${fi}/links`));
+    expect(fiLinks.result).toMatchObject({
+      status: 'proposed',
+      settles: { id: piBody.id },
+      delivery: { id: deliveryId },
+    });
+    const fiDone = await post(
+      `/api/laimon/drafts/${fi}/confirm`,
+      invoiceBody('3084961.91', { settlesInvoiceId: piBody.id, invoiceDate: '2019-07-08' })
+    );
+    expect(fiDone.status).toBe(201);
+    const fiBody = await json<{ id: string; matchesDocument: Record<string, boolean> }>(fiDone);
+    expect(fiBody.matchesDocument).toEqual({ total: true, amountDue: true });
+    expect(await json(await get(`/api/invoices/${fiBody.id}`))).toMatchObject({
+      kind: 'final',
+      total: '3084961.91',
+      provisionalPaid: '1967180.27',
+      amountDue: '1117781.64',
+      settlesInvoiceId: piBody.id,
+    });
+    const audit = await x.db.first<{ details: { link: { agreed: boolean }; kind: string } }>(
+      "SELECT details FROM audit_log WHERE action = 'laimon.confirmed' AND object_id = $1",
+      [fiBody.id]
+    );
+    expect(audit?.details.kind).toBe('final_invoice');
+    expect(audit?.details.link.agreed).toBe(true);
+  });
+
+  it('asks instead of proposing when the document names no known contract', async () => {
+    const pi = await draftOf('proforma_invoice');
+    await x.db.execute('UPDATE contracts SET external_number = NULL WHERE id = $1', [contractId]);
+    const links = await json<{
+      result: {
+        status: string;
+        asking: string;
+        openContracts: { id: string }[];
+        openDeliveries: { id: string }[];
+      };
+    }>(await get(`/api/laimon/drafts/${pi}/links?partnerId=bp_glencore`));
+    expect(links.result).toMatchObject({ status: 'ask', asking: 'contract' });
+    expect(links.result.openContracts.map((c) => c.id)).toEqual([contractId]);
+    expect(links.result.openDeliveries.map((d) => d.id)).toEqual([deliveryId]);
+    // The user's answer settles it
+    const answered = await json<{ result: { status: string } }>(
+      await get(`/api/laimon/drafts/${pi}/links?contractId=${contractId}`)
+    );
+    expect(answered.result.status).toBe('proposed');
+  });
+
+  it('refuses drafts of other organisations, of other kinds and bodies that do not fit', async () => {
+    const pi = await draftOf('proforma_invoice');
+    await seedOrgWithUser(x.db, { orgId: 'org_b', orgName: 'B', userId: 'u2', email: 'b@x.test' });
+    const other = await signedInCookie(x.env, 'u2', 'org_b');
+    expect((await get(`/api/laimon/drafts/${pi}/links`, other)).status).toBe(404);
+    expect((await post(`/api/laimon/drafts/${pi}/confirm`, invoiceBody('1'), other)).status).toBe(
+      404
+    );
+    // A draft that fails to confirm stays open
+    expect(
+      (await post(`/api/laimon/drafts/${pi}/confirm`, { contractId: 'con_nope' })).status
+    ).toBe(400);
+    expect(
+      (await post(`/api/laimon/drafts/${pi}/confirm`, invoiceBody('1', { contractId: 'con_nope' })))
+        .status
+    ).toBe(400);
+    expect(
+      (await json<{ draft: { status: string } }>(await get(`/api/laimon/drafts/${pi}`))).draft
+        .status
+    ).toBe('draft');
+    // A company draft has no links
+    kindToRead = 'company';
+    const form = new FormData();
+    form.set('file', new File(['%PDF-1.7\nx'], 'c.pdf', { type: 'application/pdf' }));
+    const company = await json<{ draftId: string }>(
+      await call(x.app, x.env, 'POST', '/api/laimon/extract', { cookie: x.cookie, body: form })
+    );
+    expect((await get(`/api/laimon/drafts/${company.draftId}/links`)).status).toBe(404);
+  });
+});

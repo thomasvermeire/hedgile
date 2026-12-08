@@ -99,9 +99,11 @@ export function buildMenu(activeReferences: MetalReference[]): MenuItem[] {
           label: 'Hedging',
           icon: 'hedging',
           children: [
+            { id: 'process/hedging/lines', label: 'Hedging Lines', path: '/process/hedging' },
             entry('/process/hedging', 'Paper Transactions', true),
             entry('/process/hedging', 'Valuation Run'),
             entry('/process/hedging', 'Reporting'),
+            entry('/process/hedging', 'Strategic Inventory'),
           ],
         },
       ],
@@ -118,6 +120,7 @@ export function buildMenu(activeReferences: MetalReference[]): MenuItem[] {
       ],
     },
     { id: 'settings', label: 'Settings', icon: 'settings', path: '/settings' },
+    { id: 'claude', label: 'Claude', icon: 'claude', path: '/claude' },
   ];
 }
 

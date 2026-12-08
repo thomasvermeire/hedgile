@@ -27,3 +27,31 @@ export async function findMembership(
     [userId, organisationId]
   );
 }
+
+/**
+ * True when the membership is the admin named in deployment configuration: the configured email
+ * in the Hedgile organisation (the only place the bootstrap admin is created).
+ */
+export function isConfiguredAdmin(
+  organisationId: string,
+  email: string,
+  configuredAdminEmail: string | undefined
+): boolean {
+  return (
+    organisationId === HEDGILE_ORG_ID &&
+    configuredAdminEmail !== undefined &&
+    configuredAdminEmail.trim() !== '' &&
+    normaliseEmail(configuredAdminEmail) === normaliseEmail(email)
+  );
+}
+
+/** Every organisation the user belongs to, by name. */
+export async function listMembershipsOf(db: Db, userId: string): Promise<Membership[]> {
+  return db.query<Membership>(
+    `SELECT m.organisation_id AS "organisationId", o.name AS "organisationName", m.role AS role
+     FROM memberships m JOIN organisations o ON o.id = m.organisation_id
+     WHERE m.user_id = $1
+     ORDER BY o.name, m.organisation_id`,
+    [userId]
+  );
+}

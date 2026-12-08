@@ -1,0 +1,152 @@
+/**
+ * Hedging lines of a saved contract: the hook the contracts module calls after it writes a contract
+ * (and when lots arrive). It reads the contract's pricing lines (`pricing_lines`), works out the contained
+ * metal of each from the item's quality, and hands them to `generatePricingLines`. Idempotent: a pricing
+ * line whose QP and quantity did not change keeps its hedging lines.
+ */
+import type { Tenant } from '../tenancy/tenant.js';
+import { createLogger } from '../utils/logger.js';
+import { amount, div, toDecimalString } from '../units/decimal.js';
+import { convert, type Unit } from '../units/units.js';
+import { generatePricingLines, type GenerationOptions } from './hedging.server.js';
+import { containedMetalKg, type PricingInput } from './input.js';
+
+export interface SyncResult {
+  /** Pricing lines that now have hedging lines for their final QP. */
+  generated: string[];
+  /** Pricing lines that could not be split yet, with why (no quality for the metal, no calendar, ...). */
+  skipped: Array<{ pricingLineId: string; reason: string }>;
+}
+
+interface LineRow {
+  id: string;
+  itemId: string;
+  metal: string;
+  quantity: string;
+  unit: Unit;
+}
+
+interface QualityRow {
+  element: string;
+  percentage: string;
+  basis: 'NWW' | 'NDW';
+}
+
+const fraction = (percent: string) => div(amount(percent), amount('100'));
+
+/**
+ * Creates or refreshes the hedging lines of every pricing line of a contract. The QP counts from the
+ * contract's delivery date (its start date when it has none). Contained metal = quantity x (1 - H2O%) x
+ * metal% from the item's quality (the payable % is not applied here). When the item has lots, each lot
+ * keeps its own lines with the metal kg of its analysis, and what no lot holds yet stays without a lot.
+ */
+export async function syncHedgingLines(
+  tenant: Tenant,
+  contractId: string,
+  options: GenerationOptions = {}
+): Promise<SyncResult> {
+  const org = tenant.organisationId;
+  const contract = await tenant.db.first<{ startDate: string; deliveryDate: string | null }>(
+    `SELECT start_date AS "startDate", delivery_date AS "deliveryDate" FROM contracts
+      WHERE organisation_id = $1 AND id = $2`,
+    [org, contractId]
+  );
+  const result: SyncResult = { generated: [], skipped: [] };
+  if (!contract) return result;
+  const eventDate = contract.deliveryDate ?? contract.startDate;
+  const lines = await tenant.db.query<LineRow>(
+    `SELECT l.id, l.item_id AS "itemId", l.metal, trim_scale(l.quantity)::text AS quantity, l.unit
+       FROM pricing_lines l JOIN contract_items i ON i.id = l.item_id
+      WHERE l.organisation_id = $1 AND l.contract_id = $2 ORDER BY i.line_no, l.metal`,
+    [org, contractId]
+  );
+  for (const line of lines) {
+    try {
+      const input = await inputFor(tenant, line, eventDate);
+      if (typeof input === 'string') {
+        result.skipped.push({ pricingLineId: line.id, reason: input });
+        continue;
+      }
+      await generatePricingLines(tenant, [input], options);
+      result.generated.push(line.id);
+    } catch (error) {
+      result.skipped.push({
+        pricingLineId: line.id,
+        reason: error instanceof Error ? error.message : 'Unknown error',
+      });
+    }
+  }
+  return result;
+}
+
+/**
+ * Saving a contract (or booking a lot) creates or refreshes the hedging lines of its pricing lines. A
+ * pricing line that cannot be split yet (no calendar, no quality for its metal) is logged and left without
+ * hedging lines: the contract itself is saved, and the next save tries again.
+ */
+export async function hedgeContract(tenant: Tenant, contractId: string): Promise<void> {
+  const { skipped } = await syncHedgingLines(tenant, contractId);
+  for (const s of skipped) {
+    createLogger('warn').warn('Pricing line without hedging lines', { contractId, ...s });
+  }
+}
+
+/** The engine input of one pricing line, or the reason it cannot be built yet. */
+async function inputFor(
+  tenant: Tenant,
+  line: LineRow,
+  eventDate: string
+): Promise<PricingInput | string> {
+  const org = tenant.organisationId;
+  const metal = await tenant.db.first<{ symbol: string }>(
+    'SELECT symbol FROM metals WHERE organisation_id = $1 AND lower(name) = lower($2)',
+    [org, line.metal]
+  );
+  if (!metal) return `${line.metal} is not a metal of this organisation`;
+  const quality = await tenant.db.query<QualityRow>(
+    `SELECT element, trim_scale(percentage)::text AS percentage, basis FROM contract_item_quality
+      WHERE organisation_id = $1 AND item_id = $2`,
+    [org, line.itemId]
+  );
+  const element = quality.find((q) => q.element.toLowerCase() === metal.symbol.toLowerCase());
+  if (!element) return `The item has no ${metal.symbol} in its quality`;
+  const water = quality.find((q) => q.element === 'H2O');
+
+  const waterPct = fraction(water?.percentage ?? '0');
+  const metalPct = fraction(element.percentage);
+  const quantityKgProduct = convert(amount(line.quantity), line.unit, 'kg');
+  const quantityKgMetal = containedMetalKg({
+    quantityKgProduct,
+    waterPct,
+    metalPct,
+    metalBasis: element.basis,
+  });
+  if (!/[1-9]/.test(quantityKgMetal)) return `The contained ${metal.symbol} is zero`;
+
+  const lots = await tenant.db.query<{ lotId: string; kg: string }>(
+    `SELECT l.id AS "lotId", trim_scale(le.kg)::text AS kg
+       FROM lots l
+       JOIN deliveries d ON d.id = l.delivery_id AND d.organisation_id = l.organisation_id
+       JOIN call_offs co ON co.id = d.call_off_id AND co.organisation_id = l.organisation_id
+       JOIN lot_elements le ON le.lot_id = l.id AND le.organisation_id = l.organisation_id AND le.element = $3
+      WHERE l.organisation_id = $1 AND co.item_id = $2 AND le.kg > 0
+      ORDER BY l.number`,
+    [org, line.itemId, metal.symbol]
+  );
+  return {
+    pricingLineId: line.id,
+    quantityKgMetal,
+    eventDate,
+    ...(lots.length > 0
+      ? { lots: lots.map((l) => ({ lotId: l.lotId, quantityKgMetal: l.kg })) }
+      : {}),
+    quantityBasis: {
+      formula: 'quantity × (1 − H2O%) × metal%',
+      inputs: [
+        { name: 'quantity (kg)', value: toDecimalString(quantityKgProduct, 5) },
+        { name: 'H2O% (on NWW)', value: water?.percentage ?? '0' },
+        { name: `${metal.symbol}% (on ${element.basis})`, value: element.percentage },
+      ],
+    },
+  };
+}

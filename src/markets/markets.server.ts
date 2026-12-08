@@ -39,10 +39,11 @@ interface ReferenceRow {
   name: string;
   source: string;
   sourceType: MetalReferenceView['sourceType'];
+  priceUnit: MetalReferenceView['priceUnit'];
   active: boolean;
 }
 
-const referenceColumns = `id, metal_id AS "metalId", name, source, source_type AS "sourceType", active`;
+const referenceColumns = `id, metal_id AS "metalId", name, source, source_type AS "sourceType", price_unit AS "priceUnit", active`;
 
 /** Every metal of the organisation with its references; book metals first. */
 export async function listMetals(tenant: Tenant): Promise<MetalView[]> {
@@ -105,6 +106,24 @@ export async function metalUsage(tenant: Tenant, metalId: string): Promise<strin
       `It has active ${results.length === 1 ? 'reference' : 'references'}: ${results
         .map((r) => r.name)
         .join(', ')}.`
+    );
+  }
+  const prices = await tenant.db.first<{ n: number }>(
+    `SELECT COUNT(*)::int AS n FROM prices p JOIN metal_references r ON r.id = p.metal_reference_id
+     WHERE p.organisation_id = $1 AND r.metal_id = $2`,
+    [tenant.organisationId, metalId]
+  );
+  if (prices && prices.n > 0)
+    reasons.push(`It has ${prices.n} ${prices.n === 1 ? 'price' : 'prices'} (Market Data).`);
+  const priced = await tenant.db.first<{ n: number }>(
+    `SELECT COUNT(*)::int AS n FROM contract_pricing_conditions pc
+       JOIN metal_references r ON r.id = pc.metal_reference_id
+      WHERE pc.organisation_id = $1 AND r.metal_id = $2`,
+    [tenant.organisationId, metalId]
+  );
+  if (priced && priced.n > 0) {
+    reasons.push(
+      `It is priced in ${priced.n} contract ${priced.n === 1 ? 'condition' : 'conditions'}.`
     );
   }
   return reasons;
@@ -243,8 +262,8 @@ export async function addReference(
   const id = newId('ref');
   await tenant.db.batch([
     sql(
-      `INSERT INTO metal_references (id, organisation_id, metal, metal_id, name, source, source_type, active)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      `INSERT INTO metal_references (id, organisation_id, metal, metal_id, name, source, source_type, active, price_unit)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       id,
       tenant.organisationId,
       metal.name,
@@ -252,7 +271,8 @@ export async function addReference(
       input.name,
       input.source,
       input.sourceType,
-      input.active
+      input.active,
+      input.priceUnit ?? 'kg'
     ),
     auditStatement({
       organisationId: tenant.organisationId,
@@ -278,14 +298,16 @@ export async function updateReference(
   await assertReferenceNameFree(tenant, input.name, id);
   await tenant.db.batch([
     sql(
-      `UPDATE metal_references SET name = $1, source = $2, source_type = $3, active = $4
+      `UPDATE metal_references SET name = $1, source = $2, source_type = $3, active = $4,
+         price_unit = COALESCE($7, price_unit)
        WHERE organisation_id = $5 AND id = $6`,
       input.name,
       input.source,
       input.sourceType,
       input.active,
       tenant.organisationId,
-      id
+      id,
+      input.priceUnit ?? null
     ),
     auditStatement({
       organisationId: tenant.organisationId,
@@ -298,6 +320,7 @@ export async function updateReference(
           name: before.name,
           source: before.source,
           sourceType: before.sourceType,
+          priceUnit: before.priceUnit,
           active: before.active,
         },
         to: input,

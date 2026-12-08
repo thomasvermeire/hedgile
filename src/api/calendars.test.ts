@@ -55,7 +55,10 @@ describe('/api/calendars', () => {
     };
     expect(body.isAdmin).toBe(false);
     expect(body.calendars.find((c) => c.referenceId === LME)?.weekdays).toEqual([1, 2, 3, 4, 5]);
-    expect(body.calendars.find((c) => c.referenceId === MB)?.holidays).toEqual(['2019-04-19']);
+    expect(body.calendars.find((c) => c.referenceId === MB)?.holidays).toEqual([
+      '2018-12-26',
+      '2019-04-19',
+    ]);
 
     const other = await signedInCookie(ctx.env, 'u_b', 'org_b');
     const theirs = (await (await send('GET', '', undefined, other)).json()) as {

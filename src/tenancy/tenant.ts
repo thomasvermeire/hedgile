@@ -15,6 +15,8 @@ export interface Tenant {
   email: string;
   userName: string | null;
   role: Role;
+  /** Set when the request came through the Claude connector: audit and provenance record it. */
+  via?: 'claude';
 }
 
 export class ForbiddenError extends Error {

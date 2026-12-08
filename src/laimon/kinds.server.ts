@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import {
+  certificateOfAnalysisKindInfo,
+  certificateOfInspectionKindInfo,
   companyKindInfo,
+  finalInvoiceKindInfo,
+  proformaInvoiceKindInfo,
+  purchaseContractKindInfo,
   type DraftFields,
   type ExtractedField,
   type ExtractionKindInfo,
@@ -29,8 +34,36 @@ export const companyKind: ExtractionKind = {
   }),
 };
 
+const DOCUMENT_RULES =
+  'Copy every figure exactly as printed (keep the thousands separators and decimals); never round, convert or calculate. Currency is the ISO code.';
+
+function documentKind(info: ExtractionKindInfo, what: string): ExtractionKind {
+  return {
+    ...info,
+    instructions: `Read the ${what}. ${DOCUMENT_RULES}`,
+    schema: z.object(Object.fromEntries(Object.keys(info.fields).map((f) => [f, extractedField]))),
+  };
+}
+
+export const purchaseContractKind = documentKind(purchaseContractKindInfo, 'purchase contract');
+export const proformaInvoiceKind = documentKind(proformaInvoiceKindInfo, 'proforma invoice');
+export const certificateOfInspectionKind = documentKind(
+  certificateOfInspectionKindInfo,
+  'certificate of inspection'
+);
+export const certificateOfAnalysisKind = documentKind(
+  certificateOfAnalysisKindInfo,
+  'certificate of analysis'
+);
+export const finalInvoiceKind = documentKind(finalInvoiceKindInfo, 'final invoice');
+
 export const serverExtractionKinds: Record<string, ExtractionKind> = {
   [companyKind.id]: companyKind,
+  [purchaseContractKind.id]: purchaseContractKind,
+  [proformaInvoiceKind.id]: proformaInvoiceKind,
+  [certificateOfInspectionKind.id]: certificateOfInspectionKind,
+  [certificateOfAnalysisKind.id]: certificateOfAnalysisKind,
+  [finalInvoiceKind.id]: finalInvoiceKind,
 };
 
 /** Keep confidence within 0-1 and empty strings as null, whatever the model returned. */

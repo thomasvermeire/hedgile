@@ -9,7 +9,7 @@ describe('buildMenu', () => {
   const menu = buildMenu([{ id: 'ref_lme_ni_cash', name: 'LME Nickel Cash' }]);
 
   it('has the top level in the spec order', () => {
-    expect(labels(menu)).toEqual(['Market Data', 'Process', 'Master Data', 'Settings']);
+    expect(labels(menu)).toEqual(['Market Data', 'Process', 'Master Data', 'Settings', 'Claude']);
   });
 
   it('lists one Metals entry per active reference, and Currencies locked', () => {
@@ -43,7 +43,13 @@ describe('buildMenu', () => {
       'Invoices (locked)',
     ]);
     expect(shape('Quality')).toEqual(['Inspection lots', 'Analysis', 'Certificates of Analysis']);
-    expect(shape('Hedging')).toEqual(['Paper Transactions (locked)', 'Valuation Run', 'Reporting']);
+    expect(shape('Hedging')).toEqual([
+      'Hedging Lines',
+      'Paper Transactions (locked)',
+      'Valuation Run',
+      'Reporting',
+      'Strategic Inventory',
+    ]);
   });
 
   it('has the Master Data entries in order', () => {

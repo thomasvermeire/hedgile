@@ -1,4 +1,4 @@
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeftRight } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Lock } from '../ui/Lock';
 import {
@@ -6,6 +6,7 @@ import {
   directionLabels,
   type Connection,
   type ConnectionGroup,
+  type Direction,
   type LockedSection,
 } from './locked-content';
 
@@ -16,6 +17,16 @@ export function LockBanner({ children }: { children: ReactNode }) {
       <Lock label="Locked" />
       <p>{children}</p>
     </div>
+  );
+}
+
+/** The orange "Coming later" badge with a lock, shown next to the title of a locked page. */
+export function ComingLaterBadge() {
+  return (
+    <span className="badge badge--later">
+      <Lock label="Locked" />
+      Coming later
+    </span>
   );
 }
 
@@ -32,58 +43,59 @@ export function LockedCard({ section }: { section: LockedSection }) {
   );
 }
 
-const lockedHint = 'Locked: available when connections are built';
+/** Columns in reading order: into Hedgile, both ways, from Hedgile. */
+const directionOrder: Direction[] = ['inbound', 'both', 'outbound'];
 
-function DisabledIcon({ label, children }: { label: string; children: ReactNode }) {
+function FlowColumn({ direction, flows }: { direction: Direction; flows: Connection[] }) {
   return (
-    <button type="button" className="icon-button" disabled aria-label={label} title={lockedHint}>
-      {children}
-    </button>
-  );
-}
-
-function ConnectionCard({ connection }: { connection: Connection }) {
-  return (
-    <li className="card locked-connection">
-      <div className="card__body">
-        <h3 className="card__title">{connection.name}</h3>
-        <p className="locked-connection__direction">
-          <span aria-hidden="true">{directionArrows[connection.direction]}</span>{' '}
-          <span data-testid="direction">{directionLabels[connection.direction]}</span>
-        </p>
-        <p className="card__subtitle">{connection.purpose}</p>
-        <span className="badge badge--inactive">Inactive</span>
-      </div>
-      <div className="locked-connection__actions">
-        <DisabledIcon label={`Edit ${connection.name}`}>
-          <Pencil aria-hidden="true" size={16} />
-        </DisabledIcon>
-        <DisabledIcon label={`Delete ${connection.name}`}>
-          <Trash2 aria-hidden="true" size={16} />
-        </DisabledIcon>
-      </div>
-    </li>
-  );
-}
-
-/** One group of connections: locked create icon in the header, locked edit/delete on each card. */
-export function ConnectionGroupCard({ group }: { group: ConnectionGroup }) {
-  return (
-    <section className="locked-card" aria-label={group.title}>
-      <header className="locked-card__header">
-        <h2>{group.title}</h2>
-        <Lock label={`${group.title} connections are locked`} />
-        <span className="locked-card__spacer" />
-        <DisabledIcon label={`Create ${group.title} connection`}>
-          <Plus aria-hidden="true" size={18} />
-        </DisabledIcon>
-      </header>
-      <p className="muted">{group.explanation}</p>
-      <ul className="card-list__grid">
-        {group.connections.map((c) => (
-          <ConnectionCard key={c.id} connection={c} />
+    <section className="flow-column" aria-label={directionLabels[direction]}>
+      <h3 className="flow-column__title">
+        <span aria-hidden="true">{directionArrows[direction]}</span> {directionLabels[direction]}
+      </h3>
+      <ul className="flow-column__list">
+        {flows.map((c) => (
+          <li key={c.id}>
+            <strong>{c.name}</strong>
+            <p className="muted">{c.purpose}</p>
+          </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+/** The small "Your ERP <-> Hedgile" diagram of the ERP card. */
+function ErpDiagram() {
+  return (
+    <p className="flow-diagram" aria-label="Your ERP and Hedgile exchange data both ways">
+      <span className="flow-diagram__node">Your ERP</span>
+      <ArrowLeftRight aria-hidden="true" size={18} />
+      <span className="flow-diagram__node flow-diagram__node--brand">Hedgile</span>
+    </p>
+  );
+}
+
+/**
+ * One group of connections, its flows in columns by direction. Read-only while Connections is
+ * locked: no edit, delete or add buttons and no status badges.
+ */
+export function ConnectionGroupCard({ group }: { group: ConnectionGroup }) {
+  const columns = directionOrder
+    .map((direction) => ({
+      direction,
+      flows: group.connections.filter((c) => c.direction === direction),
+    }))
+    .filter((c) => c.flows.length > 0);
+  return (
+    <section className="panel-card" aria-label={group.title}>
+      <h2>{group.title}</h2>
+      <p className="muted">{group.explanation}</p>
+      {group.id === 'erp' && <ErpDiagram />}
+      <div className="flow-columns">
+        {columns.map((c) => (
+          <FlowColumn key={c.direction} direction={c.direction} flows={c.flows} />
+        ))}
+      </div>
     </section>
   );
 }

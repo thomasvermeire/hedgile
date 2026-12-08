@@ -51,6 +51,18 @@ describe('/api/parameters', () => {
     expect(body.isAdmin).toBe(false);
     expect(body.parameters).toEqual([
       expect.objectContaining({ key: KEY, value: '5', unit: '%', history: [] }),
+      expect.objectContaining({
+        key: 'receipt_deviation_threshold_pct',
+        value: '10',
+        unit: '%',
+        history: [],
+      }),
+      expect.objectContaining({
+        key: 'price_outlier_threshold_pct',
+        value: '10',
+        unit: '%',
+        history: [],
+      }),
     ]);
   });
 

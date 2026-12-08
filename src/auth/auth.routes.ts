@@ -133,8 +133,8 @@ auth.get('/callback', async (c) => {
     });
     deleteCookie(c, cookieName, { path: '/auth' });
     if (!result.ok) {
-      logger.info('LaimonID sign-in refused: no access', { subject: claims.subject });
-      return c.redirect('/auth/signed-out?reason=no-access', 302);
+      logger.info(`LaimonID sign-in refused: ${result.reason}`, { subject: claims.subject });
+      return c.redirect(`/auth/signed-out?reason=${result.reason}`, 302);
     }
     await writeSession(c, {
       userId: result.userId,
