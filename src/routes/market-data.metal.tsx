@@ -10,6 +10,7 @@ import { PriceAverages } from '../prices/PriceAverages';
 import { PriceChart } from '../prices/PriceChart';
 import { PriceEntryRow } from '../prices/PriceEntryRow';
 import { PriceFilePanel } from '../prices/PriceFilePanel';
+import { RunValuationOffer } from '../prices/RunValuationOffer';
 import { PriceSourceInfo } from '../prices/PriceSourceInfo';
 import { PriceTable } from '../prices/PriceTable';
 import type { PricePage, UploadReport } from '../prices/types';
@@ -27,6 +28,8 @@ type ActionResult = {
   kind: 'entry' | 'upload';
   errors: Partial<Record<string, string>>;
   report?: UploadReport;
+  /** The price that was just saved: the date offered as run date for a valuation run. */
+  saved?: { date: string; postingDate: string };
 };
 
 export async function action({ request, params }: ActionFunctionArgs): Promise<ActionResult> {
@@ -50,7 +53,13 @@ export async function action({ request, params }: ActionFunctionArgs): Promise<A
     `/market-data/metals/${encodeURIComponent(referenceId)}/prices`,
     { date: text('date'), value: text('value'), postingDate: text('postingDate') }
   );
-  return { kind: 'entry', errors: result.ok ? {} : result.errors };
+  return result.ok
+    ? {
+        kind: 'entry',
+        errors: {},
+        saved: { date: text('date'), postingDate: text('postingDate') },
+      }
+    : { kind: 'entry', errors: result.errors };
 }
 
 export const handle = { title: 'Metal · Market Data · Hedgile' };
@@ -97,6 +106,13 @@ export default function MetalReference() {
           />
         }
       />
+      {actionData?.kind === 'entry' && actionData.saved ? (
+        <RunValuationOffer
+          key={`${actionData.saved.date}-${actionData.saved.postingDate}`}
+          date={actionData.saved.date}
+          postingDate={actionData.saved.postingDate}
+        />
+      ) : null}
       <PriceAverages averages={page.averages} unitLabel={page.unitLabel} />
       <PriceFilePanel
         referenceId={reference.id}
