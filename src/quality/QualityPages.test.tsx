@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { createMemoryRouter, RouterProvider, useLoaderData } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { Certificate } from './analysis';
 import { AnalysesPage, CertificatesPage, InspectionLotsPage } from './QualityPages';
 
 afterEach(cleanup);
@@ -58,5 +59,55 @@ describe('Quality form controls', () => {
     expect(select.closest('label')).toBeNull();
     expect(select.tagName).toBe('SELECT');
     expect(input.tagName).toBe('INPUT');
+  });
+});
+
+describe('Certificates empty and loading states', () => {
+  it('AC1: an empty list shows "No certificates yet"', () => {
+    renderAt(<CertificatesPage certificates={[]} lots={[]} inspectionLots={[]} analyses={[]} />);
+    expect(screen.getByText('No certificates yet')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('AC2: the empty message points to the "+ New certificate" button', () => {
+    renderAt(<CertificatesPage certificates={[]} lots={[]} inspectionLots={[]} analyses={[]} />);
+    expect(screen.getByText(/\+ New certificate/)).toBeInTheDocument();
+  });
+
+  it('AC3: a loading message shows while the page data is being fetched', async () => {
+    let release: (() => void) | undefined;
+    let calls = 0;
+    function Page() {
+      const data = useLoaderData() as { certificates: Certificate[] };
+      return (
+        <CertificatesPage
+          certificates={data.certificates}
+          lots={[]}
+          inspectionLots={[]}
+          analyses={[]}
+        />
+      );
+    }
+    const router = createMemoryRouter([
+      {
+        path: '/',
+        Component: Page,
+        loader: async () => {
+          calls += 1;
+          if (calls > 1) await new Promise<void>((resolve) => (release = resolve));
+          return { certificates: [] };
+        },
+      },
+    ]);
+    render(<RouterProvider router={router} />);
+    await screen.findByText('No certificates yet');
+    expect(screen.queryByRole('status')).toBeNull();
+    await act(async () => {
+      void router.navigate('/?page=2');
+    });
+    expect(await screen.findByRole('status')).toHaveTextContent('Loading certificates');
+    expect(screen.queryByText('No certificates yet')).toBeNull();
+    await act(async () => release?.());
+    await waitFor(() => expect(screen.getByText('No certificates yet')).toBeInTheDocument());
   });
 });

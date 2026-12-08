@@ -1,4 +1,4 @@
-import { Form } from 'react-router';
+import { Form, useNavigation } from 'react-router';
 import type { Delivery, Lot } from '../deliveries/deliveries';
 import { Heading, Select, SubmitButton, useErrors, useTestMode } from '../deliveries/ProcessPages';
 import { isBackdated, today } from '../posting/dates';
@@ -203,36 +203,48 @@ export function CertificatesPage({
 }) {
   const errors = useErrors();
   const testMode = useTestMode();
+  const loading = useNavigation().state === 'loading';
   return (
     <>
       <Heading direction="quality" title="Certificates of Analysis" />
-      <table className="process-table">
-        <thead>
-          <tr>
-            <th>Certificate</th>
-            <th>Kind</th>
-            <th>Inspection lot</th>
-            <th>Lot</th>
-            <th>Issuer</th>
-            <th>Issued</th>
-          </tr>
-        </thead>
-        <tbody>
-          {certificates.map((c) => (
-            <tr
-              key={c.id}
-              className={rowClassName({ backtrading: isBackdated(c.postingDate, c.systemDate) })}
-            >
-              <td>{c.number}</td>
-              <td>{certificateKindLabels[c.kind]}</td>
-              <td>{c.inspectionLotNumber}</td>
-              <td>{c.lotNumber}</td>
-              <td>{c.issuer}</td>
-              <td>{c.issuedDate}</td>
+      {loading ? (
+        <p className="muted" role="status">
+          Loading certificates…
+        </p>
+      ) : certificates.length === 0 ? (
+        <div className="empty-state">
+          <p>No certificates yet</p>
+          <p className="muted">Add the first one with the “+ New certificate” button.</p>
+        </div>
+      ) : (
+        <table className="process-table">
+          <thead>
+            <tr>
+              <th>Certificate</th>
+              <th>Kind</th>
+              <th>Inspection lot</th>
+              <th>Lot</th>
+              <th>Issuer</th>
+              <th>Issued</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {certificates.map((c) => (
+              <tr
+                key={c.id}
+                className={rowClassName({ backtrading: isBackdated(c.postingDate, c.systemDate) })}
+              >
+                <td>{c.number}</td>
+                <td>{certificateKindLabels[c.kind]}</td>
+                <td>{c.inspectionLotNumber}</td>
+                <td>{c.lotNumber}</td>
+                <td>{c.issuer}</td>
+                <td>{c.issuedDate}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
       <Form method="post" className="panel-form">
         <h2>New certificate</h2>
         <Select
