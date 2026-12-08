@@ -11,6 +11,8 @@ export interface HedgileIds {
   deliveryId: string;
   lotId: string;
   runId: string;
+  /** An uploaded, unread document of Hedgile. */
+  documentId: string;
 }
 
 export type Probe = Record<string, unknown>;
@@ -41,12 +43,27 @@ export function toolProbes(ids: HedgileIds): Record<string, Probe[]> {
     list_valuation_runs: [{}],
     get_metal_report: [{}, { runId: ids.runId }],
     list_document_kinds: [{}],
+    list_documents: [{}],
+    get_document: [{ documentId: ids.documentId }],
     ...writeProbes(ids),
   };
 }
 
 /** Probes of the write tools: against Hedgile's ids they must fail; with own data they write in the caller's own organisation. */
 function writeProbes(ids: HedgileIds): Record<string, Probe[]> {
+  const draftFields = Object.fromEntries(
+    [
+      'invoiceNumber',
+      'invoiceDate',
+      'seller',
+      'sellerReference',
+      'contractNumber',
+      'currency',
+      'totalAmount',
+      'advancePercent',
+      'amountDue',
+    ].map((name) => [name, { value: null, confidence: 0, evidence: null }])
+  );
   return {
     create_partner: [{ role: 'vendor', partner: { name: 'Rival Vendor' } }],
     update_partner: [{ partnerId: 'bp_glencore', partner: { name: 'Hijacked' } }],
@@ -115,20 +132,13 @@ function writeProbes(ids: HedgileIds): Record<string, Probe[]> {
     create_document_draft: [
       {
         kind: 'proforma_invoice',
+        documentId: ids.documentId,
+        fields: draftFields,
+      },
+      {
+        kind: 'proforma_invoice',
         fileName: 'rival.pdf',
-        fields: Object.fromEntries(
-          [
-            'invoiceNumber',
-            'invoiceDate',
-            'seller',
-            'sellerReference',
-            'contractNumber',
-            'currency',
-            'totalAmount',
-            'advancePercent',
-            'amountDue',
-          ].map((name) => [name, { value: null, confidence: 0, evidence: null }])
-        ),
+        fields: draftFields,
       },
     ],
     set_parameter: [{ key: 'three_way_match_tolerance_pct', value: 1 }],

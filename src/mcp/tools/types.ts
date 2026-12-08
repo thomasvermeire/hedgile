@@ -22,9 +22,29 @@ export interface UserContext {
 /** What an organisation tool gets: the caller's tenant (same checks as the browser; audit and provenance say via Claude). */
 export interface OrgContext extends UserContext {
   tenant: Tenant;
+  /** The R2 bucket of the Worker (uploaded documents). */
+  bucket: R2Bucket;
   /** Run work after the answer (valuation runs); awaited when the platform has no way to defer it. */
   runInBackground: (task: () => Promise<unknown>) => Promise<void>;
 }
+
+/** An extra item of the tool result's `content` (MCP spec: text, or an embedded resource such as a PDF). */
+export type ExtraContent =
+  | { type: 'text'; text: string }
+  | { type: 'resource'; resource: { uri: string; mimeType: string; blob: string } };
+
+/**
+ * A tool result that carries more than structured data: `content` is the extra items (what the model
+ * reads), `structured` stays small and is what `structuredContent` holds.
+ */
+export class ContentResult {
+  constructor(
+    readonly structured: Record<string, unknown>,
+    readonly content: ExtraContent[]
+  ) {}
+}
+
+type ToolOutput = Record<string, unknown> | ContentResult;
 
 interface ToolBase {
   name: string;
@@ -38,11 +58,11 @@ interface ToolBase {
 export type McpTool =
   | (ToolBase & {
       scope: 'user';
-      execute(ctx: UserContext, args: unknown): Promise<Record<string, unknown>>;
+      execute(ctx: UserContext, args: unknown): Promise<ToolOutput>;
     })
   | (ToolBase & {
       scope: 'organisation';
-      execute(ctx: OrgContext, args: unknown): Promise<Record<string, unknown>>;
+      execute(ctx: OrgContext, args: unknown): Promise<ToolOutput>;
     });
 
 /** A tool failure Claude should read and act on (wrong input, not allowed, not found). */
@@ -87,7 +107,7 @@ function jsonSchema(schema: z.ZodObject): Record<string, unknown> {
 /** A tool that works in one organisation: the arguments are checked with Zod, then `run` gets the tenant. */
 export function organisationTool<S extends z.ZodObject>(
   def: Definition<S> & {
-    run: (ctx: OrgContext, input: z.output<S>) => Promise<Record<string, unknown>>;
+    run: (ctx: OrgContext, input: z.output<S>) => Promise<ToolOutput>;
   }
 ): McpTool {
   const schema = schemaOf(def.input, true);

@@ -5,12 +5,102 @@
  * certificate itself, and no AI key of Hedgile's is involved.
  */
 import { z } from 'zod';
-import { createClaudeDraft } from '../../laimon/drafts.server.js';
+import {
+  createClaudeDraft,
+  getUnreadDocument,
+  listUnreadDocuments,
+  UNREAD_KIND,
+} from '../../laimon/drafts.server.js';
 import { DOCUMENT_RULES, documentExtractionKinds } from '../../laimon/kinds.server.js';
 import { referencesFromDraft } from '../../linking/draft-references.js';
 import { partnerChoices, proposeLinks } from '../../linking/linking.server.js';
 import { urls } from '../urls.js';
-import { organisationTool, ToolError, userTool } from './types.js';
+import { paginate, pageFields } from './paging.js';
+import { ContentResult, organisationTool, ToolError, userTool } from './types.js';
+
+import type { Tenant } from '../../tenancy/tenant.js';
+
+/** An uploaded document that is still waiting to be read, or a clear refusal. */
+async function requireUnreadDocument(tenant: Tenant, documentId: string) {
+  const document = await getUnreadDocument(tenant, documentId);
+  if (!document) throw new ToolError(`There is no document ${documentId} in this organisation`);
+  if (document.status !== 'draft') {
+    throw new ToolError(`Document ${documentId} was already ${document.status}`);
+  }
+  if (document.kind !== UNREAD_KIND) {
+    throw new ToolError(`Document ${documentId} was already read into a draft`);
+  }
+  return document;
+}
+
+export const listDocumentsTool = organisationTool({
+  name: 'list_documents',
+  title: 'Documents the person uploaded in Hedgile, not read yet',
+  description:
+    'The PDFs people uploaded on the New document page of Hedgile that nobody has read yet (id, filename, who uploaded it, when, url). Fetch one with get_document, read it, then call create_document_draft with its documentId.',
+  readOnly: true,
+  input: z.object({ ...pageFields }),
+  run: async (ctx, input) => {
+    const page = paginate(await listUnreadDocuments(ctx.tenant), input);
+    return {
+      ...page,
+      items: page.items.map((d) => ({
+        id: d.id,
+        filename: d.filename,
+        size: d.size,
+        uploadedBy: d.uploadedBy,
+        uploadedAt: d.uploadedAt,
+        url: urls(ctx.baseUrl).draft(d.id),
+      })),
+    };
+  },
+});
+
+function base64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+export const getDocumentTool = organisationTool({
+  name: 'get_document',
+  title: 'Fetch an uploaded PDF to read it',
+  description:
+    'Fetch the PDF of an uploaded document (documentId from list_documents or from the person). The PDF comes back as an embedded resource (application/pdf) in the result: read it, then call list_document_kinds and create_document_draft with this documentId.',
+  readOnly: true,
+  input: z.object({ documentId: z.string().trim().min(1) }),
+  run: async (ctx, input) => {
+    const document = await requireUnreadDocument(ctx.tenant, input.documentId);
+    const object = document.r2Key ? await ctx.bucket.get(document.r2Key) : null;
+    if (!object) throw new ToolError(`The PDF of document ${document.id} is not stored`);
+    const bytes = new Uint8Array(await new Response(object.body).arrayBuffer());
+    return new ContentResult(
+      {
+        id: document.id,
+        filename: document.filename,
+        size: bytes.byteLength,
+        kindsHint: documentExtractionKinds.map((k) => k.id),
+        url: urls(ctx.baseUrl).draft(document.id),
+      },
+      [
+        {
+          type: 'text',
+          text: `Document ${document.id}: ${document.filename} (${bytes.byteLength} bytes), the PDF is attached to this result. Next: read it, call list_document_kinds, then create_document_draft with documentId "${document.id}", the kind and every field.`,
+        },
+        {
+          type: 'resource',
+          resource: {
+            uri: `hedgile://documents/${document.id}`,
+            mimeType: 'application/pdf',
+            blob: base64(bytes),
+          },
+        },
+      ]
+    );
+  },
+});
 
 export const listDocumentKindsTool = userTool({
   name: 'list_document_kinds',
@@ -46,7 +136,21 @@ export const createDocumentDraftTool = organisationTool({
   readOnly: false,
   input: z.object({
     kind: z.string().trim().min(1),
-    fileName: z.string().trim().min(1).max(200).describe("The PDF's file name."),
+    fileName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe("The PDF's file name (needed without documentId)."),
+    documentId: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe(
+        'An uploaded document from list_documents: its draft is filled and its PDF is already attached.'
+      ),
     fields: z.record(z.string(), readField),
   }),
   run: async (ctx, input) => {
@@ -70,7 +174,15 @@ export const createDocumentDraftTool = organisationTool({
         ].join('\n')
       );
     }
-    const draft = await createClaudeDraft(ctx.tenant, kind, input.fileName, input.fields);
+    if (input.documentId) await requireUnreadDocument(ctx.tenant, input.documentId);
+    else if (!input.fileName) throw new ToolError('fileName: give the name of the PDF');
+    const draft = await createClaudeDraft(
+      ctx.tenant,
+      kind,
+      input.fileName ?? '',
+      input.fields,
+      input.documentId
+    );
     const refs = referencesFromDraft(kind.id, draft.fields);
     const links = refs ? await proposeLinks(ctx.tenant, refs) : null;
     return {
@@ -82,7 +194,10 @@ export const createDocumentDraftTool = organisationTool({
       ...(links?.status === 'ask' && links.asking === 'partner'
         ? { partners: await partnerChoices(ctx.tenant) }
         : {}),
-      next: 'Tell the person to open the link, check the values, attach the PDF and confirm. Nothing is created until they confirm.',
+      pdfAttached: input.documentId !== undefined,
+      next: input.documentId
+        ? 'Tell the person to open the link, check the values and confirm: the PDF they uploaded is already attached. Nothing is created until they confirm.'
+        : 'Tell the person to open the link, check the values, attach the PDF and confirm. Nothing is created until they confirm.',
     };
   },
 });

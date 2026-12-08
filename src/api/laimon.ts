@@ -12,6 +12,9 @@ import {
   confirmCompanyDraft,
   createDraft,
   discardDraft,
+  listUnreadDocuments,
+  uploadDocument,
+  UNREAD_KIND,
   DraftClosedError,
   DraftFileMissingError,
   getDraft,
@@ -113,9 +116,45 @@ api.post('/extract', async (c) => {
 
 api.get('/drafts/:id', async (c) => {
   const draft = await getDraft(c.var.tenant, c.req.param('id'));
+  if (draft?.kind === UNREAD_KIND) {
+    return c.json({ draft, kindLabel: 'Uploaded document, not read yet', fieldLabels: {} });
+  }
   const kind = draft ? extractionKinds[draft.kind] : undefined;
   if (!draft || !kind) return c.json({ error: 'not_found' }, 404);
   return c.json({ draft, kindLabel: kind.label, fieldLabels: kind.fields });
+});
+
+/** The documents uploaded and still waiting for Claude (newest first), for the New document page. */
+api.get('/documents', async (c) => {
+  const documents = await listUnreadDocuments(c.var.tenant);
+  return c.json({
+    documents: documents.map(({ id, filename, size, uploadedBy, userId, uploadedAt }) => ({
+      id,
+      filename,
+      size,
+      uploadedBy,
+      uploadedByYou: userId === c.var.tenant.userId,
+      uploadedAt,
+    })),
+  });
+});
+
+/**
+ * New document: the person uploads a PDF once (multipart `file`). It is stored unread; Claude fetches it
+ * through the connector (list_documents, get_document) and drafts it. Needs no Anthropic key.
+ */
+api.post('/documents', async (c) => {
+  const form = await c.req.formData().catch(() => null);
+  const file = form?.get('file');
+  if (!(file instanceof File)) {
+    return c.json({ error: 'invalid', issues: { file: 'Choose a PDF to upload' } }, 400);
+  }
+  try {
+    const document = await uploadDocument(c.var.tenant, c.env.ATTACHMENTS, file);
+    return c.json({ id: document.id, filename: document.filename }, 201);
+  } catch (error) {
+    return laimonError(c, error, 'store this document');
+  }
 });
 
 /**

@@ -429,6 +429,8 @@ describe('Claude write tools: what Claude cannot do', () => {
         'list_valuation_runs',
         'get_metal_report',
         'list_document_kinds',
+        'list_documents',
+        'get_document',
         'create_partner',
         'update_partner',
         'create_material',

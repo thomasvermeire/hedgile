@@ -1122,6 +1122,7 @@ describe('AC6 organisation isolation', () => {
       deliveryId: 'd',
       lotId: 'l',
       runId: 'r',
+      documentId: 'drf_x',
     });
     expect(allTools.filter((tool) => !probes[tool.name]).map((tool) => tool.name)).toEqual([]);
   });

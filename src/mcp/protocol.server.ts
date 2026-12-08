@@ -8,7 +8,7 @@ import { loadTenant } from '../tenancy/access-check.server.js';
 import type { Logger } from '../utils/logger.js';
 import { describeToolError } from './errors.js';
 import { allTools } from './tools/index.js';
-import type { McpTool, OrgContext, Principal } from './tools/types.js';
+import { ContentResult, type McpTool, type OrgContext, type Principal } from './tools/types.js';
 import { viaClaude } from './via.server.js';
 
 export const SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'] as const;
@@ -22,7 +22,7 @@ export const SERVER_INSTRUCTIONS = [
   'Every record carries a `url` a person can open in Hedgile: give it when you mention a record.',
   'Dates are ISO (YYYY-MM-DD). A price is KNOWN when published for the asked date and LAST_KNOWN when an earlier price stands in for it.',
   'Admin-only settings stay admin-only. You cannot delete, archive, disable or export anything and you cannot change roles.',
-  'When the person gives you a document to put in Hedgile (a PDF in the chat), call list_document_kinds, read the document yourself, call create_document_draft with every field and give the person the link: they check the values, attach the PDF and confirm. You never create the contract, invoice or certificate yourself.',
+  'When the person refers to a document they uploaded in Hedgile (New document), use list_documents and get_document to fetch the PDF, read it, call list_document_kinds, then create_document_draft with its documentId and every field, and give the person the link: they check the values and confirm. When the person attaches the PDF in the chat instead, call list_document_kinds, read it, call create_document_draft without documentId and tell them to attach the PDF on the draft page before confirming. You never create the contract, invoice or certificate yourself.',
   'If the person belongs to more than one organisation, pass organisationId (whoami lists them).',
   'Call get_help before guessing how Hedgile works, what a figure means or why something cannot be done.',
 ].join('\n');
@@ -54,6 +54,7 @@ export interface McpHost {
   now: () => Date;
   logger: Logger;
   runInBackground: (task: () => Promise<unknown>) => Promise<void>;
+  bucket: R2Bucket;
   /** Defaults to every tool; tests pass a subset. */
   tools?: McpTool[];
 }
@@ -69,7 +70,11 @@ function isRequestShape(message: unknown): message is JsonRpcRequest {
 }
 
 /** The tool's result as MCP wants it: structured content plus a text copy for clients that only read text. */
-function toolResult(value: Record<string, unknown>) {
+function toolResult(output: Record<string, unknown> | ContentResult) {
+  if (output instanceof ContentResult) {
+    return { content: output.content, structuredContent: output.structured };
+  }
+  const value = output;
   return {
     content: [{ type: 'text', text: JSON.stringify(value, null, 2) }],
     structuredContent: value,
@@ -131,6 +136,7 @@ async function callTool(host: McpHost, params: unknown) {
       ...base,
       tenant: viaClaude(access.tenant),
       runInBackground: host.runInBackground,
+      bucket: host.bucket,
     };
     return toolResult(await tool.execute(ctx, body.arguments));
   } catch (error) {
