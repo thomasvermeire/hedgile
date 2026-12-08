@@ -106,11 +106,45 @@ export async function createClaudeDraft(
   tenant: Tenant,
   kind: ExtractionKind,
   fileName: string,
-  rawFields: Record<string, ExtractedField>
+  rawFields: Record<string, ExtractedField>,
+  documentId?: string
 ): Promise<{ id: string; filename: string; fields: DraftFields }> {
+  const fields = normaliseFields(kind, rawFields);
+  if (documentId) {
+    // The person uploaded the PDF in Hedgile: fill that document's draft, the file is already there.
+    const document = await getUnreadDocument(tenant, documentId);
+    if (!document || document.status !== 'draft' || document.kind !== UNREAD_KIND) {
+      throw new DraftClosedError();
+    }
+    await tenant.db.batch([
+      sql(
+        `UPDATE extraction_drafts SET kind = $1, fields = $2
+          WHERE organisation_id = $3 AND id = $4 AND status = 'draft' AND kind = $5`,
+        kind.id,
+        JSON.stringify(fields),
+        tenant.organisationId,
+        documentId,
+        UNREAD_KIND
+      ),
+      auditStatement({
+        organisationId: tenant.organisationId,
+        userId: tenant.userId,
+        action: 'laimon.extracted',
+        objectType: 'extraction_draft',
+        objectId: documentId,
+        details: {
+          kind: kind.id,
+          filename: document.filename,
+          model: null,
+          source: 'claude',
+          fields,
+        },
+      }),
+    ]);
+    return { id: documentId, filename: document.filename, fields };
+  }
   const id = newId('drf');
   const filename = safeFilename(fileName);
-  const fields = normaliseFields(kind, rawFields);
   await tenant.db.batch([
     sql(
       `INSERT INTO extraction_drafts (id, organisation_id, user_id, kind, status, filename, fields)
@@ -183,6 +217,91 @@ export async function attachDraftFile(
   }
   if (draft.r2Key) await bucket.delete(draft.r2Key);
   return true;
+}
+
+/** What a draft of a document nobody has read yet is called: the PDF is stored, `fields` is empty. */
+export const UNREAD_KIND = 'document';
+
+export interface UploadedDocument {
+  id: string;
+  filename: string;
+  size: number | null;
+  status: 'draft' | 'confirmed' | 'discarded';
+  kind: string;
+  r2Key: string | null;
+  uploadedBy: string | null;
+  userId: string;
+  uploadedAt: string;
+}
+
+const DOCUMENT_COLUMNS = `d.id, d.filename, d.size, d.status, d.kind, d.r2_key AS "r2Key",
+  COALESCE(u.name, u.email) AS "uploadedBy", d.user_id AS "userId", d.created_at AS "uploadedAt"`;
+
+/**
+ * The person uploads a PDF once, in Hedgile: it is stored and waits, unread, for Claude to fetch it through
+ * the connector and draft it. Any member may upload. Nothing but the file and the draft row is written.
+ */
+export async function uploadDocument(
+  tenant: Tenant,
+  bucket: R2Bucket,
+  file: File
+): Promise<{ id: string; filename: string }> {
+  const pdf = await readPdf(file);
+  const id = newId('drf');
+  const filename = safeFilename(file.name);
+  const key = `${tenant.organisationId}/drafts/${id}/${filename}`;
+  await bucket.put(key, pdf, { httpMetadata: { contentType: 'application/pdf' } });
+  try {
+    await tenant.db.batch([
+      sql(
+        `INSERT INTO extraction_drafts (id, organisation_id, user_id, kind, status, r2_key, filename, content_type, size, fields)
+         VALUES ($1, $2, $3, $4, 'draft', $5, $6, 'application/pdf', $7, '{}')`,
+        id,
+        tenant.organisationId,
+        tenant.userId,
+        UNREAD_KIND,
+        key,
+        filename,
+        pdf.byteLength
+      ),
+      auditStatement({
+        organisationId: tenant.organisationId,
+        userId: tenant.userId,
+        action: 'laimon.document_uploaded',
+        objectType: 'extraction_draft',
+        objectId: id,
+        details: { filename, size: pdf.byteLength },
+      }),
+    ]);
+  } catch (error) {
+    await bucket.delete(key);
+    throw error;
+  }
+  return { id, filename };
+}
+
+/** The documents uploaded and not read yet, newest first. */
+export async function listUnreadDocuments(tenant: Tenant): Promise<UploadedDocument[]> {
+  return tenant.db.query<UploadedDocument>(
+    `SELECT ${DOCUMENT_COLUMNS}
+       FROM extraction_drafts d LEFT JOIN users u ON u.id = d.user_id
+      WHERE d.organisation_id = $1 AND d.kind = $2 AND d.status = 'draft'
+      ORDER BY d.created_at DESC, d.id`,
+    [tenant.organisationId, UNREAD_KIND]
+  );
+}
+
+/** Any draft of this organisation as a document row (null for another organisation's or unknown ids). */
+export async function getUnreadDocument(
+  tenant: Tenant,
+  id: string
+): Promise<UploadedDocument | null> {
+  return tenant.db.first<UploadedDocument>(
+    `SELECT ${DOCUMENT_COLUMNS}
+       FROM extraction_drafts d LEFT JOIN users u ON u.id = d.user_id
+      WHERE d.organisation_id = $1 AND d.id = $2`,
+    [tenant.organisationId, id]
+  );
 }
 
 export async function getDraft(tenant: Tenant, id: string): Promise<Draft | null> {

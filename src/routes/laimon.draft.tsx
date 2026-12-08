@@ -37,7 +37,8 @@ interface DraftPage {
 export async function loader({ params }: LoaderFunctionArgs): Promise<DraftPage> {
   const base = `/laimon/drafts/${params.draftId ?? ''}`;
   const page = await api.get<Omit<DraftPage, 'links'>>(base);
-  if (page.draft.kind === 'company') return { ...page, links: null };
+  if (page.draft.kind === 'company' || page.draft.kind === 'document')
+    return { ...page, links: null };
   const found = await api.get<{ result: LinkResult }>(`${base}/links`);
   return { ...page, links: found.result };
 }
@@ -76,6 +77,12 @@ export default function LaimonDraft() {
         {kindLabel} · from <strong>{draft.filename}</strong>. Nothing is saved until you confirm.
       </p>
       {!open && <p className="notice">This draft was already {draft.status}.</p>}
+      {draft.kind === 'document' && open && (
+        <p className="notice">
+          This document has not been read yet. Ask Claude, with the Hedgile connector on, to read
+          document {draft.id} and draft it; the values then appear here.
+        </p>
+      )}
       {errors.form && <p className="field__error">{errors.form}</p>}
       {errors.file && <p className="field__error">{errors.file}</p>}
       {links && (

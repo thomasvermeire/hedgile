@@ -1,0 +1,302 @@
+import { Check, Upload } from 'lucide-react';
+import { useId, useRef, useState, type DragEvent } from 'react';
+import { useLoaderData, useRevalidator } from 'react-router';
+import { fileProblem } from '../laimon/DraftFileDrop';
+import { NewDocumentArt } from '../laimon/NewDocumentArt';
+import { api } from '../web/api';
+
+export const handle = { title: 'New document · Hedgile' };
+
+export interface WaitingDocument {
+  id: string;
+  filename: string;
+  size: number | null;
+  uploadedBy: string | null;
+  uploadedByYou: boolean;
+  uploadedAt: string;
+}
+
+export async function loader(): Promise<{ documents: WaitingDocument[] }> {
+  return api.get<{ documents: WaitingDocument[] }>('/laimon/documents');
+}
+
+/** The sentence the person pastes into claude.ai (the connector must be on in that chat). */
+export function documentSentence(id: string): string {
+  return `Read document ${id} in Hedgile and draft it.`;
+}
+
+export function formatSize(bytes: number | null): string {
+  if (bytes === null) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** "10 min ago", "yesterday" or the date: only for the waiting list. */
+export function whenText(iso: string, now: Date = new Date()): string {
+  const then = new Date(iso);
+  const minutes = Math.floor((now.getTime() - then.getTime()) / 60000);
+  if (!Number.isFinite(minutes) || minutes < 0) return iso.slice(0, 10);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? 'yesterday' : `${days} days ago`;
+}
+
+type Mode = 'idle' | 'over' | 'uploading' | 'done';
+interface Uploaded {
+  id: string;
+  filename: string;
+  size: number;
+}
+
+/** New document: upload a PDF once; Claude fetches it through the connector and drafts it. */
+export default function NewDocument() {
+  const { documents } = useLoaderData<typeof loader>();
+  const revalidator = useRevalidator();
+  const inputId = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [mode, setMode] = useState<Mode>('idle');
+  const [error, setError] = useState<string | null>(null);
+  const [uploaded, setUploaded] = useState<Uploaded | null>(null);
+  const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle');
+
+  async function upload(file: File | undefined) {
+    if (!file || mode === 'uploading') return;
+    const problem = fileProblem(file);
+    if (problem) {
+      setError(problem);
+      setMode('idle');
+      return;
+    }
+    setError(null);
+    setMode('uploading');
+    try {
+      const form = new FormData();
+      form.set('file', file);
+      const res = await fetch('/api/laimon/documents', {
+        method: 'POST',
+        credentials: 'same-origin',
+        body: form,
+      });
+      const body = (await res.json().catch(() => null)) as {
+        id?: string;
+        filename?: string;
+        issues?: Record<string, string>;
+      } | null;
+      if (!res.ok || !body?.id) {
+        setError(
+          body?.issues
+            ? Object.values(body.issues).join(' ')
+            : `Something went wrong (${res.status}). Nothing was saved.`
+        );
+        setMode('idle');
+        return;
+      }
+      setUploaded({ id: body.id, filename: body.filename ?? file.name, size: file.size });
+      setCopy('idle');
+      setMode('done');
+      void revalidator.revalidate();
+    } catch {
+      setError('Could not reach Hedgile. Nothing was saved.');
+      setMode('idle');
+    } finally {
+      if (input.current) input.current.value = '';
+    }
+  }
+
+  const over = (event: DragEvent) => {
+    event.preventDefault();
+    if (mode === 'idle') setMode('over');
+  };
+  const leave = (event: DragEvent) => {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    if (mode === 'over') setMode('idle');
+  };
+  const drop = (event: DragEvent) => {
+    event.preventDefault();
+    if (mode === 'over') setMode('idle');
+    void upload(event.dataTransfer.files[0]);
+  };
+
+  async function copySentence() {
+    if (!uploaded) return;
+    try {
+      await navigator.clipboard.writeText(documentSentence(uploaded.id));
+      setCopy('copied');
+    } catch {
+      setCopy('failed');
+    }
+  }
+
+  const hungry = mode === 'over';
+  return (
+    <div className="newdoc">
+      <p className="breadcrumb">
+        Claude <span aria-hidden="true">/</span> <strong>New document</strong>
+      </p>
+      <header className="newdoc__head">
+        <span className="eyebrow">Claude</span>
+        <h1>Feed Hedgile a document</h1>
+        <p>
+          Drop a contract, invoice or certificate once. Claude reads it through the connector and
+          drafts it, and you check every value before anything is saved.
+        </p>
+      </header>
+
+      <div aria-live="polite" className="newdoc__live">
+        {mode === 'uploading' && 'Uploading the PDF…'}
+        {mode === 'done' && uploaded && `${uploaded.filename} uploaded`}
+      </div>
+
+      {mode !== 'done' && (
+        <label
+          htmlFor={inputId}
+          className={`newdoc__zone${hungry ? ' is-over' : ''}${mode === 'uploading' ? ' is-busy' : ''}`}
+          onDragEnter={over}
+          onDragOver={over}
+          onDragLeave={leave}
+          onDrop={drop}
+        >
+          <input
+            id={inputId}
+            ref={input}
+            type="file"
+            accept="application/pdf"
+            className="visually-hidden"
+            disabled={mode === 'uploading'}
+            onChange={(e) => void upload(e.target.files?.[0])}
+          />
+          <NewDocumentArt hungry={hungry} />
+          <div className="newdoc__zone-text">
+            <span className="newdoc__zone-title">
+              {mode === 'uploading'
+                ? 'Storing your PDF…'
+                : hungry
+                  ? 'Let go, I’ve got it'
+                  : 'Drop a PDF here'}
+            </span>
+            <span>
+              {mode === 'uploading'
+                ? 'One moment. Nothing is read yet.'
+                : hungry
+                  ? 'Hedgile stores it once. Claude does the reading.'
+                  : 'or browse for it. Hedgile keeps the file; Claude reads it and drafts the values for you to check.'}
+            </span>
+          </div>
+          {error && (
+            <p role="alert" className="newdoc__error">
+              {error}
+            </p>
+          )}
+          <span className="newdoc__browse">
+            <Upload aria-hidden="true" size={18} /> Browse files
+          </span>
+          <span className="newdoc__chips">
+            {[
+              'Purchase contract',
+              'Provisional invoice',
+              'Final invoice',
+              'Certificate of inspection',
+              'Certificate of analysis',
+            ].map((kind) => (
+              <span key={kind}>{kind}</span>
+            ))}
+          </span>
+          <span className="newdoc__fine">
+            PDF only · up to 10 MB · stored once, attached when you confirm
+          </span>
+        </label>
+      )}
+
+      {mode === 'done' && uploaded && (
+        <section aria-label="Document received" className="newdoc__done">
+          <div className="newdoc__confetti" aria-hidden="true">
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <span key={i} className={`newdoc__bit newdoc__bit--${i}`} />
+            ))}
+          </div>
+          <div className="newdoc__done-head">
+            <span className="newdoc__badge" aria-hidden="true">
+              <Check size={30} strokeWidth={2.5} />
+            </span>
+            <div className="newdoc__done-title">
+              <h2>Got it. Over to Claude.</h2>
+              <span>
+                {uploaded.filename} · {formatSize(uploaded.size)} · document{' '}
+                <strong>{uploaded.id}</strong>
+              </span>
+            </div>
+            <button type="button" className="button" onClick={() => setMode('idle')}>
+              Add another
+            </button>
+          </div>
+          <div className="newdoc__say">
+            <span className="newdoc__label">Say this to Claude</span>
+            <div className="newdoc__sentence">
+              <span>{documentSentence(uploaded.id)}</span>
+              <button
+                type="button"
+                className="button button--primary"
+                onClick={() => void copySentence()}
+              >
+                {copy === 'copied' ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+            <p role="status" className="newdoc__fine">
+              {copy === 'failed' && 'Copying did not work here. Select the sentence and copy it.'}
+            </p>
+          </div>
+          <ol className="newdoc__steps">
+            <li>
+              <span className="newdoc__step-no">1</span>
+              <strong>Open claude.ai</strong>
+              <span>In the chat, + › Connectors › switch Hedgile on.</span>
+            </li>
+            <li>
+              <span className="newdoc__step-no">2</span>
+              <strong>Paste the sentence</strong>
+              <span>Claude fetches the PDF, reads it and drafts it under your name.</span>
+            </li>
+            <li>
+              <span className="newdoc__step-no">3</span>
+              <strong>Check and confirm</strong>
+              <span>Open the draft link Claude gives you. The PDF is already attached.</span>
+            </li>
+          </ol>
+        </section>
+      )}
+
+      <section aria-label="Waiting for Claude" className="newdoc__waiting">
+        <div className="newdoc__waiting-head">
+          <h2>Waiting for Claude</h2>
+          <span className="newdoc__count">{documents.length}</span>
+        </div>
+        {documents.length === 0 ? (
+          <p className="muted">
+            Nothing is waiting. Documents you upload show up here until Claude has read them.
+          </p>
+        ) : (
+          <ul className="newdoc__cards">
+            {documents.map((d) => (
+              <li key={d.id}>
+                <span className="newdoc__pdf" aria-hidden="true">
+                  PDF
+                </span>
+                <div>
+                  <span className="newdoc__card-name">{d.filename}</span>
+                  <span className="newdoc__card-meta">
+                    {d.id} · uploaded by {d.uploadedByYou ? 'you' : (d.uploadedBy ?? 'someone')},{' '}
+                    {whenText(d.uploadedAt)}
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}

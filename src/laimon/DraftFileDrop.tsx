@@ -3,12 +3,15 @@ import { useId, useRef, useState, type DragEvent } from 'react';
 import { MAX_PDF_BYTES } from './limits';
 
 interface Props {
-  draftId: string;
-  hasFile: boolean;
-  fileName: string;
+  /** The draft the PDF is attached to; leave out with `endpoint` for a new document. */
+  draftId?: string;
+  /** Where the file is posted; defaults to the draft's file endpoint. */
+  endpoint?: string;
+  hasFile?: boolean;
+  fileName?: string;
   disabled?: boolean;
-  /** Called after the server stored the file. */
-  onAttached: () => void;
+  /** Called after the server stored the file, with its answer. */
+  onAttached: (result: Record<string, unknown>) => void;
 }
 
 /** What is wrong with the file before it is sent, or null. The server checks again, by content. */
@@ -21,7 +24,14 @@ export function fileProblem(file: File): string | null {
 }
 
 /** Drop a PDF here or browse for it: the file is stored for the draft and goes with the record when it is confirmed. */
-export function DraftFileDrop({ draftId, hasFile, fileName, disabled, onAttached }: Props) {
+export function DraftFileDrop({
+  draftId = '',
+  endpoint,
+  hasFile = false,
+  fileName = '',
+  disabled,
+  onAttached,
+}: Props) {
   const inputId = useId();
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -40,11 +50,14 @@ export function DraftFileDrop({ draftId, hasFile, fileName, disabled, onAttached
     try {
       const form = new FormData();
       form.set('file', file);
-      const res = await fetch(`/api/laimon/drafts/${encodeURIComponent(draftId)}/file`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        body: form,
-      });
+      const res = await fetch(
+        endpoint ?? `/api/laimon/drafts/${encodeURIComponent(draftId)}/file`,
+        {
+          method: 'POST',
+          credentials: 'same-origin',
+          body: form,
+        }
+      );
       if (!res.ok) {
         const body = (await res.json().catch(() => null)) as {
           error?: string;
@@ -57,7 +70,7 @@ export function DraftFileDrop({ draftId, hasFile, fileName, disabled, onAttached
         );
         return;
       }
-      onAttached();
+      onAttached((await res.json().catch(() => ({}))) as Record<string, unknown>);
     } finally {
       setBusy(false);
       if (input.current) input.current.value = '';
@@ -85,7 +98,9 @@ export function DraftFileDrop({ draftId, hasFile, fileName, disabled, onAttached
       <p>
         {hasFile
           ? `A PDF is attached (${fileName}). Drop another to replace it.`
-          : 'Drop the PDF here. It is attached to the record when you confirm.'}
+          : endpoint
+            ? 'Drop the PDF here. Claude fetches it from Hedgile, so you upload it only once.'
+            : 'Drop the PDF here. It is attached to the record when you confirm.'}
       </p>
       <label htmlFor={inputId} className="button">
         Browse for a PDF
