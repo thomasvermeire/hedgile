@@ -8,6 +8,7 @@ import callOffs from '../api/call-offs.js';
 import certificates from '../api/certificates.js';
 import contracts from '../api/contracts.js';
 import deliveries from '../api/deliveries.js';
+import invoices from '../api/invoices.js';
 import inspectionLots from '../api/inspection-lots.js';
 import lots from '../api/lots.js';
 import calendars from '../api/calendars.js';
@@ -75,6 +76,7 @@ function apiApp(): Hono<AppEnv> {
   api.route('/inspection-lots', inspectionLots);
   api.route('/analyses', analyses);
   api.route('/certificates', certificates);
+  api.route('/invoices', invoices);
   api.route('/market-data', marketData);
   api.route('/laimon', laimon);
   api.route('/provenance', provenance);

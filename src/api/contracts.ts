@@ -9,6 +9,7 @@ import {
   updateContract,
 } from '../contracts/contracts.server.js';
 import { getContractTotals } from '../deliveries/deliveries.server.js';
+import { listContractInvoices } from '../invoices/invoices.server.js';
 import { directionSchema } from '../contracts/contracts.js';
 import { listActiveReferences } from '../master-data/references.server.js';
 import { getTestMode } from '../posting/test-mode.server.js';
@@ -47,6 +48,12 @@ api.get('/:id/items', async (c) => {
 api.get('/:id/pricing-lines', async (c) => {
   if (!(await getContract(c.var.tenant, c.req.param('id')))) throw notFound();
   return c.json({ pricingLines: await listPricingLines(c.var.tenant, c.req.param('id')) });
+});
+
+/** The invoices of the contract, in full: readable here while the Invoices menu entry is locked. */
+api.get('/:id/invoices', async (c) => {
+  if (!(await getContract(c.var.tenant, c.req.param('id')))) throw notFound();
+  return c.json({ invoices: await listContractInvoices(c.var.tenant, c.req.param('id')) });
 });
 
 /** What all lots of the contract add up to (weights and metal content, kg). */

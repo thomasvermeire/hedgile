@@ -260,3 +260,65 @@ CREATE TABLE certificates (
 );
 CREATE INDEX certificates_lot ON certificates (organisation_id, lot_id);
 CREATE INDEX certificates_inspection_lot ON certificates (organisation_id, inspection_lot_id);
+
+-- Item 4: provisional and final invoices, stored against a contract (and optionally a delivery).
+-- Readable from the contract while the Invoices menu entries stay locked.
+--   metals line amount   = NDW x assay % x payable % x price per mt / 1000 (rounded once, 2 decimals)
+--   charge amount        = NWW in WMT x charge per WMT
+--   total                = metals - charges - fixed costs + freight reimbursement
+--   amount due           = total x invoiced % (provisional) / total less provisional invoices (final)
+CREATE TABLE invoices (
+  id TEXT PRIMARY KEY,
+  organisation_id TEXT NOT NULL REFERENCES organisations (id) ON DELETE CASCADE,
+  contract_id TEXT NOT NULL REFERENCES contracts (id) ON DELETE CASCADE,
+  delivery_id TEXT REFERENCES deliveries (id) ON DELETE CASCADE,
+  number TEXT NOT NULL, -- PI000001 (purchase), SI000001 (sales)
+  external_number TEXT, -- the number on the counterparty's invoice
+  kind TEXT NOT NULL CHECK (kind IN ('provisional', 'final')),
+  invoice_date TEXT NOT NULL,
+  currency TEXT NOT NULL,
+  nww_kg NUMERIC(20, 5) NOT NULL CHECK (nww_kg >= 0),
+  ndw_kg NUMERIC(20, 5) NOT NULL CHECK (ndw_kg >= 0),
+  fixed_costs NUMERIC(20, 5) NOT NULL DEFAULT 0,
+  freight_reimbursement NUMERIC(20, 5) NOT NULL DEFAULT 0,
+  metals_total NUMERIC(20, 2) NOT NULL,
+  charges_total NUMERIC(20, 2) NOT NULL,
+  total NUMERIC(20, 2) NOT NULL,
+  invoiced_pct NUMERIC(9, 5) NOT NULL,
+  provisional_paid NUMERIC(20, 2) NOT NULL DEFAULT 0, -- provisional invoices a final one settles
+  amount_due NUMERIC(20, 2) NOT NULL,
+  system_date TEXT NOT NULL DEFAULT now_iso(),
+  posting_date TEXT NOT NULL,
+  created_by TEXT REFERENCES users (id),
+  UNIQUE (organisation_id, number)
+);
+CREATE INDEX invoices_contract ON invoices (organisation_id, contract_id, number);
+CREATE INDEX invoices_delivery ON invoices (organisation_id, delivery_id);
+
+CREATE TABLE invoice_lines (
+  id TEXT PRIMARY KEY,
+  organisation_id TEXT NOT NULL REFERENCES organisations (id) ON DELETE CASCADE,
+  invoice_id TEXT NOT NULL REFERENCES invoices (id) ON DELETE CASCADE,
+  element TEXT NOT NULL,
+  assay_pct NUMERIC(9, 5) NOT NULL,
+  contained_kg NUMERIC(20, 5) NOT NULL,
+  payable_pct NUMERIC(9, 5) NOT NULL,
+  payable_kg NUMERIC(20, 5) NOT NULL,
+  metal_price NUMERIC(20, 5) NOT NULL, -- per mt, in the invoice currency
+  amount NUMERIC(20, 2) NOT NULL,
+  sort_order INTEGER NOT NULL,
+  UNIQUE (invoice_id, element)
+);
+CREATE INDEX invoice_lines_invoice ON invoice_lines (organisation_id, invoice_id, sort_order);
+
+CREATE TABLE invoice_charges (
+  id TEXT PRIMARY KEY,
+  organisation_id TEXT NOT NULL REFERENCES organisations (id) ON DELETE CASCADE,
+  invoice_id TEXT NOT NULL REFERENCES invoices (id) ON DELETE CASCADE,
+  code TEXT NOT NULL,
+  amount_per_wmt NUMERIC(20, 5) NOT NULL,
+  amount NUMERIC(20, 2) NOT NULL,
+  sort_order INTEGER NOT NULL,
+  UNIQUE (invoice_id, code)
+);
+CREATE INDEX invoice_charges_invoice ON invoice_charges (organisation_id, invoice_id, sort_order);

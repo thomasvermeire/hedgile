@@ -98,6 +98,13 @@ import {
 } from '../contracts/contracts.server';
 import { sampleContract } from '../contracts/test-support';
 import {
+  createInvoice,
+  getInvoice,
+  InvoiceInputError,
+  listContractInvoices,
+  listInvoices,
+} from '../invoices/invoices.server';
+import {
   createAnalysis,
   createCertificate,
   createInspectionLot,
@@ -594,5 +601,28 @@ describe('AC6 organisation isolation', () => {
       )
     ).rejects.toBeInstanceOf(QualityInputError);
     expect(await listAnalyses(hedgile, { lotId })).toHaveLength(1);
+  });
+
+  it('AC6 invoices: another organisation sees and writes none of them', async () => {
+    const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');
+    const body = {
+      contractId,
+      kind: 'provisional',
+      invoiceDate: '2026-12-08',
+      nww: '1000',
+      ndw: '500',
+      lines: [{ element: 'Ni', assayPct: '40', payablePct: '75', metalPrice: '1000' }],
+    };
+    const invoiceId = await createInvoice(hedgile, body, '2026-12-08');
+    expect(await listInvoices(hedgile)).toHaveLength(1);
+    expect(await listContractInvoices(hedgile, contractId)).toHaveLength(1);
+    expect(await listInvoices(other)).toEqual([]);
+    expect(await listInvoices(other, { contractId })).toEqual([]);
+    expect(await listContractInvoices(other, contractId)).toEqual([]);
+    expect(await getInvoice(other, invoiceId)).toBeNull();
+    await expect(createInvoice(other, body, '2026-12-08')).rejects.toBeInstanceOf(
+      InvoiceInputError
+    );
+    expect(await listInvoices(hedgile)).toHaveLength(1);
   });
 });
