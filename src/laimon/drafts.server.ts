@@ -193,3 +193,91 @@ export async function discardDraft(
   await bucket.delete(draft.r2Key);
   return true;
 }
+
+/** A draft the user is confirming: the stored PDF and what Laimon read. */
+export interface ClaimedDraft {
+  id: string;
+  kind: string;
+  r2Key: string;
+  filename: string;
+  contentType: string;
+  size: number;
+  fields: DraftFields;
+}
+
+/**
+ * Take an open draft of one of these kinds for confirmation: it is marked confirmed at once, so a second
+ * confirmation (a double click) finds it closed and creates nothing twice. Give it back with
+ * `releaseDraft` if creating the object fails. Throws DraftClosedError when there is no open draft.
+ */
+export async function claimDraft(
+  tenant: Tenant,
+  draftId: string,
+  kinds: readonly string[]
+): Promise<ClaimedDraft> {
+  const draft = await tenant.db.first<ClaimedDraft>(
+    `SELECT id, kind, r2_key AS "r2Key", filename, content_type AS "contentType", size, fields
+       FROM extraction_drafts
+      WHERE organisation_id = $1 AND id = $2 AND status = 'draft' AND kind = ANY($3::text[])`,
+    [tenant.organisationId, draftId, [...kinds]]
+  );
+  if (!draft) throw new DraftClosedError();
+  const claimed = await tenant.db.execute(
+    `UPDATE extraction_drafts SET status = 'confirmed', confirmed_at = now_iso()
+      WHERE organisation_id = $1 AND id = $2 AND status = 'draft'`,
+    [tenant.organisationId, draftId]
+  );
+  if (claimed === 0) throw new DraftClosedError();
+  return draft;
+}
+
+/** Reopen a claimed draft after creating its object failed. */
+export async function releaseDraft(tenant: Tenant, draftId: string): Promise<void> {
+  await tenant.db.execute(
+    `UPDATE extraction_drafts SET status = 'draft', confirmed_at = NULL
+      WHERE organisation_id = $1 AND id = $2`,
+    [tenant.organisationId, draftId]
+  );
+}
+
+/**
+ * The user's confirmation, recorded: the PDF is attached to the object it created, the draft points at
+ * that object and the audit trail says what Laimon read, what the user changed and what was linked.
+ */
+export async function finishDraft(
+  tenant: Tenant,
+  draft: ClaimedDraft,
+  attachTo: { objectType: string; objectId: string },
+  created: { objectType: string; objectId: string }[],
+  details: Record<string, unknown>
+): Promise<void> {
+  await tenant.db.batch([
+    sql(
+      `INSERT INTO attachments (id, organisation_id, object_type, object_id, r2_key, filename, content_type, size, uploaded_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      newId('att'),
+      tenant.organisationId,
+      attachTo.objectType,
+      attachTo.objectId,
+      draft.r2Key,
+      draft.filename,
+      draft.contentType,
+      draft.size,
+      tenant.userId
+    ),
+    sql(
+      `UPDATE extraction_drafts SET object_id = $1 WHERE organisation_id = $2 AND id = $3`,
+      attachTo.objectId,
+      tenant.organisationId,
+      draft.id
+    ),
+    auditStatement({
+      organisationId: tenant.organisationId,
+      userId: tenant.userId,
+      action: 'laimon.confirmed',
+      objectType: attachTo.objectType,
+      objectId: attachTo.objectId,
+      details: { source: 'laimon', draftId: draft.id, kind: draft.kind, created, ...details },
+    }),
+  ]);
+}

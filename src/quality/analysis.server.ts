@@ -31,7 +31,7 @@ const num = (column: string, alias: string) => `trim_scale(${column})::text AS "
 
 const inspectionSelect = `i.id, i.contract_id AS "contractId", i.delivery_id AS "deliveryId",
   d.number AS "deliveryNumber", i.lot_id AS "lotId", l.number AS "lotNumber", i.number, i.inspector,
-  i.inspection_date AS "inspectionDate", i.system_date AS "systemDate", i.posting_date AS "postingDate"`;
+  i.inspection_date AS "inspectionDate", i.external_number AS "externalNumber", i.system_date AS "systemDate", i.posting_date AS "postingDate"`;
 const inspectionFrom = `inspection_lots i JOIN deliveries d ON d.id = i.delivery_id
   LEFT JOIN lots l ON l.id = i.lot_id`;
 
@@ -74,9 +74,9 @@ export async function createInspectionLot(
   await tenant.db.batch([
     sql(
       `INSERT INTO inspection_lots (id, organisation_id, contract_id, delivery_id, lot_id, number, inspector,
-                                    inspection_date, posting_date, created_by)
+                                    inspection_date, posting_date, created_by, external_number)
        SELECT $1, $2, $3, $4, $5, 'IL' || lpad((COALESCE(MAX(substr(number, 3)::int), 0) + 1)::text, 6, '0'),
-              $6, $7, $8, $9
+              $6, $7, $8, $9, $10
          FROM inspection_lots WHERE organisation_id = $2`,
       id,
       tenant.organisationId,
@@ -86,7 +86,8 @@ export async function createInspectionLot(
       input.inspector,
       input.inspectionDate,
       postingDate,
-      tenant.userId
+      tenant.userId,
+      input.externalNumber
     ),
     auditStatement({
       organisationId: tenant.organisationId,
@@ -277,7 +278,7 @@ export async function getActiveQuality(
 const certificateSelect = `c.id, c.contract_id AS "contractId", c.inspection_lot_id AS "inspectionLotId",
   i.number AS "inspectionLotNumber", c.lot_id AS "lotId", l.number AS "lotNumber",
   c.analysis_id AS "analysisId", c.number, c.kind, c.issuer, c.issued_date AS "issuedDate",
-  c.system_date AS "systemDate", c.posting_date AS "postingDate"`;
+  c.external_number AS "externalNumber", c.system_date AS "systemDate", c.posting_date AS "postingDate"`;
 const certificateFrom = `certificates c JOIN inspection_lots i ON i.id = c.inspection_lot_id JOIN lots l ON l.id = c.lot_id`;
 
 export async function listCertificates(
@@ -333,9 +334,9 @@ export async function createCertificate(
   await tenant.db.batch([
     sql(
       `INSERT INTO certificates (id, organisation_id, contract_id, inspection_lot_id, lot_id, analysis_id, number,
-                                 kind, issuer, issued_date, posting_date, created_by)
+                                 kind, issuer, issued_date, posting_date, created_by, external_number)
        SELECT $1, $2, $3, $4, $5, $6, 'CE' || lpad((COALESCE(MAX(substr(number, 3)::int), 0) + 1)::text, 6, '0'),
-              $7, $8, $9, $10, $11
+              $7, $8, $9, $10, $11, $12
          FROM certificates WHERE organisation_id = $2`,
       id,
       tenant.organisationId,
@@ -347,7 +348,8 @@ export async function createCertificate(
       input.issuer,
       input.issuedDate,
       postingDate,
-      tenant.userId
+      tenant.userId,
+      input.externalNumber
     ),
     auditStatement({
       organisationId: tenant.organisationId,
