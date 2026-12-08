@@ -148,13 +148,13 @@ describe('the confirm form on the draft page', () => {
   it('AC1: the contract form starts with the specimen figures, the vendor and the material', async () => {
     renderPage(page('purchase_contract'));
     await screen.findByLabelText('Vendor');
-    expect((screen.getByLabelText('Vendor') as HTMLSelectElement).value).toBe('bp_glencore');
+    expect(input('Vendor').value).toBe('bp_glencore');
     expect(input('Start date').value).toBe('2018-11-18');
     expect(input('End date').value).toBe('2018-12-13');
     expect(input('Quantity').value).toBe('1643518.52');
-    expect((screen.getByLabelText('Unit') as HTMLSelectElement).value).toBe('kg');
-    expect((screen.getByLabelText('Currency') as HTMLSelectElement).value).toBe('USD');
-    expect((screen.getByLabelText('Material') as HTMLSelectElement).value).toBe('mat_m0001');
+    expect(input('Unit').value).toBe('kg');
+    expect(input('Currency').value).toBe('USD');
+    expect(input('Material').value).toBe('mat_m0001');
     expect(screen.getByText(/Glencore International AG is the vendor Laimon linked/)).toBeTruthy();
   });
 
@@ -169,18 +169,16 @@ describe('the confirm form on the draft page', () => {
   it('AC2: a proposed link is shown and preselected', async () => {
     renderPage(page('final_invoice'));
     expect(await screen.findByText('Laimon links it to')).toBeTruthy();
-    expect((screen.getByLabelText('Contract') as HTMLSelectElement).value).toBe('con_1');
-    expect((screen.getByLabelText('Delivery') as HTMLSelectElement).value).toBe('del_1');
-    expect(
-      (screen.getByLabelText('Provisional invoice it settles') as HTMLSelectElement).value
-    ).toBe('inv_1');
+    expect(input('Contract').value).toBe('con_1');
+    expect(input('Delivery').value).toBe('del_1');
+    expect(input('Provisional invoice it settles').value).toBe('inv_1');
   });
 
   it('AC2: when linking asks, the user picks from the open candidates, and the deliveries follow the contract', async () => {
     renderPage(page('proforma_invoice', { links: asking }));
     expect(await screen.findByText(asking.status === 'ask' ? asking.question : '')).toBeTruthy();
-    const contractSelect = screen.getByLabelText('Contract') as HTMLSelectElement;
-    expect(contractSelect.value).toBe('');
+    const contractSelect = screen.getByLabelText('Contract');
+    expect(input('Contract').value).toBe('');
     expect(
       within(contractSelect)
         .getAllByRole('option')
@@ -191,7 +189,7 @@ describe('the confirm form on the draft page', () => {
       'PC000002 · Glencore International AG',
     ]);
     const deliveryLabels = () =>
-      within(screen.getByLabelText('Delivery') as HTMLSelectElement)
+      within(screen.getByLabelText('Delivery'))
         .getAllByRole('option')
         .map((o) => o.textContent);
     expect(deliveryLabels()).toHaveLength(3);
