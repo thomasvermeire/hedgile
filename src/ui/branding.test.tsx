@@ -44,11 +44,14 @@ describe('branding', () => {
     expect(css.match(/#2f6db5/gi)).toHaveLength(1);
   });
 
-  it('AC2: the sidebar shows the Hedgile brand mark (real logo image still to be added)', () => {
+  it('AC2: the sidebar shows the Hedgile logo image, 44px high, as in the mock-ups', () => {
     const { container } = render(<Brand />);
-    expect(container.querySelector('.brand__mark')).not.toBeNull();
-    expect(screen.getByText('Hedgile')).toBeInTheDocument();
-    expect(rule('.brand__mark')).toContain('background: var(--brand)');
+    const logo = screen.getByRole('img', { name: 'Hedgile' });
+    expect(logo).toHaveAttribute('src', '/hedgile-logo.png');
+    expect(container.querySelector('.brand__mark')).toBeNull();
+    expect(rule('.brand__logo')).toContain('height: 44px');
+    const png = readFileSync('public/hedgile-logo.png');
+    expect(png.subarray(1, 4).toString('latin1')).toBe('PNG');
   });
 
   it('AC3: active entry is light blue with blue text; locked stays grey with a lock', () => {
