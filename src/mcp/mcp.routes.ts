@@ -98,6 +98,7 @@ mcp.post('/', async (c) => {
       db: c.var.db,
       now: deps.now,
       logger: c.var.logger,
+      bucket: c.env.ATTACHMENTS,
       runInBackground: async (task) => {
         const guarded = () =>
           task().then(
