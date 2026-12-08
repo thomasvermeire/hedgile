@@ -38,12 +38,15 @@ export function Select({
   options,
   error,
   defaultValue,
+  onChange,
 }: {
   label: string;
   name: string;
   options: { value: string; label: string }[];
   error?: string | undefined;
   defaultValue?: string;
+  /** Called with the chosen value (for a select that narrows another one). */
+  onChange?: (value: string) => void;
 }) {
   const id = useId();
   return (
@@ -53,6 +56,7 @@ export function Select({
         id={id}
         name={name}
         defaultValue={defaultValue ?? ''}
+        onChange={onChange ? (e) => onChange(e.target.value) : undefined}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${id}-error` : undefined}
       >
