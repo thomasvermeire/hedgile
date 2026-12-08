@@ -1,13 +1,16 @@
 /**
  * Quotational period (QP) rules: which dates a metal price is averaged (or fixed) over.
  * Pure and browser-safe: calendar dates are ISO text (YYYY-MM-DD) handled in UTC.
+ * The rules are the ones a contract's pricing conditions carry (src/contracts):
  *
- * - `first_ten_business_days`: the first ten Monday-to-Friday days of the month of the event date
- *   (the Holding & Title date). Used for the PROVISIONAL QP: 03-14/12/2018 for a December event.
- * - `m_plus_1`: the whole month after the month of the event date. The FINAL QP of nickel
- *   (event 13/12/2018 gives January 2019).
+ * - `first_n_business_days`: the first n Monday-to-Friday days of the QP month. n = 10 and offset 0 is the
+ *   PROVISIONAL QP of the workbook: 03-14/12/2018 for a December event.
+ * - `month_average`: the whole QP month. Offset 1 (M+1) is the FINAL QP of nickel (event 13/12/2018
+ *   gives January 2019).
  * - `fixed_month`: one named month, e.g. April 2019 (the FINAL QP of cobalt).
- * - `spot`: a single day; the start equals the end.
+ * - `spot`: the price on one day (the event date); the start equals the end.
+ * For the first two the QP month is the month of the event date (the delivery / Holding & Title date)
+ * plus the offset (M = 0, M+1 = 1, ...).
  *
  * The final QP alone drives the hedging lines and the exposure (decided 14/11); the provisional QP
  * only prices the provisional invoice.
@@ -15,26 +18,20 @@
 import { z } from 'zod';
 import { isIsoDate } from '../posting/dates';
 
-export const QP_RULES = ['first_ten_business_days', 'm_plus_1', 'fixed_month', 'spot'] as const;
+export const QP_RULES = ['spot', 'first_n_business_days', 'month_average', 'fixed_month'] as const;
 export type QpRule = (typeof QP_RULES)[number];
 export const QP_KINDS = ['final', 'provisional'] as const;
 export type QpKind = (typeof QP_KINDS)[number];
 
-export const QP_RULE_LABELS: Record<QpRule, string> = {
-  first_ten_business_days: 'First ten business days',
-  m_plus_1: 'M+1',
-  fixed_month: 'Fixed month',
-  spot: 'Spot',
-};
-
 const isoDate = z.string().refine(isIsoDate, 'Enter a valid date (YYYY-MM-DD)');
 const monthText = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Enter a month such as 2019-01');
 
-/** What each rule needs: an event date, a month, or a spot date. */
+/** What each rule needs: the event date (delivery) for relative months and spot, a month, n and the offset. */
 export const qpParamsSchema = z.object({
   eventDate: isoDate.optional(),
   month: monthText.optional(),
-  spotDate: isoDate.optional(),
+  n: z.number().int().min(1).max(31).optional(),
+  offset: z.number().int().min(0).max(24).optional(),
 });
 export type QpParams = z.infer<typeof qpParamsSchema>;
 
@@ -65,9 +62,9 @@ function lastDayOf(month: string): string {
   return new Date(Date.UTC(year, m, 0)).toISOString().slice(0, 10);
 }
 
-function nextMonth(month: string): string {
+function addMonths(month: string, offset: number): string {
   const [year, m] = month.split('-').map(Number) as [number, number];
-  return new Date(Date.UTC(year, m, 1)).toISOString().slice(0, 7);
+  return new Date(Date.UTC(year, m - 1 + offset, 1)).toISOString().slice(0, 7);
 }
 
 /** The first `count` Monday-to-Friday days of a month, ascending (contract business days: no market holidays). */
@@ -88,14 +85,16 @@ export function firstBusinessDays(month: string, count = 10): string[] {
 /** The QP a rule gives for its parameters. Throws QpParamsError when a parameter is missing. */
 export function resolveQp(rule: QpRule, rawParams: QpParams): ResolvedQp {
   const params = qpParamsSchema.parse(rawParams);
+  const relativeMonth = () =>
+    addMonths(need(params.eventDate, 'an event date', rule).slice(0, 7), params.offset ?? 0);
   switch (rule) {
-    case 'first_ten_business_days': {
-      const month = need(params.eventDate, 'an event date', rule).slice(0, 7);
-      const days = firstBusinessDays(month);
+    case 'first_n_business_days': {
+      const month = relativeMonth();
+      const days = firstBusinessDays(month, need(params.n, 'the number of business days', rule));
       return { type: 'avg', month, start: days[0] as string, end: days[days.length - 1] as string };
     }
-    case 'm_plus_1': {
-      const month = nextMonth(need(params.eventDate, 'an event date', rule).slice(0, 7));
+    case 'month_average': {
+      const month = relativeMonth();
       return { type: 'avg', month, start: `${month}-01`, end: lastDayOf(month) };
     }
     case 'fixed_month': {
@@ -103,7 +102,7 @@ export function resolveQp(rule: QpRule, rawParams: QpParams): ResolvedQp {
       return { type: 'avg', month, start: `${month}-01`, end: lastDayOf(month) };
     }
     case 'spot': {
-      const day = need(params.spotDate, 'a spot date', rule);
+      const day = need(params.eventDate, 'an event date', rule);
       return { type: 'spot', month: day.slice(0, 7), start: day, end: day };
     }
   }
