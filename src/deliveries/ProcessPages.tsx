@@ -20,10 +20,12 @@ export function useErrors(): Errors {
   return result?.errors ?? {};
 }
 
-export function Heading({ direction, title }: { direction: Direction; title: string }) {
+const sectionLabels = { purchase: 'Purchasing', sales: 'Sales', quality: 'Quality' } as const;
+
+export function Heading({ direction, title }: { direction: Direction | 'quality'; title: string }) {
   return (
     <>
-      <p className="breadcrumb">Process / {direction === 'purchase' ? 'Purchasing' : 'Sales'}</p>
+      <p className="breadcrumb">Process / {sectionLabels[direction]}</p>
       <h1>{title}</h1>
     </>
   );

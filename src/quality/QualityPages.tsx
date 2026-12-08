@@ -33,7 +33,7 @@ export function InspectionLotsPage({
   const testMode = useTestMode();
   return (
     <>
-      <Heading direction="purchase" title="Inspection lots" />
+      <Heading direction="quality" title="Inspection lots" />
       <table className="process-table">
         <thead>
           <tr>
@@ -108,7 +108,7 @@ export function AnalysesPage({
   const testMode = useTestMode();
   return (
     <>
-      <Heading direction="purchase" title="Analysis" />
+      <Heading direction="quality" title="Analysis" />
       <table className="process-table">
         <thead>
           <tr>
@@ -205,7 +205,7 @@ export function CertificatesPage({
   const testMode = useTestMode();
   return (
     <>
-      <Heading direction="purchase" title="Certificates of Analysis" />
+      <Heading direction="quality" title="Certificates of Analysis" />
       <table className="process-table">
         <thead>
           <tr>
