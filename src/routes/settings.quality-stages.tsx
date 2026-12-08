@@ -9,9 +9,8 @@ import {
   type ActionFunctionArgs,
   type LoaderFunctionArgs,
 } from 'react-router';
-import { StageStatus } from '../quality/StageStatus';
+import { QualityStagesView } from '../quality/QualityStagesView';
 import type { QualityStage } from '../quality/stages';
-import { CardList } from '../ui/CardList';
 import { Field } from '../ui/Field';
 import { api, type FieldErrors } from '../web/api';
 
@@ -61,38 +60,8 @@ export default function QualityStages() {
 
   return (
     <>
-      <h1>Quality stages</h1>
-      {errors.status && <p className="field__error">{errors.status}</p>}
+      <QualityStagesView stages={stages} isAdmin={isAdmin} busy={busy} error={errors.status} />
       <div className={editing || adding ? 'split' : undefined}>
-        <CardList
-          title="Stages"
-          createTo={isAdmin ? '?new' : undefined}
-          createLabel="Add quality stage"
-          items={stages.map((s) => ({
-            id: s.id,
-            title: `${s.code} · ${s.name}`,
-            subtitle: s.description ?? undefined,
-            editTo: isAdmin ? `?edit=${s.id}` : undefined,
-            details: (
-              <div className="stage-details">
-                <StageStatus status={s.status} />
-                {isAdmin && s.status !== 'locked' && (
-                  <Form method="post">
-                    <input
-                      type="hidden"
-                      name="intent"
-                      value={s.status === 'active' ? 'deactivate' : 'activate'}
-                    />
-                    <input type="hidden" name="id" value={s.id} />
-                    <button type="submit" className="button" disabled={busy}>
-                      {s.status === 'active' ? 'Deactivate' : 'Activate'}
-                    </button>
-                  </Form>
-                )}
-              </div>
-            ),
-          }))}
-        />
         {isAdmin && adding && (
           <Form method="post" className="panel-form">
             <h2>Add a quality stage</h2>

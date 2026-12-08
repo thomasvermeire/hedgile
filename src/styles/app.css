@@ -1645,3 +1645,138 @@ a.topbar__user:hover {
   font-style: italic;
   border-bottom-style: dashed;
 }
+
+/* Redesigned pages: header, panel cards */
+.page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.page-header__title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 0.1rem 0 0.3rem;
+}
+.page-header__lead {
+  margin: 0;
+  max-width: 60ch;
+}
+.page-header .eyebrow {
+  margin: 0;
+}
+.panel-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  padding: 16px 20px;
+  margin-bottom: 16px;
+}
+.panel-card--quiet {
+  background: var(--bg);
+  box-shadow: none;
+}
+.badge--later {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+/* Settings sub-menu as a card */
+.settings__nav {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  padding: 8px;
+}
+.settings__nav ul {
+  position: static;
+}
+.settings__group {
+  margin: 12px 10px 4px;
+  display: block;
+}
+
+/* Quality stages */
+.stage-code {
+  display: inline-grid;
+  place-items: center;
+  min-width: 36px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+  font-weight: 800;
+  font-size: 0.85rem;
+}
+.stage-code--quiet {
+  background: var(--border);
+  color: var(--muted);
+}
+.precedence {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.precedence__arrow {
+  display: inline-flex;
+  color: var(--muted);
+}
+.precedence__step {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+.precedence__step.is-top {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+.precedence__step.is-top .stage-code {
+  background: #fff;
+}
+.stage-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.stage-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.stage-row:first-child {
+  border-top: 0;
+}
+.stage-row__body {
+  flex: 1;
+  min-width: 0;
+}
+.stage-row__body p {
+  margin: 0;
+  font-size: 0.9rem;
+}
+.stage-row__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.stage-list--quiet .stage-row__body {
+  color: var(--muted);
+}
