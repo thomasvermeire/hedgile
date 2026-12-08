@@ -1,4 +1,5 @@
 import type { AppConfig } from '../config/env.js';
+import type { Mailer } from '../mail/mailer.js';
 import type { Db } from '../db/client.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import type { Logger } from '../utils/logger.js';
@@ -11,6 +12,8 @@ export interface Deps {
   db: (env: Env) => Db;
   fetch: typeof fetch;
   now: () => Date;
+  /** Sends email; the default only logs, because no email provider is configured yet. */
+  mailer?: Mailer;
   /** Runs work after the response is sent (the Worker's `waitUntil`); tests queue it and start it themselves. */
   runInBackground?: (task: () => Promise<unknown>) => void;
 }

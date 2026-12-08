@@ -37,6 +37,8 @@ export interface PendingMember {
   role: MemberRole;
   source: AccessSource;
   invitedAt: string;
+  firstName: string | null;
+  lastName: string | null;
 }
 
 export interface AccessView {

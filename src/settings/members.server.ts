@@ -109,11 +109,14 @@ export async function inviteMember(tenant: Tenant, input: InviteInput): Promise<
   try {
     await tenant.db.batch([
       sql(
-        'INSERT INTO memberships (id, organisation_id, user_id, email, role) VALUES ($1, $2, NULL, $3, $4)',
+        `INSERT INTO memberships (id, organisation_id, user_id, email, role, invited_first_name, invited_last_name)
+         VALUES ($1, $2, NULL, $3, $4, $5, $6)`,
         id,
         tenant.organisationId,
         email,
-        input.role
+        input.role,
+        input.firstName ?? null,
+        input.lastName ?? null
       ),
       auditStatement({
         organisationId: tenant.organisationId,
