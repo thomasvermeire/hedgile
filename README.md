@@ -90,7 +90,7 @@ One-time setup:
    - production branch: `main`
    - build command: `pnpm run build`
    - deploy command: `pnpm exec wrangler deploy`
-   - builds for non-production branches: **off** (other branches are not deployed)
+   - builds for non-production branches: **off** (other branches are not deployed). Keep it off: branch builds run only `wrangler versions upload` without `pnpm run build`, even when the Previews Base tab says otherwise, and fail with "The `assets` property … is missing the required `directory` property" (checked 2026-12-08). Every such failure also files a "CI failing" bug in Laimonade.
 4. **Settings > Variables and Secrets**: add `DATABASE_URL`, `SESSION_SECRET`, `BOOTSTRAP_ADMIN_EMAIL` and (for Laimon) `ANTHROPIC_API_KEY` as **secrets**. Plain variables set in the dashboard are overwritten by the next deploy; secrets are kept.
 5. **LaimonID**: `LAIMON_ID_ISSUER` and `LAIMON_ID_CLIENT_ID` are `vars` in `wrangler.jsonc` (set `LAIMON_ID_AUDIENCE` only if it differs from the client id). In the Laimon console (User pools > Hedgile > Apps > Hedgile, a web app), the redirect URIs must include `https://<host>/auth/callback` for every address Hedgile is opened at; post-logout goes to `https://<host>/auth/signed-out`.
 6. Sign in with the bootstrap email, then remove `BOOTSTRAP_ADMIN_EMAIL`: the account now exists; further people are invited under Settings.

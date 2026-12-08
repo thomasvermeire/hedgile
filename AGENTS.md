@@ -132,5 +132,5 @@ CI (`.github/workflows/ci.yml`) runs these on every push and pull request. Run t
 - Neon's HTTP driver cannot run multi-statement scripts; `scripts/migrate.ts` uses a WebSocket `Pool` for that.
 - `*.server.ts` files must never be imported by `src/routes/*` or `src/web/*` (they would end up in the browser bundle); the browser calls `/api` through `src/web/api.ts`.
 - `.dev.vars` must sit next to the wrangler config that wrangler runs with: for `wrangler dev -c dist/hedgileapp/wrangler.json` that is `dist/hedgileapp/`. `pnpm dev` (Vite) reads the one in the repository root.
-- Only `main` is deployed (team choice, 21/11: no branch previews). Check a branch locally with `pnpm dev`.
+- Only `main` is deployed (team choice, 21/11: no branch previews). Check a branch locally with `pnpm dev`. Keep "Builds for Preview branches" off in Cloudflare: branch builds skip `pnpm run build`, so `wrangler versions upload` fails on the missing `assets.directory` (the Vite plugin only fills it in at build time).
 - Prettier skips AGENTS.md (see `.prettierignore`): Laimonade replaces the standards section exactly as written.
