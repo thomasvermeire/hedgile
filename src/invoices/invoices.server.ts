@@ -325,6 +325,29 @@ export async function createInvoice(
       )
     );
   }
+  const fromLots = input.nww === undefined;
+  for (const [field, value, label] of [
+    ['nwwKg', nwwKg, 'NWW'],
+    ['ndwKg', ndwKg, 'NDW'],
+  ] as const) {
+    statements.push(
+      provenanceStatement(
+        tenant,
+        fromLots
+          ? {
+              objectType: 'invoice',
+              objectId: id,
+              field,
+              value,
+              trigger: 'quantity',
+              mode: 'automatic',
+              formula: `${label} of the lots`,
+              inputs: [{ name: `${label} of the lots`, value, source: 'kg' }],
+            }
+          : { objectType: 'invoice', objectId: id, field, value, trigger: 'manual', mode: 'manual' }
+      )
+    );
+  }
   statements.push(
     provenanceStatement(tenant, {
       objectType: 'invoice',

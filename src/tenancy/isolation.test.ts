@@ -132,6 +132,7 @@ import {
   listDeliveries,
   listLots,
 } from '../deliveries/deliveries.server';
+import { getContractOverview } from '../contracts/overview.server';
 import { sql } from '../db/client';
 import { createTestDb, runSqlFile, type TestDb } from '../test/db';
 import { createTestR2 } from '../test/r2';
@@ -638,5 +639,11 @@ describe('AC6 organisation isolation', () => {
       DocumentInputError
     );
     expect(bucket.keys()).toHaveLength(1);
+  });
+
+  it('AC6 contract overview: another organisation gets none of it', async () => {
+    const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');
+    expect((await getContractOverview(hedgile, contractId))?.contract.id).toBe(contractId);
+    expect(await getContractOverview(other, contractId)).toBeNull();
   });
 });

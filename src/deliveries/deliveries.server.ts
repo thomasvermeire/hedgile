@@ -6,7 +6,7 @@ import { getContractSummary } from '../contracts/contracts.server.js';
 import { getStorageLocation } from '../master-data/plants.server.js';
 import { provenanceStatement } from '../provenance/provenance.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
-import { amount, calculate, roundQuantity, toDecimalString } from '../units/decimal.js';
+import { add, amount, calculate, roundQuantity, toDecimalString } from '../units/decimal.js';
 import { convert } from '../units/units.js';
 import type { Direction } from '../contracts/contracts.js';
 import {
@@ -336,6 +336,7 @@ export async function createLot(
           }
     ),
   ];
+  const elementKgs: { element: string; kg: string }[] = [];
   input.elements.forEach((e, n) => {
     const elementKg = kg(
       calculate(
@@ -343,7 +344,16 @@ export async function createLot(
         (a) => a
       )
     );
+    elementKgs.push({ element: e.element, kg: elementKg });
     statements.push(
+      provenanceStatement(tenant, {
+        objectType: 'lot',
+        objectId: id,
+        field: `pct:${e.element}`,
+        value: e.percentage,
+        trigger: 'quality',
+        mode: 'manual',
+      }),
       sql(
         `INSERT INTO lot_elements (id, organisation_id, lot_id, element, percentage, kg, sort_order)
          VALUES ($1, $2, $3, $4, $5, $6, $7)`,
@@ -370,6 +380,49 @@ export async function createLot(
       })
     );
   });
+  statements.push(
+    provenanceStatement(tenant, {
+      objectType: 'lot',
+      objectId: id,
+      field: 'h2oPct',
+      value: input.h2oPct,
+      trigger: 'quality',
+      mode: 'manual',
+    })
+  );
+  // The roll-up figures of the delivery and of the contract, each with what it added up from.
+  const rollUps: [string, string, Totals][] = [
+    ['delivery', delivery.id, await getDeliveryTotals(tenant, delivery.id)],
+    ['contract', delivery.contractId, await getContractTotals(tenant, delivery.contractId)],
+  ];
+  for (const [objectType, objectId, before] of rollUps) {
+    const figures: [string, string, string][] = [
+      ['nwwKg', before.nwwKg, nwwKg],
+      ['ndwKg', before.ndwKg, ndwKg],
+      ...elementKgs.map((e): [string, string, string] => [
+        `kg:${e.element}`,
+        before.elements.find((b) => b.element === e.element)?.kg ?? '0',
+        e.kg,
+      ]),
+    ];
+    for (const [field, previous, added] of figures) {
+      statements.push(
+        provenanceStatement(tenant, {
+          objectType,
+          objectId,
+          field,
+          value: kg(add(amount(previous), amount(added))),
+          trigger: 'quantity',
+          mode: 'automatic',
+          formula: 'previous total + lot',
+          inputs: [
+            { name: 'previous total', value: previous, source: 'kg' },
+            { name: 'lot', value: added, source: `kg, lot ${id}` },
+          ],
+        })
+      );
+    }
+  }
   statements.push(
     auditStatement({
       organisationId: tenant.organisationId,

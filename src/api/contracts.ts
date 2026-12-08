@@ -8,6 +8,7 @@ import {
   listPricingLines,
   updateContract,
 } from '../contracts/contracts.server.js';
+import { getContractOverview } from '../contracts/overview.server.js';
 import { getContractTotals } from '../deliveries/deliveries.server.js';
 import { listContractInvoices } from '../invoices/invoices.server.js';
 import { directionSchema } from '../contracts/contracts.js';
@@ -48,6 +49,13 @@ api.get('/:id/items', async (c) => {
 api.get('/:id/pricing-lines', async (c) => {
   if (!(await getContract(c.var.tenant, c.req.param('id')))) throw notFound();
   return c.json({ pricingLines: await listPricingLines(c.var.tenant, c.req.param('id')) });
+});
+
+/** Everything about the contract in one read: what the overview page shows. */
+api.get('/:id/overview', async (c) => {
+  const overview = await getContractOverview(c.var.tenant, c.req.param('id'));
+  if (!overview) throw notFound();
+  return c.json(overview);
 });
 
 /** The invoices of the contract, in full: readable here while the Invoices menu entry is locked. */

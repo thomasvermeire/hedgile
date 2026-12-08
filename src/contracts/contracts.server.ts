@@ -374,6 +374,14 @@ function childStatements(
         value: i.quantity,
         trigger: 'manual',
         mode: 'manual',
+      }),
+      provenanceStatement(tenant, {
+        objectType: 'contract_item',
+        objectId: item.itemId,
+        field: 'tolerancePct',
+        value: i.tolerancePct,
+        trigger: 'manual',
+        mode: 'manual',
       })
     );
     item.quality.forEach((line, n) =>
@@ -475,6 +483,33 @@ function childStatements(
   return out;
 }
 
+/** Provenance of the figures typed on the contract header, charges and limits (all manual). */
+function headerProvenance(
+  tenant: Tenant,
+  contractId: string,
+  input: ParsedContractInput
+): Statement[] {
+  const manual = (field: string, value: string) =>
+    provenanceStatement(tenant, {
+      objectType: 'contract',
+      objectId: contractId,
+      field,
+      value,
+      trigger: 'manual',
+      mode: 'manual',
+    });
+  return [
+    manual('provisionalPct', input.provisionalPct),
+    manual('spotExchangeRate', input.spotExchangeRate),
+    ...(input.fixedCosts ? [manual('fixedCosts', input.fixedCosts)] : []),
+    ...(input.freightReimbursement
+      ? [manual('freightReimbursement', input.freightReimbursement)]
+      : []),
+    ...input.charges.map((c) => manual(`charge:${c.code}`, c.amountPerWmt)),
+    ...input.containerLimits.map((l) => manual(`limit:${l.containerType}`, l.maxWmt)),
+  ];
+}
+
 const numberPrefix: Record<Direction, string> = { purchase: 'PC', sales: 'SC' };
 
 /**
@@ -523,6 +558,7 @@ export async function createContract(
       postingDate,
       items.map((i) => i.itemId)
     ),
+    ...headerProvenance(tenant, id, input),
     auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
@@ -589,6 +625,7 @@ export async function updateContract(
       current.postingDate,
       items.map((i) => i.itemId)
     ),
+    ...headerProvenance(tenant, id, input),
     auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,

@@ -116,6 +116,10 @@ export const routes: RouteObject[] = [
             path: 'process/quality/certificates-of-analysis',
             ...page(() => import('../routes/process.quality.certificates')),
           },
+          {
+            path: 'process/:side/contracts/:contractId',
+            ...page(() => import('../routes/process.contract')),
+          },
           { path: 'laimon/drafts/:draftId', ...page(() => import('../routes/laimon.draft')) },
           { path: 'releases', ...page(() => import('../routes/releases')) },
           { path: '*', ...page(() => import('../routes/module-placeholder')) },
