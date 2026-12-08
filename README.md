@@ -94,6 +94,8 @@ Plain settings are `vars` in `wrangler.jsonc`; secrets are set in the Cloudflare
 | `LAIMON_ID_ISSUER`      | var    | LaimonID issuer URL: `https://hedgile.laimonid.dev` (the Hedgile pool)                                               |
 | `LAIMON_ID_CLIENT_ID`   | var    | LaimonID client id of the "Hedgile" web app (public client, no secret)                                               |
 | `LAIMON_ID_AUDIENCE`    | var    | Expected id token audience; optional, defaults to the client id                                                      |
+| `LAIMON_ID_CONNECTOR_CLIENT_ID` | var | LaimonID client id of the "Claude connector" server app (`cli_01m9aze6vrn849xzfdd6fx2xab`); its secret is entered in claude.ai only |
+| `LAIMON_ID_CONNECTOR_AUDIENCE` | var | Expected `aud` of connector tokens; optional, defaults to the connector client id (`<origin>/mcp` is always accepted too) |
 | `BOOTSTRAP_ADMIN_EMAIL` | secret | The first admin's email; their first sign-in (verified email) creates them as admin of Hedgile; remove it afterwards |
 | `ANTHROPIC_API_KEY`     | secret | Claude API key for Laimon; leave unset to switch Laimon off                                                          |
 | `LAIMON_MODEL`          | var    | Claude model Laimon uses (default `claude-opus-5-5`)                                                                 |
@@ -155,3 +157,5 @@ src/test/               Test doubles (PGlite, fake LaimonID) and the main-flow t
 ```
 
 See `AGENTS.md` for the conventions every change follows.
+| `LAIMON_ID_CONNECTOR_CLIENT_ID` | var    | LaimonID client id of the "Claude connector" server app (`cli_01m9aze6vrn849xzfdd6fx2xab`); its secret is entered in claude.ai only |
++- **Claude connector** (`/mcp`): a remote MCP server (streamable HTTP, JSON-RPC 2.0) with LaimonID sign-in. In claude.ai: Settings > Connectors > Add custom connector, URL `https://<host>/mcp`, Advanced: client id `cli_01m9aze6vrn849xzfdd6fx2xab` and the secret from the Laimon console, then Connect and sign in with LaimonID (the LaimonID app must allow the redirect `https://claude.ai/api/mcp/auth_callback`). Claude then acts as that person, in their organisation and with their role: no service user and no AI key. A request without a valid LaimonID token for the connector (or with a token for another audience) is refused with 401 and the discovery address, an expired token makes claude.ai ask for a LaimonID prompt again, and a disabled person or one without an organisation is refused on the next call. Discovery: `/.well-known/oauth-protected-resource`.
