@@ -1,4 +1,5 @@
 import type { SourceType } from '../markets/markets';
+import type { MonthlyAverage } from './averages';
 import type { Unit } from '../units/units';
 
 export interface PriceRow {
@@ -30,6 +31,8 @@ export interface PricePage {
   source: PriceSource | null;
   /** Newest first. */
   prices: PriceRow[];
+  /** Mean price per month, newest month first. */
+  averages: MonthlyAverage[];
   /** What the entry row proposes. */
   entry: {
     /** The next date the calendar publishes on after the latest price; null without a calendar. */
@@ -51,12 +54,29 @@ export interface SkippedCell {
   reason: string;
 }
 
+/** A price in the file that differs from the one the reference already has for that date. */
+export interface PriceConflict {
+  reference: string;
+  /** The date as written in the file. */
+  date: string;
+  line: number;
+  /** The price that stays, in the reference's unit, and how it got there. */
+  existing: string;
+  existingSource: SourceType;
+  /** The price in the file, as written. */
+  incoming: string;
+}
+
 export interface UploadReport {
   fileName: string;
   /** The stored copy of the file (linked from the page); null when nothing was added. */
   attachmentId: string | null;
   added: number;
   addedByReference: { referenceId: string; name: string; count: number }[];
+  /** Prices in the file that equal the existing price for their date: left as they are. */
+  kept: number;
+  /** Prices that differ from the existing one: not applied, listed for the user. */
+  conflicts: PriceConflict[];
   skipped: SkippedCell[];
   /** Columns of the file that match no reference of this upload, with the reason. */
   ignoredColumns: { header: string; reason: string }[];

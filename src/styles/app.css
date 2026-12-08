@@ -1412,3 +1412,18 @@ a.topbar__user:hover {
   text-align: left;
   padding: 2px 12px 2px 0;
 }
+.price-averages {
+  margin-top: 24px;
+}
+.price-averages table {
+  border-collapse: collapse;
+}
+.price-averages th,
+.price-averages td {
+  text-align: left;
+  padding: 4px 16px 4px 0;
+}
+.price-averages .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

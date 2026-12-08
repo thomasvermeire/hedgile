@@ -6,7 +6,9 @@ import { newId } from '../db/ids.js';
 import { listActiveReferences } from '../master-data/references.server.js';
 import { today } from '../posting/dates.js';
 import { getTestMode } from '../posting/test-mode.server.js';
+import type { SourceType } from '../markets/markets.js';
 import type { Tenant } from '../tenancy/tenant.js';
+import { amount, equals } from '../units/decimal.js';
 import {
   PriceFileError,
   QUOTE_TABLE_NAME,
@@ -17,12 +19,12 @@ import {
   parsePriceFile,
   type QuoteColumn,
 } from './price-file.js';
-import type { SkippedCell, UploadReport } from './types.js';
+import type { PriceConflict, SkippedCell, UploadReport } from './types.js';
 import { PRICE_PLACES, priceFromKg, priceToKg, priceUnitLabel } from './price-units.js';
 import { getPriceReference, priceStatements, type PriceReference } from './prices.server.js';
 
 export { PriceFileError } from './price-file.js';
-export type { SkippedCell, UploadReport } from './types.js';
+export type { PriceConflict, SkippedCell, UploadReport } from './types.js';
 
 /** Largest file accepted, and the most prices one upload may add. */
 export const MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
@@ -32,7 +34,8 @@ interface Column {
   index: number;
   reference: PriceReference;
   calendar: PublicationCalendar | null;
-  existing: Set<string>;
+  /** The prices the reference already has, by date. */
+  existing: Map<string, { kg: string; sourceType: SourceType }>;
 }
 
 function isPublicationDate(calendar: PublicationCalendar | null, date: string): boolean {
@@ -115,13 +118,14 @@ async function resolveColumns(
         reason: `Unit ${unit.toUpperCase()} differs from the reference's ${priceUnitLabel(match.unit)}`,
       });
     } else {
-      const existing = new Set(
+      const existing = new Map(
         (
-          await tenant.db.query<{ date: string }>(
-            'SELECT price_date AS date FROM prices WHERE organisation_id = $1 AND metal_reference_id = $2',
+          await tenant.db.query<{ date: string; kg: string; sourceType: SourceType }>(
+            `SELECT price_date AS date, value::text AS kg, source_type AS "sourceType"
+               FROM prices WHERE organisation_id = $1 AND metal_reference_id = $2`,
             [tenant.organisationId, match.id]
           )
-        ).map((r) => r.date)
+        ).map((r) => [r.date, { kg: r.kg, sourceType: r.sourceType }] as const)
       );
       columns.push({
         index,
@@ -137,8 +141,10 @@ async function resolveColumns(
 /**
  * Upload a price file (the layout of `buildDownload`) for one reference or for every column of the file.
  * Each cell becomes a price unless it is refused: a date outside the reference's publication calendar,
- * a date in the future (outside test mode), a date that already has a price, a repeated date, or a cell
- * that is not a price. Refused cells are listed in the report, never silently dropped. The prices of
+ * a date in the future (outside test mode), a repeated date, or a cell that is not a price. Refused
+ * cells are listed in the report, never silently dropped. A date that already has a price (typed in by
+ * hand, or from an earlier upload) is never overwritten: the same price is kept as it is (`kept`), a
+ * different one is listed in `conflicts` next to the price that stays. The prices of
  * one upload are written together with their provenance, an audit row and the stored file.
  * Returns null when `referenceId` is not in this organisation; throws PriceFileError for a file that
  * cannot be read at all.
@@ -174,6 +180,8 @@ export async function uploadPrices(
   const todayDate = today(now);
   const skipped: SkippedCell[] = [];
   const accepted: { column: Column; date: string; value: string; line: number }[] = [];
+  const conflicts: PriceConflict[] = [];
+  let kept = 0;
   const seen = new Set<string>();
 
   for (const row of parsed.rows) {
@@ -195,8 +203,22 @@ export async function uploadPrices(
       else if (value === null || !/[1-9]/.test(value)) skip(`Not a valid price: ${cell}`);
       else if ((value.split('.')[1] ?? '').length > PRICE_PLACES[column.reference.unit]) {
         skip(`More than ${PRICE_PLACES[column.reference.unit]} decimals: ${cell}`);
-      } else if (column.existing.has(date)) skip('Already has a price');
-      else if (seen.has(`${column.reference.id}|${date}`)) skip('Date repeated in the file');
+      } else if (column.existing.has(date)) {
+        // A date that already has a price is never overwritten: the same price is kept as it is,
+        // a different one is listed for the user to decide.
+        const current = column.existing.get(date) as { kg: string; sourceType: SourceType };
+        if (equals(amount(current.kg), amount(priceToKg(value, column.reference.unit)))) kept++;
+        else {
+          conflicts.push({
+            reference: name,
+            date: row.date,
+            line: row.line,
+            existing: priceFromKg(current.kg, column.reference.unit),
+            existingSource: current.sourceType,
+            incoming: value,
+          });
+        }
+      } else if (seen.has(`${column.reference.id}|${date}`)) skip('Date repeated in the file');
       else {
         seen.add(`${column.reference.id}|${date}`);
         accepted.push({ column, date, value, line: row.line });
@@ -215,6 +237,8 @@ export async function uploadPrices(
         count: accepted.filter((a) => a.column === c).length,
       }))
       .filter((c) => c.count > 0),
+    kept,
+    conflicts,
     skipped,
     ignoredColumns: ignored,
   };
@@ -272,6 +296,8 @@ export async function uploadPrices(
         fileName,
         added: accepted.length,
         skipped: skipped.length,
+        kept,
+        conflicts: conflicts.length,
         references: report.addedByReference.map((r) => [r.referenceId, r.count]),
       },
     })

@@ -9,6 +9,7 @@ import { provenanceStatement } from '../provenance/provenance.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import type { Unit } from '../units/units.js';
 import { publicationDays } from '../calendars/publication-days.js';
+import { monthlyAverages } from './averages.js';
 import { nextPublicationDay } from './next-date.js';
 import {
   priceEntryInput,
@@ -140,7 +141,8 @@ export async function getPricePage(
     latestUpdate(tenant, referenceId),
   ]);
   const entry = await entryProposal(tenant, referenceId, now);
-  return { reference, unitLabel: priceUnitLabel(reference.unit), source, prices, entry };
+  const averages = monthlyAverages(prices, reference.unit);
+  return { reference, unitLabel: priceUnitLabel(reference.unit), source, prices, averages, entry };
 }
 
 /** The entry row's proposal: the next open date of the calendar after the latest price. */

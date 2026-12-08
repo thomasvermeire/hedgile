@@ -6,6 +6,7 @@ import {
   type ActionFunctionArgs,
   type LoaderFunctionArgs,
 } from 'react-router';
+import { PriceAverages } from '../prices/PriceAverages';
 import { PriceChart } from '../prices/PriceChart';
 import { PriceEntryRow } from '../prices/PriceEntryRow';
 import { PriceFilePanel } from '../prices/PriceFilePanel';
@@ -96,6 +97,7 @@ export default function MetalReference() {
           />
         }
       />
+      <PriceAverages averages={page.averages} unitLabel={page.unitLabel} />
       <PriceFilePanel
         referenceId={reference.id}
         referenceName={reference.name}
