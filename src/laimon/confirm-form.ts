@@ -151,13 +151,52 @@ function optional(form: FormData, name: string): string | undefined {
   return text(form, name) || undefined;
 }
 
+/** The form positions of the rows `<prefix>.<n>.<field>` that have at least one field filled. */
+function filledRows(form: FormData, prefix: string, fields: string[]): number[] {
+  const out: number[] = [];
+  for (let n = 0; n < LINE_ROWS; n++) {
+    if (fields.some((field) => text(form, `${prefix}.${n}.${field}`))) out.push(n);
+  }
+  return out;
+}
+
 /** Rows `<prefix>.<n>.<field>` of the form that have at least one field filled. */
 function rows(form: FormData, prefix: string, fields: string[]): Record<string, string>[] {
-  const out: Record<string, string>[] = [];
-  for (let n = 0; n < LINE_ROWS; n++) {
+  return filledRows(form, prefix, fields).map((n) => {
     const row: Record<string, string> = {};
     for (const field of fields) row[field] = text(form, `${prefix}.${n}.${field}`);
-    if (Object.values(row).some(Boolean)) out.push(row);
+    return row;
+  });
+}
+
+const PRICING_FIELDS = ['metalReferenceId', 'payablePct', 'qpRule', 'qpN', 'qpOffset', 'qpMonth'];
+const LINE_FIELDS = ['element', 'assayPct', 'payablePct', 'metalPrice'];
+
+/**
+ * The server's errors keyed as the form names its fields. Blank rows are left out of the body, so the
+ * server counts rows without them (`lines.1` may be the form's third row): put each row error back on
+ * the row the user typed in. Other errors pass unchanged.
+ */
+export function formErrors(
+  kind: DocumentKind,
+  form: FormData,
+  errors: Partial<Record<string, string>>
+): Partial<Record<string, string>> {
+  const groups: { bodyPrefix: string; positions: number[] }[] =
+    kind === 'purchase_contract'
+      ? [{ bodyPrefix: 'items.0.pricing', positions: filledRows(form, 'pricing', PRICING_FIELDS) }]
+      : kind === 'proforma_invoice' || kind === 'final_invoice'
+        ? [{ bodyPrefix: 'lines', positions: filledRows(form, 'line', LINE_FIELDS) }]
+        : [];
+  const out: Partial<Record<string, string>> = {};
+  for (const [key, message] of Object.entries(errors)) {
+    let mapped = key;
+    for (const { bodyPrefix, positions } of groups) {
+      const match = new RegExp(`^${bodyPrefix.replace(/\./g, '\\.')}\\.(\\d+)(\\..*)?$`).exec(key);
+      const position = match ? positions[Number(match[1])] : undefined;
+      if (match && position !== undefined) mapped = `${bodyPrefix}.${position}${match[2] ?? ''}`;
+    }
+    out[mapped] = message;
   }
   return out;
 }
@@ -200,14 +239,7 @@ export function confirmBody(
               quantity: text(form, 'quantity'),
               unit: text(form, 'unit'),
               tolerancePct: optional(form, 'tolerancePct'),
-              pricing: rows(form, 'pricing', [
-                'metalReferenceId',
-                'payablePct',
-                'qpRule',
-                'qpN',
-                'qpOffset',
-                'qpMonth',
-              ]).map((p) =>
+              pricing: rows(form, 'pricing', PRICING_FIELDS).map((p) =>
                 omitUndefined({
                   metalReferenceId: p.metalReferenceId,
                   payablePct: p.payablePct,
@@ -239,7 +271,7 @@ export function confirmBody(
           fixedCosts: optional(form, 'fixedCosts'),
           freightReimbursement: optional(form, 'freightReimbursement'),
           postingDate: text(form, 'postingDate'),
-          lines: rows(form, 'line', ['element', 'assayPct', 'payablePct', 'metalPrice']),
+          lines: rows(form, 'line', LINE_FIELDS),
         }),
       };
     case 'certificate_of_inspection':

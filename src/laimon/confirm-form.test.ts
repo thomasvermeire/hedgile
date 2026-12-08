@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   confirmBody,
+  formErrors,
   isoDates,
   parseQuantity,
   pickByName,
@@ -166,5 +167,44 @@ describe('the confirm API body from the form', () => {
     );
     expect(built.ok).toBe(false);
     expect(!built.ok && built.errors.lots).toContain('something else');
+  });
+});
+
+describe('server errors on rows land on the row the user typed in', () => {
+  const form = (entries: Record<string, string>) => {
+    const f = new FormData();
+    for (const [k, v] of Object.entries(entries)) f.set(k, v);
+    return f;
+  };
+
+  it('AC4: a blank row between filled metal lines keeps the error on the right line', () => {
+    const entries = form({
+      contractId: 'con_1',
+      invoiceDate: '2019-01-10',
+      postingDate: '2019-01-10',
+      'line.0.element': 'Ni',
+      'line.0.assayPct': '40',
+      'line.2.element': 'Co',
+      'line.2.assayPct': 'abc',
+    });
+    // The body holds two lines (Ni, Co): the server names the second one lines.1.
+    expect(
+      formErrors('final_invoice', entries, {
+        'lines.1.assayPct': 'Must be a number',
+        contractId: 'Unknown contract',
+      })
+    ).toEqual({ 'lines.2.assayPct': 'Must be a number', contractId: 'Unknown contract' });
+  });
+
+  it('AC4: a blank pricing row keeps the error on the pricing row the user filled', () => {
+    const entries = form({
+      'pricing.1.metalReferenceId': 'ref_ni',
+      'pricing.1.payablePct': '200',
+    });
+    expect(
+      formErrors('purchase_contract', entries, {
+        'items.0.pricing.0.payablePct': 'At most 100',
+      })
+    ).toEqual({ 'items.0.pricing.1.payablePct': 'At most 100' });
   });
 });

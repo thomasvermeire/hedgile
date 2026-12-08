@@ -10,7 +10,7 @@ import {
 } from 'react-router';
 import type { ActionFunctionArgs, LoaderFunctionArgs } from 'react-router';
 import type { ReferenceOption } from '../contracts/route';
-import { confirmBody, isDocumentKind } from '../laimon/confirm-form';
+import { confirmBody, formErrors, isDocumentKind } from '../laimon/confirm-form';
 import {
   ConfirmDocumentFields,
   emptyOptions,
@@ -99,7 +99,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
     const built = confirmBody(kind, form);
     if (!built.ok) return data({ errors: built.errors }, { status: 400 });
     const result = await api.post<{ redirectTo: string }>(`${base}/confirm`, built.body);
-    if (!result.ok) return data({ errors: result.errors }, { status: 400 });
+    if (!result.ok) return data({ errors: formErrors(kind, form, result.errors) }, { status: 400 });
     return redirect(result.data.redirectTo);
   }
   const parsed = parseForm(companyInput, form);
