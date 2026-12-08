@@ -10,6 +10,7 @@ import {
   FlaskConical,
   LineChart,
   Settings,
+  Sparkles,
   ShieldHalf,
   ShoppingCart,
   Truck,
@@ -28,6 +29,7 @@ export const icons = {
   hedging: ShieldHalf,
   masterData: Database,
   settings: Settings,
+  claude: Sparkles,
   known: BadgeCheck,
 } satisfies Record<string, LucideIcon>;
 

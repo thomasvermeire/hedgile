@@ -1,6 +1,7 @@
 import { Brand } from '../ui/Brand';
 import { LogOut } from 'lucide-react';
 import { Link, Outlet, useLoaderData, type ShouldRevalidateFunctionArgs } from 'react-router';
+import { HelpMenu } from '../help/HelpMenu';
 import { LaimonPanel } from '../laimon/LaimonPanel';
 import type { SessionInfo } from '../navigation/session';
 import { Sidebar } from '../navigation/Sidebar';
@@ -48,6 +49,7 @@ export default function AppLayout() {
             {session.user.name ?? session.user.email}
             <span className="muted"> · {session.role}</span>
           </Link>
+          <HelpMenu />
           <button
             type="button"
             className="icon-button"

@@ -120,6 +120,7 @@ export function buildMenu(activeReferences: MetalReference[]): MenuItem[] {
       ],
     },
     { id: 'settings', label: 'Settings', icon: 'settings', path: '/settings' },
+    { id: 'claude', label: 'Claude', icon: 'claude', path: '/claude' },
   ];
 }
 

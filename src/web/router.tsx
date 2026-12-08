@@ -68,6 +68,7 @@ export const routes: RouteObject[] = [
             ],
           },
           { path: 'account', ...page(() => import('../routes/account')) },
+          { path: 'claude', ...page(() => import('../routes/claude')) },
           {
             path: 'master-data/companies',
             ...page(() => import('../routes/master-data.companies')),
