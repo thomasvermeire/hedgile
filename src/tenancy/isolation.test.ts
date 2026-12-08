@@ -72,7 +72,7 @@ import { getCurrencies, setReportingCurrency } from '../currencies/currencies.se
 import { getParameter, parameterHistory, setParameter } from '../parameters/parameters.server';
 import { getTestMode, setTestMode } from '../posting/test-mode.server';
 import { changeRole, listMembers } from '../settings/members.server';
-import { getDraft, discardDraft } from '../laimon/drafts.server';
+import { claimDraft, DraftClosedError, getDraft, discardDraft } from '../laimon/drafts.server';
 import { matchPartner } from '../laimon/partner-match.server';
 import {
   activeQualityStages,
@@ -291,6 +291,7 @@ describe('AC6 organisation isolation', () => {
     );
     expect(await changeRole(other, 'mem_u_h', 'user')).toBe(false);
     expect(await discardDraft(other, createTestR2(), 'drf_h')).toBe(false);
+    await expect(claimDraft(other, 'drf_h', ['company'])).rejects.toBeInstanceOf(DraftClosedError);
     expect((await getCompany(hedgile, 'co_hedgile_limited'))?.name).toBe('Hedgile Limited');
     expect((await getMaterial(hedgile, 'mat_ni_cathode'))?.name).toBe('Nickel cathodes');
     expect((await getDraft(hedgile, 'drf_h'))?.status).toBe('draft');

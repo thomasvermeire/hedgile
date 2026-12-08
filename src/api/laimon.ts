@@ -19,6 +19,14 @@ import { extractionKinds } from '../laimon/kinds.js';
 import { serverExtractionKinds } from '../laimon/kinds.server.js';
 import { referencesFromDraft } from '../linking/draft-references.js';
 import { partnerChoices, proposeLinks } from '../linking/linking.server.js';
+import { guardedWrite, postingDateOf } from '../deliveries/api-support.js';
+import {
+  confirmCertificateDraft,
+  confirmContractDraft,
+  confirmInvoiceDraft,
+  type Confirmed,
+} from '../laimon/confirm.server.js';
+import type { Tenant } from '../tenancy/tenant.js';
 import { companyInput } from '../master-data/companies.js';
 import { confirmPartnerProposal, matchPartner } from '../laimon/partner-match.server.js';
 import { partnerInput, partnerRoleSchema } from '../partners/partners.js';
@@ -108,6 +116,27 @@ api.get('/drafts/:id', async (c) => {
   return c.json({ draft, kindLabel: kind.label, fieldLabels: kind.fields });
 });
 
+const documentConfirmers: Record<
+  string,
+  (
+    t: Tenant,
+    draftId: string,
+    raw: unknown,
+    postingDate: string
+  ) => Promise<Confirmed & { details: Record<string, unknown> }>
+> = {
+  purchase_contract: confirmContractDraft,
+  proforma_invoice: confirmInvoiceDraft,
+  final_invoice: confirmInvoiceDraft,
+  certificate_of_inspection: confirmCertificateDraft,
+  certificate_of_analysis: confirmCertificateDraft,
+};
+
+/** Where the user lands after confirming: the object that was created. */
+function redirectOf(done: Confirmed): string {
+  return `/process/purchasing/contracts/${done.contractId}`;
+}
+
 const linkAnswers = z.object({
   partnerId: z.string().min(1).optional(),
   contractId: z.string().min(1).optional(),
@@ -134,12 +163,37 @@ api.get('/drafts/:id/links', async (c) => {
   });
 });
 
-/** The user checked the values: create the object from them. */
+/**
+ * The user checked the values: create the object from them. The body depends on the kind of the draft:
+ * a company (the company form), a contract (the contract form, vendor chosen), an invoice (the invoice
+ * form with the confirmed contract, delivery and, for a final invoice, the provisional invoice it settles)
+ * or a certificate (the delivery, issuer, dates and for an analysis the quality stage).
+ */
 api.post('/drafts/:id/confirm', async (c) => {
-  const input = companyInput.parse(await c.req.json().catch(() => null));
+  const draftId = c.req.param('id');
+  const draft = await getDraft(c.var.tenant, draftId);
+  if (!draft) return c.json({ error: 'not_found' }, 404);
+  const raw = await c.req.json().catch(() => null);
   try {
-    const id = await confirmCompanyDraft(c.var.tenant, c.req.param('id'), input);
-    return c.json({ id, redirectTo: '/master-data/companies' }, 201);
+    if (draft.kind === 'company') {
+      const input = companyInput.parse(raw);
+      const id = await confirmCompanyDraft(c.var.tenant, draftId, input);
+      return c.json({ id, redirectTo: '/master-data/companies' }, 201);
+    }
+    const confirm = documentConfirmers[draft.kind];
+    if (!confirm) return c.json({ error: 'not_found' }, 404);
+    const postingDate = await postingDateOf(c.var.tenant, raw);
+    const done = await guardedWrite(() => confirm(c.var.tenant, draftId, raw, postingDate));
+    return c.json(
+      {
+        id: done.objectId,
+        objectType: done.objectType,
+        created: done.created,
+        ...(done.details.matchesDocument ? { matchesDocument: done.details.matchesDocument } : {}),
+        redirectTo: redirectOf(done),
+      },
+      201
+    );
   } catch (error) {
     if (error instanceof DraftClosedError) {
       return c.json({ error: 'invalid', issues: { form: error.message } }, 400);

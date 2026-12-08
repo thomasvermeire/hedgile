@@ -21,6 +21,7 @@ It is one **Cloudflare Worker** (`hedgileapp`): a **Hono** API under `/api` and 
 - **Posting dates**: every transaction keeps a system date and a posting date; the posting date defaults to today, backdated postings are flagged, and future dates are refused unless an admin turns on test mode in Settings (shown as a badge in the top bar).
 - **Laimon panel**: on every page; chat, or drop a PDF to get a draft with a confidence per field, edit it, and save only after confirming. The PDF is attached to the record created, and the extraction is in the audit trail.
 - **Laimon partner matching**: the vendor or customer named on a document is matched to master data (Glencore to V000001, Traxys to C000001) or proposed as a new partner; nothing is created until you confirm. Laimon also reads purchase contracts, proforma and final invoices, and certificates of inspection and analysis.
+- **Assisted linking and confirming Laimon drafts**: from the references printed on a document (their contract number such as P118317, their own reference, the client, the inspection number, the provisional invoice a final invoice names) Laimon proposes the contract, delivery and provisional invoice with its reasons, or asks and lists the open contracts and deliveries (`GET /api/laimon/drafts/:id/links`). Confirming a draft (`POST /api/laimon/drafts/:id/confirm`) creates the contract, the provisional or final invoice, or the inspection lot, analyses and certificates, attaches the PDF and records what Laimon read, what you changed and where it was linked in the audit trail. A final invoice can be tied to the provisional invoice it settles, and only that payment is deducted.
 - **Provenance**: every stored or calculated figure records its trigger (market, quantity, quality, pricing conditions, manual), automatic or manual, who and when, plus the formula with its actual inputs; click a figure (`ProvenanceValue`) to see "Why this value". Read it at `GET /api/provenance`.
 - **Books**: Settings > Books shows the active metals as periodic-table cards, each with a base UoM, a base currency and its active/inactive periods (activation starts today and runs indefinitely; a period that has ended cannot change status); the pencil opens the periodic table to activate a metal (non-metals are greyed out). Admins only; changes are audited.
 - **Markets**: Settings > Markets lists the book metals and extra market-only metals (another colour); admins add market-only metals, rename metals and delete them (refused with the reason when it is a book metal or has active references), and give each metal references with a publisher and a source (Manual, Upload or Connection). Seeded: LME Nickel Cash Settlement and Metal Bulletin Low Grade Low (MBLL).
@@ -129,7 +130,8 @@ src/ui/                 Shared UI kit
 src/master-data/        Companies, materials, attachments
 src/settings/           Organisation settings and members
 src/posting/            System and posting dates, test mode
-src/laimon/             Laimon panel, Claude calls, drafts
+src/laimon/             Laimon panel, Claude calls, drafts, confirming drafts (confirm.server.ts)
+src/linking/            Assisted linking of documents to contract, delivery and provisional invoice
 src/versioning/         App version and the release list
 src/config/env.ts       Settings validation
 src/utils/              Logger, validation, form helpers
