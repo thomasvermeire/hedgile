@@ -99,6 +99,8 @@ const overview: ContractOverview = {
       nwwKg: '50000',
       h2oPct: '46',
       ndwKg: '27000',
+      ndwOverridden: false,
+      assayStatus: 'awaiting',
       storageLocationId: null,
       deliveryDate: '2019-03-05',
       systemDate: '2019-03-05',
