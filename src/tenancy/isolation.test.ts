@@ -134,6 +134,7 @@ import {
   listLots,
 } from '../deliveries/deliveries.server';
 import { getContractOverview } from '../contracts/overview.server';
+import { threeWayMatch } from '../checks/three-way.server';
 import { checkReceipt } from '../checks/receipt.server';
 import { getContractChecks } from '../checks/contract-checks.server';
 import { checkContractSpec } from '../checks/spec.server';
@@ -686,5 +687,25 @@ describe('AC6 organisation isolation', () => {
     expect((await checkReceipt(hedgile, deliveryId))?.deliveryId).toBe(deliveryId);
     expect(await checkReceipt(other, deliveryId)).toBeNull();
     expect((await getContractChecks(other, contractId))?.receipts).toBeUndefined();
+  });
+
+  it('AC6 checks: another organisation gets no three-way match of a Hedgile invoice', async () => {
+    const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');
+    const invoiceId = await createInvoice(
+      hedgile,
+      {
+        contractId,
+        kind: 'provisional',
+        invoiceDate: '2026-12-08',
+        nww: '1000',
+        ndw: '500',
+        lines: [{ element: 'Ni', assayPct: '40', payablePct: '75', metalPrice: '1000' }],
+      },
+      '2026-12-08'
+    );
+    expect((await threeWayMatch(hedgile, invoiceId))?.invoiceId).toBe(invoiceId);
+    expect((await getContractChecks(hedgile, contractId))?.matches).toHaveLength(1);
+    expect(await threeWayMatch(other, invoiceId)).toBeNull();
+    expect(await getContractChecks(other, contractId)).toBeNull();
   });
 });

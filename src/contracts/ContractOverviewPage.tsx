@@ -3,6 +3,7 @@ import { certificateKindLabels } from '../quality/analysis';
 import { invoiceKindLabels } from '../invoices/invoices';
 import { ReceiptChecks } from '../checks/ReceiptChecks';
 import { SpecCheck } from '../checks/SpecCheck';
+import { ThreeWayMatch } from '../checks/ThreeWayMatch';
 import { useContractChecks, WithChecks, type ChecksState } from '../checks/useContractChecks';
 import { PostingDates } from '../ui/PostingDates';
 import { DocumentViewer } from '../ui/DocumentViewer';
@@ -326,7 +327,7 @@ function QualityTab({ o, checks }: { o: ContractOverview; checks: ChecksState })
   );
 }
 
-function InvoicesTab({ o }: { o: ContractOverview }) {
+function InvoicesTab({ o, checks }: { o: ContractOverview; checks: ChecksState }) {
   if (o.invoices.length === 0) return <p className="muted">No invoices yet.</p>;
   return (
     <>
@@ -382,6 +383,12 @@ function InvoicesTab({ o }: { o: ContractOverview }) {
               {inv.amountDue}
             </Fig>
           </p>
+          <WithChecks state={checks}>
+            {(c) => {
+              const match = c.matches.find((m) => m.invoiceId === inv.id);
+              return match ? <ThreeWayMatch match={match} /> : null;
+            }}
+          </WithChecks>
         </section>
       ))}
     </>
@@ -451,12 +458,15 @@ function DocumentsTab({ o }: { o: ContractOverview }) {
 export function ContractOverviewPage({ overview }: { overview: ContractOverview }) {
   const [tab, setTab] = useState<OverviewTabId>('details');
   const c = overview.contract;
-  const checks = useContractChecks(c.id, tab === 'quality' || tab === 'deliveries');
+  const checks = useContractChecks(
+    c.id,
+    tab === 'quality' || tab === 'deliveries' || tab === 'invoices'
+  );
   const panels: Record<OverviewTabId, ReactNode> = {
     details: <DetailsTab o={overview} />,
     deliveries: <DeliveriesTab o={overview} checks={checks} />,
     quality: <QualityTab o={overview} checks={checks} />,
-    invoices: <InvoicesTab o={overview} />,
+    invoices: <InvoicesTab o={overview} checks={checks} />,
     pricing: <PricingTab o={overview} />,
     hedging: <Later what="Hedging lines" />,
     waterfall: <Later what="The waterfall" />,
