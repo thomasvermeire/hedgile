@@ -12,6 +12,7 @@ import { useContractChecks, WithChecks, type ChecksState } from '../checks/useCo
 import { PostingDates } from '../ui/PostingDates';
 import { DocumentViewer } from '../ui/DocumentViewer';
 import { ProvenanceValue } from '../ui/ProvenanceValue';
+import { WaterfallTab } from '../snapshots/WaterfallTab';
 import { directionLabels } from './contracts';
 import { overviewTabs, type ContractOverview, type OverviewTabId } from './overview';
 
@@ -419,14 +420,6 @@ function HedgingTab({ o }: { o: ContractOverview }) {
   );
 }
 
-function Later({ what }: { what: string }) {
-  return (
-    <div className="empty-state">
-      <p>{what} are built with the hedging engine (epic F6) and appear here once it exists.</p>
-    </div>
-  );
-}
-
 function DocumentsTab({ o }: { o: ContractOverview }) {
   return (
     <DocumentViewer documents={o.documents}>
@@ -456,7 +449,7 @@ export function ContractOverviewPage({ overview }: { overview: ContractOverview 
     invoices: <InvoicesTab o={overview} checks={checks} />,
     pricing: <PricingTab o={overview} />,
     hedging: <HedgingTab o={overview} />,
-    waterfall: <Later what="The waterfall" />,
+    waterfall: <WaterfallTab contractId={c.id} enabled={tab === 'waterfall'} />,
     documents: <DocumentsTab o={overview} />,
   };
   return (
