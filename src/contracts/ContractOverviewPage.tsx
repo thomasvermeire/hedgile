@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { certificateKindLabels } from '../quality/analysis';
 import { invoiceKindLabels } from '../invoices/invoices';
+import { SpecCheck } from '../checks/SpecCheck';
+import { useContractChecks, WithChecks, type ChecksState } from '../checks/useContractChecks';
 import { PostingDates } from '../ui/PostingDates';
 import { DocumentViewer } from '../ui/DocumentViewer';
 import { ProvenanceValue } from '../ui/ProvenanceValue';
@@ -265,9 +267,11 @@ function DeliveriesTab({ o }: { o: ContractOverview }) {
   );
 }
 
-function QualityTab({ o }: { o: ContractOverview }) {
+function QualityTab({ o, checks }: { o: ContractOverview; checks: ChecksState }) {
   return (
     <>
+      <h3>Analyses against the contract quality</h3>
+      <WithChecks state={checks}>{(c) => <SpecCheck check={c.spec} />}</WithChecks>
       <h3>Active quality per lot</h3>
       <ul>
         {o.activeQuality.map(({ lotId, quality }) => (
@@ -444,10 +448,11 @@ function DocumentsTab({ o }: { o: ContractOverview }) {
 export function ContractOverviewPage({ overview }: { overview: ContractOverview }) {
   const [tab, setTab] = useState<OverviewTabId>('details');
   const c = overview.contract;
+  const checks = useContractChecks(c.id, tab === 'quality');
   const panels: Record<OverviewTabId, ReactNode> = {
     details: <DetailsTab o={overview} />,
     deliveries: <DeliveriesTab o={overview} />,
-    quality: <QualityTab o={overview} />,
+    quality: <QualityTab o={overview} checks={checks} />,
     invoices: <InvoicesTab o={overview} />,
     pricing: <PricingTab o={overview} />,
     hedging: <Later what="Hedging lines" />,

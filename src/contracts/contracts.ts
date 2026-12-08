@@ -100,11 +100,24 @@ export const pricingConditionInput = z
   });
 export type PricingConditionInput = z.input<typeof pricingConditionInput>;
 
-export const qualityLineInput = z.object({
-  element: z.string().trim().min(1).max(10),
-  percentage,
-  basis: z.enum(analysisBases),
-});
+const optionalPercentage = z
+  .union([percentage, z.literal(''), z.null()])
+  .optional()
+  .transform((v) => (v ? v : null));
+
+export const qualityLineInput = z
+  .object({
+    element: z.string().trim().min(1).max(10),
+    percentage,
+    basis: z.enum(analysisBases),
+    /** The contract's limits for the element (either may be left out). */
+    minPct: optionalPercentage,
+    maxPct: optionalPercentage,
+  })
+  .refine((q) => q.minPct === null || q.maxPct === null || Number(q.minPct) <= Number(q.maxPct), {
+    path: ['maxPct'],
+    message: 'The maximum is below the minimum',
+  });
 
 export const contractItemInput = z.object({
   materialId: z.string().trim().min(1, 'Choose a material'),
@@ -198,6 +211,9 @@ export interface QualityLine {
   element: string;
   percentage: string;
   basis: AnalysisBasis;
+  /** The contract's limits (null: none); absent on a typical analysis. */
+  minPct?: string | null;
+  maxPct?: string | null;
 }
 
 export interface PricingCondition extends QpTerms {

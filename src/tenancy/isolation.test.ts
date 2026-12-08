@@ -134,6 +134,8 @@ import {
   listLots,
 } from '../deliveries/deliveries.server';
 import { getContractOverview } from '../contracts/overview.server';
+import { getContractChecks } from '../checks/contract-checks.server';
+import { checkContractSpec } from '../checks/spec.server';
 import { sql } from '../db/client';
 import { createTestDb, runSqlFile, type TestDb } from '../test/db';
 import { createTestR2 } from '../test/r2';
@@ -657,5 +659,13 @@ describe('AC6 organisation isolation', () => {
     const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');
     expect((await getContractOverview(hedgile, contractId))?.contract.id).toBe(contractId);
     expect(await getContractOverview(other, contractId)).toBeNull();
+  });
+
+  it('AC6 checks: another organisation gets no spec check of a Hedgile contract', async () => {
+    const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');
+    expect((await checkContractSpec(hedgile, contractId))?.contractId).toBe(contractId);
+    expect((await getContractChecks(hedgile, contractId))?.spec.contractId).toBe(contractId);
+    expect(await checkContractSpec(other, contractId)).toBeNull();
+    expect(await getContractChecks(other, contractId)).toBeNull();
   });
 });

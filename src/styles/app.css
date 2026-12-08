@@ -1506,3 +1506,24 @@ a.topbar__user:hover {
   min-height: 480px;
   border: 1px solid var(--border);
 }
+
+/* F10 checks: a value outside the contract spec or beyond the tolerance is highlighted. */
+.check-flagged td,
+.check-flagged {
+  background: #fff0d6;
+  font-weight: 600;
+}
+.check-badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #e6f4ea;
+  font-size: 0.85em;
+}
+.check-badge--flagged {
+  background: #fff0d6;
+  font-weight: 600;
+}
+.check-explanation {
+  margin: 4px 0 12px;
+}
