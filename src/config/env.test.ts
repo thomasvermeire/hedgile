@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
+import { SECRETS } from '../test/secrets.js';
 import { ConfigError, getConfig, laimonIdConfig } from './env.js';
 
 const valid = {
@@ -95,5 +97,23 @@ describe('laimonIdConfig', () => {
   it('is null when the client id is missing', () => {
     const config = getConfig({ ...valid, LAIMON_ID_ISSUER: 'https://id.example.com' });
     expect(laimonIdConfig(config)).toBeNull();
+  });
+});
+
+describe('ANTHROPIC_API_KEY', () => {
+  const read = (file: string) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
+
+  it('AC1: the key is only ever a secret: not a plain var, typed as a secret, empty in .env.example, optional at startup', () => {
+    const wrangler = read('wrangler.jsonc');
+    const vars = /"vars"\s*:\s*\{([\s\S]*?)\n {2}\}/.exec(wrangler)?.[1] ?? '';
+    expect(vars).toContain('LAIMON_MODEL');
+    expect(vars).not.toContain('ANTHROPIC_API_KEY');
+    expect(read('src/env.d.ts')).toMatch(/HedgileSecrets[\s\S]*ANTHROPIC_API_KEY\?: string/);
+    expect(read('.env.example')).toMatch(/^ANTHROPIC_API_KEY=$/m);
+    expect(Object.keys(SECRETS)).toContain('ANTHROPIC_API_KEY');
+    // a missing or empty key starts the app with Laimon off, it does not fail startup
+    expect(getConfig({ ...valid }).ANTHROPIC_API_KEY).toBeUndefined();
+    expect(getConfig({ ...valid, ANTHROPIC_API_KEY: '' }).ANTHROPIC_API_KEY).toBeUndefined();
+    expect(getConfig({ ...valid, ANTHROPIC_API_KEY: 'sk-x' }).ANTHROPIC_API_KEY).toBe('sk-x');
   });
 });

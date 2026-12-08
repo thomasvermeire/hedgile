@@ -92,20 +92,20 @@ Signing in uses the Hedgile LaimonID pool (`https://hedgile.laimonid.dev`) and i
 
 Plain settings are `vars` in `wrangler.jsonc`; secrets are set in the Cloudflare dashboard (Worker **hedgileapp** > Settings > Variables and Secrets) or with `pnpm exec wrangler secret put NAME`. Locally, all of them go in `.dev.vars` (git-ignored; template with safe example values in `.env.example`). They are checked on the first request; a missing or invalid one makes the API answer 503 naming it.
 
-| Setting                         | Kind   | Description                                                                                                               |
-| ------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------- |
-| `APP_ENV`                       | var    | `development`, `test` or `production` (default `production`; production uses secure cookies)                              |
-| `LOG_LEVEL`                     | var    | `error`, `warn`, `info` (default), `debug` or `trace`                                                                     |
-| `DATABASE_URL`                  | secret | Neon Postgres connection string (pooled host), `postgresql://...`                                                         |
-| `SESSION_SECRET`                | secret | Signs session cookies; at least 32 random characters (`openssl rand -hex 32`)                                             |
-| `LAIMON_ID_ISSUER`              | var    | LaimonID issuer URL: `https://hedgile.laimonid.dev` (the Hedgile pool)                                                    |
-| `LAIMON_ID_CONNECTOR_CLIENT_ID` | var    | Client id of the "Claude connector" app in the same pool (optional); with the issuer it switches the connector badge on   |
-| `LAIMON_ID_CONNECTOR_AUDIENCE`  | var    | Expected `aud` of connector tokens; optional, defaults to the connector client id (`<origin>/mcp` is always accepted too) |
-| `LAIMON_ID_CLIENT_ID`           | var    | LaimonID client id of the "Hedgile" web app (public client, no secret)                                                    |
-| `LAIMON_ID_AUDIENCE`            | var    | Expected id token audience; optional, defaults to the client id                                                           |
-| `BOOTSTRAP_ADMIN_EMAIL`         | secret | The first admin's email; their first sign-in (verified email) creates them as admin of Hedgile; remove it afterwards      |
-| `ANTHROPIC_API_KEY`             | secret | Claude API key for Laimon; leave unset to switch Laimon off                                                               |
-| `LAIMON_MODEL`                  | var    | Claude model Laimon uses (default `claude-opus-5-5`)                                                                      |
+| Setting                         | Kind   | Description                                                                                                                                                               |
+| ------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `APP_ENV`                       | var    | `development`, `test` or `production` (default `production`; production uses secure cookies)                                                                              |
+| `LOG_LEVEL`                     | var    | `error`, `warn`, `info` (default), `debug` or `trace`                                                                                                                     |
+| `DATABASE_URL`                  | secret | Neon Postgres connection string (pooled host), `postgresql://...`                                                                                                         |
+| `SESSION_SECRET`                | secret | Signs session cookies; at least 32 random characters (`openssl rand -hex 32`)                                                                                             |
+| `LAIMON_ID_ISSUER`              | var    | LaimonID issuer URL: `https://hedgile.laimonid.dev` (the Hedgile pool)                                                                                                    |
+| `LAIMON_ID_CONNECTOR_CLIENT_ID` | var    | Client id of the "Claude connector" app in the same pool (optional); with the issuer it switches the connector badge on                                                   |
+| `LAIMON_ID_CONNECTOR_AUDIENCE`  | var    | Expected `aud` of connector tokens; optional, defaults to the connector client id (`<origin>/mcp` is always accepted too)                                                 |
+| `LAIMON_ID_CLIENT_ID`           | var    | LaimonID client id of the "Hedgile" web app (public client, no secret)                                                                                                    |
+| `LAIMON_ID_AUDIENCE`            | var    | Expected id token audience; optional, defaults to the client id                                                                                                           |
+| `BOOTSTRAP_ADMIN_EMAIL`         | secret | The first admin's email; their first sign-in (verified email) creates them as admin of Hedgile; remove it afterwards                                                      |
+| `ANTHROPIC_API_KEY`             | secret | Claude API key for Laimon; set with `pnpm exec wrangler secret put ANTHROPIC_API_KEY` or in the dashboard (Worker > Settings > Variables and Secrets); unset = Laimon off |
+| `LAIMON_MODEL`                  | var    | Claude model Laimon uses (default `claude-opus-5-5`)                                                                                                                      |
 
 The three `LAIMON_ID_*` values go in `wrangler.jsonc` `vars` once Laimonade activates the pool. Without them sign-in is unavailable.
 

@@ -1,6 +1,6 @@
 import { Bot, FileUp, Send, X } from 'lucide-react';
 import { useRef, useState, type DragEvent, type FormEvent } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { extractionKinds } from './kinds';
 
 interface Turn {
@@ -16,6 +16,8 @@ async function errorText(res: Response): Promise<string> {
   if (body?.error === 'invalid' && body.issues) return Object.values(body.issues).join(' ');
   return body?.error ?? `Something went wrong (${res.status})`;
 }
+
+export const LAIMON_OFF_TEXT = "Laimon isn't available yet.";
 
 /** The Laimon side panel: chat, or drop a PDF to get a draft to check. */
 export function LaimonPanel({ enabled }: { enabled: boolean }) {
@@ -138,7 +140,8 @@ export function LaimonPanel({ enabled }: { enabled: boolean }) {
 
       {!enabled ? (
         <p className="laimon__off">
-          Laimon is switched off in this environment (no ANTHROPIC_API_KEY is set).
+          {LAIMON_OFF_TEXT} You can use Hedgile from Claude instead: see the{' '}
+          <Link to="/claude">Claude page</Link>.
         </p>
       ) : (
         <>
