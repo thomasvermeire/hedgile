@@ -1,3 +1,4 @@
+import { Brand } from '../ui/Brand';
 import { LogOut } from 'lucide-react';
 import { Link, Outlet, useLoaderData, type ShouldRevalidateFunctionArgs } from 'react-router';
 import { LaimonPanel } from '../laimon/LaimonPanel';
@@ -26,12 +27,7 @@ export default function AppLayout() {
   return (
     <div className="shell">
       <aside className="shell__sidebar">
-        <div className="brand">
-          <span className="brand__mark" aria-hidden="true">
-            H
-          </span>
-          Hedgile
-        </div>
+        <Brand />
         <Sidebar menu={session.menu} />
         <Link to="/releases" className="version-link" title="Releases">
           {formatVersionLabel(session.version)}

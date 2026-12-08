@@ -6,21 +6,23 @@
 
 /* Hedgile app styles. Colours are tokens so the brand can be matched to hedgile.com in one place. */
 :root {
-  --brand: #0f5c4d;
-  --brand-strong: #0a4237;
-  --brand-soft: #e3f1ed;
-  --accent: #d9a441;
-  --bg: #f6f7f8;
+  --brand: #2f6db5;
+  --brand-strong: #24578f;
+  --brand-soft: #eaf1fa;
+  --accent: #c0622e;
+  --bg: #f6f8fb;
   --surface: #ffffff;
-  --text: #17212b;
-  --muted: #5d6b78;
-  --border: #dde3e8;
+  --text: #111827;
+  --muted: #4b5563;
+  --border: #e5e7eb;
   --danger: #b42318;
   --backtrading-bg: #fdecec;
   --backtrading-border: #f5c2c2;
   --known: #1f7a4d;
   --last-known: #9a6700;
-  --radius: 8px;
+  --radius: 16px;
+  --shadow-card: 0 1px 3px rgb(17 24 39 / 0.06), 0 4px 14px rgb(17 24 39 / 0.05);
+  --shadow-brand: 0 6px 16px rgb(47 109 181 / 0.28);
   --sidebar-width: 260px;
   --panel-width: 360px;
   color-scheme: light;
@@ -45,10 +47,14 @@ body {
   background: var(--bg);
 }
 h1 {
+  font-weight: 800;
+  letter-spacing: -0.02em;
   font-size: 1.6rem;
   margin: 0.2rem 0 0.6rem;
 }
 h2 {
+  font-weight: 800;
+  letter-spacing: -0.01em;
   font-size: 1.1rem;
   margin: 0 0 0.6rem;
 }
@@ -101,6 +107,9 @@ a {
   font-weight: 600;
 }
 .topbar__user {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   margin-left: auto;
 }
 .content {
@@ -196,12 +205,13 @@ a {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 8px 14px;
-  border-radius: 6px;
+  padding: 8px 18px;
+  border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
   font: inherit;
+  font-weight: 600;
   cursor: pointer;
   text-decoration: none;
 }
@@ -212,6 +222,7 @@ a {
   background: var(--brand);
   border-color: var(--brand);
   color: #fff;
+  box-shadow: var(--shadow-brand);
 }
 .button--primary:hover {
   background: var(--brand-strong);
@@ -225,7 +236,7 @@ a {
   place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: 6px;
+  border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
@@ -291,6 +302,7 @@ select:focus {
   border-radius: var(--radius);
   padding: 16px;
   margin-bottom: 20px;
+  box-shadow: var(--shadow-card);
 }
 .split {
   display: grid;
@@ -379,7 +391,8 @@ select:focus {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 12px 14px;
+  padding: 14px 16px;
+  box-shadow: var(--shadow-card);
 }
 .card__body {
   flex: 1;
@@ -524,7 +537,7 @@ select:focus {
   font: inherit;
   font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+  box-shadow: var(--shadow-brand);
 }
 .laimon {
   width: var(--panel-width);
@@ -1257,4 +1270,22 @@ a.topbar__user:hover {
 .field textarea {
   width: 100%;
   min-width: 0;
+}
+
+/* Top bar: role pill and eyebrow labels */
+.pill {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.eyebrow {
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
