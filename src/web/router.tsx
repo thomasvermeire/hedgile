@@ -61,6 +61,7 @@ export const routes: RouteObject[] = [
               { path: 'ledgers', ...page(() => import('../routes/settings.ledgers')) },
               { path: 'valuation', ...page(() => import('../routes/settings.valuation')) },
               { path: 'access', ...page(() => import('../routes/settings.access')) },
+              { path: 'integrations', ...page(() => import('../routes/settings.integrations')) },
               {
                 path: 'recent-changes',
                 ...page(() => import('../routes/settings.recent-changes')),
@@ -68,6 +69,7 @@ export const routes: RouteObject[] = [
             ],
           },
           { path: 'account', ...page(() => import('../routes/account')) },
+          { path: 'claude', ...page(() => import('../routes/claude')) },
           {
             path: 'master-data/companies',
             ...page(() => import('../routes/master-data.companies')),

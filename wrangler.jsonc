@@ -31,6 +31,8 @@
     // Redirect URIs registered there: https://<host>/auth/callback (and http://localhost:5173/auth/callback).
     "LAIMON_ID_ISSUER": "https://hedgile.laimonid.dev",
     "LAIMON_ID_CLIENT_ID": "cli_01m98sxyvgcq25jt5a0thsrc40",
+    // The "Claude connector" app of the same pool (OAuth client of claude.ai for /mcp).
+    "LAIMON_ID_CONNECTOR_CLIENT_ID": "cli_01m9aze6vrn849xzfdd6fx2xab",
   },
   // Secrets (set with `wrangler secret put` or in the dashboard, never here):
   //   DATABASE_URL, SESSION_SECRET, BOOTSTRAP_ADMIN_EMAIL, ANTHROPIC_API_KEY

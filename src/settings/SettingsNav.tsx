@@ -26,7 +26,7 @@ export function SettingsNav({ isAdmin = true }: { isAdmin?: boolean }) {
   const available = visible.filter((s) => !s.locked);
   const later = visible.filter((s) => s.locked);
   return (
-    <nav className="settings__nav" aria-label="Settings">
+    <nav className="settings__nav" aria-label="Settings" data-tour="settings-nav">
       <ul>
         {available.map((s) => (
           <SectionLink key={s.path} section={s} />

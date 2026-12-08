@@ -24,6 +24,8 @@ export const envSchema = z.object({
   LAIMON_ID_ISSUER: optionalText.pipe(z.url().optional()),
   LAIMON_ID_CLIENT_ID: optionalText,
   LAIMON_ID_AUDIENCE: optionalText,
+  // The "Claude connector" app of the same pool: the OAuth client claude.ai uses for /mcp (public id, no secret).
+  LAIMON_ID_CONNECTOR_CLIENT_ID: optionalText,
   // The first admin: their first LaimonID sign-in with this email makes them admin of Hedgile.
   BOOTSTRAP_ADMIN_EMAIL: optionalText.pipe(z.email().optional()),
   ANTHROPIC_API_KEY: z
