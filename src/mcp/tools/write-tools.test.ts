@@ -428,6 +428,7 @@ describe('Claude write tools: what Claude cannot do', () => {
         'list_process_objects',
         'list_valuation_runs',
         'get_metal_report',
+        'list_document_kinds',
         'create_partner',
         'update_partner',
         'create_material',
@@ -442,6 +443,7 @@ describe('Claude write tools: what Claude cannot do', () => {
         'create_analysis',
         'start_valuation_run',
         'set_parameter',
+        'create_document_draft',
       ].sort()
     );
     // reads are read-only, nothing is marked destructive

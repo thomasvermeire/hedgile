@@ -40,6 +40,7 @@ export function toolProbes(ids: HedgileIds): Record<string, Probe[]> {
     ],
     list_valuation_runs: [{}],
     get_metal_report: [{}, { runId: ids.runId }],
+    list_document_kinds: [{}],
     ...writeProbes(ids),
   };
 }
@@ -110,6 +111,25 @@ function writeProbes(ids: HedgileIds): Record<string, Probe[]> {
     start_valuation_run: [
       { runDate: '2019-01-02', scope: { contractId: ids.contractId } },
       { runDate: '2019-01-02', scope: { companyId: 'co_hedgile_limited' } },
+    ],
+    create_document_draft: [
+      {
+        kind: 'proforma_invoice',
+        fileName: 'rival.pdf',
+        fields: Object.fromEntries(
+          [
+            'invoiceNumber',
+            'invoiceDate',
+            'seller',
+            'sellerReference',
+            'contractNumber',
+            'currency',
+            'totalAmount',
+            'advancePercent',
+            'amountDue',
+          ].map((name) => [name, { value: null, confidence: 0, evidence: null }])
+        ),
+      },
     ],
     set_parameter: [{ key: 'three_way_match_tolerance_pct', value: 1 }],
   };

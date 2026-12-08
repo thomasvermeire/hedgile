@@ -22,6 +22,7 @@ export const SERVER_INSTRUCTIONS = [
   'Every record carries a `url` a person can open in Hedgile: give it when you mention a record.',
   'Dates are ISO (YYYY-MM-DD). A price is KNOWN when published for the asked date and LAST_KNOWN when an earlier price stands in for it.',
   'Admin-only settings stay admin-only. You cannot delete, archive, disable or export anything and you cannot change roles.',
+  'When the person gives you a document to put in Hedgile (a PDF in the chat), call list_document_kinds, read the document yourself, call create_document_draft with every field and give the person the link: they check the values, attach the PDF and confirm. You never create the contract, invoice or certificate yourself.',
   'If the person belongs to more than one organisation, pass organisationId (whoami lists them).',
   'Call get_help before guessing how Hedgile works, what a figure means or why something cannot be done.',
 ].join('\n');

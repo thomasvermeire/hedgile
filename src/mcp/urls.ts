@@ -23,6 +23,8 @@ export function urls(baseUrl: string) {
     company: (id: string) => at(`/master-data/companies?edit=${enc(id)}`),
     metalReference: (referenceId: string) => at(`/market-data/metals/${enc(referenceId)}`),
     metalReport: (runId: string) => at(`/process/hedging/reporting?run=${enc(runId)}`),
+    /** The page where the person checks what Claude read, attaches the PDF and confirms. */
+    draft: (id: string) => at(`/laimon/drafts/${enc(id)}`),
     valuationRuns: () => at('/process/hedging/valuation-run'),
   };
 }
