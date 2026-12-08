@@ -1002,27 +1002,6 @@ a.topbar__user:hover {
 .locked-card__header h2 {
   margin: 0;
 }
-.locked-card__spacer {
-  flex: 1;
-}
-.locked-connection {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-}
-.locked-connection__direction {
-  margin: 2px 0;
-  font-weight: 600;
-}
-.locked-connection__actions {
-  display: flex;
-  gap: 4px;
-  align-items: flex-start;
-}
-.locked-card .icon-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
 .badge--inactive {
   display: inline-block;
   margin-top: 6px;
@@ -1779,4 +1758,48 @@ a.topbar__user:hover {
 }
 .stage-list--quiet .stage-row__body {
   color: var(--muted);
+}
+
+/* Connections: flows in columns by direction */
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+  color: var(--muted);
+}
+.flow-diagram__node {
+  padding: 4px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-weight: 700;
+  color: var(--text);
+}
+.flow-diagram__node--brand {
+  background: var(--brand-soft);
+  border-color: var(--brand);
+  color: var(--brand-strong);
+}
+.flow-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+}
+.flow-column__title {
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--brand-strong);
+  margin: 0 0 8px;
+}
+.flow-column__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.flow-column__list p {
+  margin: 0;
+  font-size: 0.9rem;
 }
