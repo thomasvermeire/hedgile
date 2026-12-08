@@ -1506,3 +1506,21 @@ a.topbar__user:hover {
   min-height: 480px;
   border: 1px solid var(--border);
 }
+
+/* Sales contract draft page (Laimon chat) */
+.sales-chat {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 12px;
+  display: grid;
+  gap: 8px;
+}
+.sales-chat__turn {
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.sales-chat__turn--assistant {
+  background: var(--brand-soft);
+}
