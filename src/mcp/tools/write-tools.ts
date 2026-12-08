@@ -29,6 +29,7 @@ import { createAnalysis } from '../../quality/analysis.server.js';
 import { addManualPrice } from '../../prices/prices.server.js';
 import { getRun, processRun, startRun } from '../../valuation/runs.server.js';
 import { startRunInput } from '../../valuation/runs.js';
+import { createDocumentDraftTool } from './documents.js';
 import { urls } from '../urls.js';
 import { organisationTool, ToolError } from './types.js';
 
@@ -281,4 +282,5 @@ export const writeTools = [
   createAnalysisTool,
   startValuationRunTool,
   setParameterTool,
+  createDocumentDraftTool,
 ];

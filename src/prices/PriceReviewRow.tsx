@@ -6,6 +6,8 @@ export interface ReviewActions {
   onAccept: (priceId: string) => void;
   onCorrect: (priceId: string, value: string) => void;
   onExplain: (priceId: string) => void;
+  /** False when Laimon is off: the "Ask Laimon again" button is hidden (the rule-based text stays). Default true. */
+  laimonEnabled?: boolean;
   /** An error from the last action, by price id (shown under that price). */
   errors?: Record<string, string>;
   /** The price an action is running for. */
@@ -29,6 +31,7 @@ export function PriceReviewRow({
   onAccept,
   onCorrect,
   onExplain,
+  laimonEnabled = true,
   errors = {},
   busyId = null,
 }: Props) {
@@ -79,14 +82,16 @@ export function PriceReviewRow({
             >
               Correct
             </button>
-            <button
-              type="button"
-              className="button--small"
-              disabled={busy}
-              onClick={() => onExplain(row.id)}
-            >
-              Ask Laimon again
-            </button>
+            {laimonEnabled && (
+              <button
+                type="button"
+                className="button--small"
+                disabled={busy}
+                onClick={() => onExplain(row.id)}
+              >
+                Ask Laimon again
+              </button>
+            )}
           </div>
           {error ? (
             <p role="alert" className="field__error">

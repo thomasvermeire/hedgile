@@ -1,6 +1,7 @@
 /** AC3 of the connector stories: a person of another organisation sees no Hedgile data through any tool. */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createSpecimen, setupAppWith, type Setup } from '../../checks/test-support';
+import { uploadDocument } from '../../laimon/drafts.server';
 import { call } from '../../test/context';
 import { createFakeLaimonId } from '../../test/laimon-id';
 import { harnessOn, type McpHarness } from '../test-support';
@@ -26,6 +27,8 @@ const hedgileMarks = (ids: HedgileIds) => [
   ids.deliveryId,
   ids.lotId,
   ids.runId,
+  ids.documentId,
+  'Hedgile secret.pdf',
   'M-0001',
   'ref_lme_ni_cash',
   'org_hedgile',
@@ -51,6 +54,21 @@ beforeEach(async () => {
     deliveryId: specimen.deliveryId,
     lotId: specimen.lotId,
     runId: ((await run.json()) as { run: { id: string } }).run.id,
+    documentId: (
+      await uploadDocument(
+        {
+          db: s.t.db,
+          organisationId: 'org_hedgile',
+          organisationName: 'Hedgile',
+          userId: 'u1',
+          email: 'a@x.test',
+          userName: null,
+          role: 'admin',
+        },
+        s.t.env.ATTACHMENTS,
+        new File(['%PDF-1.7\nx'], 'Hedgile secret.pdf', { type: 'application/pdf' })
+      )
+    ).id,
   };
   await h.addUser({
     orgId: 'org_rival',
@@ -73,7 +91,15 @@ describe('Claude tools stay inside the caller organisation', () => {
   });
 
   it('AC3: the same probes find the data when the caller is in Hedgile (the probes are not empty)', async () => {
-    const found = ['list_contracts', 'get_contract', 'search', 'list_partners', 'get_metal_report'];
+    const found = [
+      'list_contracts',
+      'get_contract',
+      'search',
+      'list_partners',
+      'get_metal_report',
+      'list_documents',
+      'get_document',
+    ];
     for (const name of found) {
       const probes = toolProbes(ids)[name] ?? [];
       const texts = await Promise.all(probes.map((p) => h.callTool(ann, name, p)));
@@ -136,6 +162,7 @@ describe('Claude tools stay inside the caller organisation', () => {
       'analyses',
       'valuation_runs',
       'organisation_parameters',
+      'extraction_drafts',
     ];
     const before = await Promise.all(tables.map(count));
     const names = async () =>

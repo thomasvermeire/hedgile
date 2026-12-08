@@ -34,7 +34,7 @@ export const companyKind: ExtractionKind = {
   }),
 };
 
-const DOCUMENT_RULES =
+export const DOCUMENT_RULES =
   'Copy every figure exactly as printed (keep the thousands separators and decimals); never round, convert or calculate. Currency is the ISO code.';
 
 function documentKind(info: ExtractionKindInfo, what: string): ExtractionKind {
@@ -80,3 +80,8 @@ export function normaliseFields(
   }
   return out;
 }
+
+/** The document kinds Claude can draft through the connector (every kind but the company one). */
+export const documentExtractionKinds: ExtractionKind[] = Object.values(
+  serverExtractionKinds
+).filter((kind) => kind.id !== companyKind.id);

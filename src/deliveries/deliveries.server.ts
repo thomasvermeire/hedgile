@@ -8,7 +8,15 @@ import { snapshotAfter } from '../snapshots/snapshots.server.js';
 import { getStorageLocation } from '../master-data/plants.server.js';
 import { provenanceStatement } from '../provenance/provenance.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
-import { add, amount, calculate, roundQuantity, toDecimalString } from '../units/decimal.js';
+import {
+  add,
+  amount,
+  calculate,
+  roundQuantity,
+  sub,
+  toDecimalString,
+  type Amount,
+} from '../units/decimal.js';
 import { getUnitSettings } from '../units/settings.server.js';
 import { convertWith } from '../units/units.js';
 import type { Direction } from '../contracts/contracts.js';
@@ -16,7 +24,9 @@ import {
   callOffInput,
   deliveryInput,
   lotInput,
+  type AssayStatus,
   type CallOff,
+  type ParsedLotInput,
   type Delivery,
   type Lot,
   type LotElement,
@@ -92,11 +102,18 @@ export async function getDelivery(tenant: Tenant, id: string): Promise<Delivery 
   );
 }
 
-type LotRow = Omit<Lot, 'elements'>;
+function assayStatusOf(codes: string[]): AssayStatus {
+  if (codes.includes('FA')) return 'final';
+  if (codes.includes('PA')) return 'provisional';
+  return 'awaiting';
+}
+
+type LotRow = Omit<Lot, 'elements' | 'assayStatus'>;
 
 const lotSelect = `l.id, l.contract_id AS "contractId", c.number AS "contractNumber", c.direction,
   l.delivery_id AS "deliveryId", d.number AS "deliveryNumber", l.number, ${num('l.nww_kg', 'nwwKg')},
-  ${num('l.h2o_pct', 'h2oPct')}, ${num('l.ndw_kg', 'ndwKg')}, l.storage_location_id AS "storageLocationId",
+  ${num('l.h2o_pct', 'h2oPct')}, ${num('l.ndw_kg', 'ndwKg')}, l.ndw_overridden AS "ndwOverridden",
+  l.storage_location_id AS "storageLocationId",
   l.delivery_date AS "deliveryDate", l.system_date AS "systemDate", l.posting_date AS "postingDate"`;
 
 async function withElements(tenant: Tenant, rows: LotRow[]): Promise<Lot[]> {
@@ -106,11 +123,19 @@ async function withElements(tenant: Tenant, rows: LotRow[]): Promise<Lot[]> {
        FROM lot_elements WHERE organisation_id = $1 AND lot_id = ANY($2::text[]) ORDER BY lot_id, sort_order`,
     [tenant.organisationId, rows.map((r) => r.id)]
   );
+  // Only active quality stages count, as for the active quality of a lot.
+  const stages = await tenant.db.query<{ lotId: string; code: string }>(
+    `SELECT a.lot_id AS "lotId", s.code
+       FROM analyses a JOIN quality_stages s ON s.id = a.stage_id
+      WHERE a.organisation_id = $1 AND s.status = 'active' AND a.lot_id = ANY($2::text[])`,
+    [tenant.organisationId, rows.map((r) => r.id)]
+  );
   return rows.map((row) => ({
     ...row,
     elements: elements
       .filter((e) => e.lotId === row.id)
       .map(({ lotId: _lotId, ...element }) => element),
+    assayStatus: assayStatusOf(stages.filter((s) => s.lotId === row.id).map((s) => s.code)),
   }));
 }
 
@@ -242,6 +267,216 @@ export async function createDelivery(
   return id;
 }
 
+/** The kg figures of a lot as the server stores them: exact decimals, rounded once at the end. */
+interface LotFigures {
+  nwwKg: string;
+  ndwKg: string;
+  /** NDW was typed in instead of calculated. */
+  overridden: boolean;
+  kg: (a: Amount) => string;
+  elementKgs: { element: string; kg: string; percentage: string }[];
+}
+
+/**
+ * NWW (converted to kg), NDW (given, or NWW x (1 - H2O % / 100)) and the kg of every element
+ * (NDW x percentage / 100). All rounding happens once, at the end of each figure (the organisation's
+ * quantity decimals, 5 by default). Shared by creating and updating a lot.
+ */
+async function lotFigures(tenant: Tenant, input: ParsedLotInput): Promise<LotFigures> {
+  // The organisation's conversion factors and rounding rules, read now (never cached).
+  const { table, rounding } = await getUnitSettings(tenant);
+  const nww = convertWith(table, amount(input.nww), input.unit, 'kg');
+  const given = input.ndw ? convertWith(table, amount(input.ndw), input.unit, 'kg') : null;
+  const ndwExact =
+    given ??
+    calculate(
+      ({ mul, div, sub }) => mul(nww, div(sub(amount('100'), amount(input.h2oPct)), amount('100'))),
+      (a) => a
+    );
+  const kg = (a: Amount) =>
+    toDecimalString(roundQuantity(a, rounding), rounding.quantityDecimals)
+      .replace(/(\.\d*?)0+$/, '$1')
+      .replace(/\.$/, '');
+  const nwwKg = kg(nww);
+  const ndwKg = kg(ndwExact);
+  if (Number(ndwKg) > Number(nwwKg)) {
+    throw new DeliveryInputError('ndw', 'The dry weight cannot exceed the wet weight');
+  }
+  if (Number(ndwKg) <= 0) throw new DeliveryInputError('ndw', 'The dry weight must be above 0');
+  const elementKgs = input.elements.map((e) => ({
+    element: e.element,
+    percentage: e.percentage,
+    kg: kg(
+      calculate(
+        ({ mul, div }) => mul(ndwExact, div(amount(e.percentage), amount('100'))),
+        (a) => a
+      )
+    ),
+  }));
+  return { nwwKg, ndwKg, overridden: given !== null, kg, elementKgs };
+}
+
+/** Provenance of the figures of a lot (NWW, NDW, H2O %, every element), to go in the lot's own batch. */
+function lotFigureProvenance(
+  tenant: Tenant,
+  id: string,
+  input: ParsedLotInput,
+  f: LotFigures
+): Statement[] {
+  return [
+    provenanceStatement(tenant, {
+      objectType: 'lot',
+      objectId: id,
+      field: 'nwwKg',
+      value: f.nwwKg,
+      trigger: 'quantity',
+      mode: 'manual',
+      ...(input.unit === 'kg'
+        ? {}
+        : {
+            formula: 'NWW entered in the lot unit converted to kg',
+            inputs: [{ name: 'NWW entered', value: `${input.nww} ${input.unit}` }],
+          }),
+    }),
+    // An overridden NDW is a manual figure: its provenance says so instead of showing the formula.
+    provenanceStatement(
+      tenant,
+      f.overridden
+        ? {
+            objectType: 'lot',
+            objectId: id,
+            field: 'ndwKg',
+            value: f.ndwKg,
+            trigger: 'manual',
+            mode: 'manual',
+          }
+        : {
+            objectType: 'lot',
+            objectId: id,
+            field: 'ndwKg',
+            value: f.ndwKg,
+            trigger: 'quantity',
+            mode: 'automatic',
+            formula: 'NWW × (100 − H2O %) / 100',
+            inputs: [
+              { name: 'NWW', value: f.nwwKg, source: 'kg' },
+              { name: 'H2O %', value: input.h2oPct },
+            ],
+          }
+    ),
+    ...f.elementKgs.flatMap((e) => [
+      provenanceStatement(tenant, {
+        objectType: 'lot',
+        objectId: id,
+        field: `pct:${e.element}`,
+        value: e.percentage,
+        trigger: 'quality',
+        mode: 'manual',
+      }),
+      provenanceStatement(tenant, {
+        objectType: 'lot',
+        objectId: id,
+        field: `kg:${e.element}`,
+        value: e.kg,
+        trigger: 'quality',
+        mode: 'automatic',
+        formula: `NDW × ${e.element} % / 100`,
+        inputs: [
+          { name: 'NDW', value: f.ndwKg, source: 'kg' },
+          { name: `${e.element} %`, value: e.percentage },
+        ],
+      }),
+    ]),
+    provenanceStatement(tenant, {
+      objectType: 'lot',
+      objectId: id,
+      field: 'h2oPct',
+      value: input.h2oPct,
+      trigger: 'quality',
+      mode: 'manual',
+    }),
+  ];
+}
+
+const elementInsert = (
+  tenant: Tenant,
+  lotId: string,
+  e: { element: string; percentage: string; kg: string },
+  sortOrder: number
+) =>
+  sql(
+    `INSERT INTO lot_elements (id, organisation_id, lot_id, element, percentage, kg, sort_order)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    newId('lel'),
+    tenant.organisationId,
+    lotId,
+    e.element,
+    e.percentage,
+    e.kg,
+    sortOrder
+  );
+
+/**
+ * The roll-up figures of the delivery and of the contract after a lot is added (`before` = null) or
+ * changed (`before` = its figures so far), each with what it was worked out from.
+ */
+async function rollUpProvenance(
+  tenant: Tenant,
+  delivery: Delivery,
+  f: LotFigures,
+  lotId: string,
+  before: { nwwKg: string; ndwKg: string; elements: { element: string; kg: string }[] } | null
+): Promise<Statement[]> {
+  const statements: Statement[] = [];
+  const rollUps: [string, string, Totals][] = [
+    ['delivery', delivery.id, await getDeliveryTotals(tenant, delivery.id)],
+    ['contract', delivery.contractId, await getContractTotals(tenant, delivery.contractId)],
+  ];
+  const symbols = [
+    ...new Set([
+      ...(before?.elements ?? []).map((e) => e.element),
+      ...f.elementKgs.map((e) => e.element),
+    ]),
+  ];
+  for (const [objectType, objectId, totals] of rollUps) {
+    const figures: { field: string; previous: string; removed: string; added: string }[] = [
+      { field: 'nwwKg', previous: totals.nwwKg, removed: before?.nwwKg ?? '0', added: f.nwwKg },
+      { field: 'ndwKg', previous: totals.ndwKg, removed: before?.ndwKg ?? '0', added: f.ndwKg },
+      ...symbols.map((element) => ({
+        field: `kg:${element}`,
+        previous: totals.elements.find((b) => b.element === element)?.kg ?? '0',
+        removed: before?.elements.find((b) => b.element === element)?.kg ?? '0',
+        added: f.elementKgs.find((b) => b.element === element)?.kg ?? '0',
+      })),
+    ];
+    for (const { field, previous, removed, added } of figures) {
+      statements.push(
+        provenanceStatement(tenant, {
+          objectType,
+          objectId,
+          field,
+          value: f.kg(add(sub(amount(previous), amount(removed)), amount(added))),
+          trigger: 'quantity',
+          mode: 'automatic',
+          formula: before ? 'previous total − lot before the change + lot' : 'previous total + lot',
+          inputs: [
+            { name: 'previous total', value: previous, source: 'kg' },
+            ...(before ? [{ name: 'lot before the change', value: removed, source: 'kg' }] : []),
+            { name: 'lot', value: added, source: `kg, lot ${lotId}` },
+          ],
+        })
+      );
+    }
+  }
+  return statements;
+}
+
+async function checkStorageLocation(tenant: Tenant, storageLocationId: string | null) {
+  if (storageLocationId && !(await getStorageLocation(tenant, storageLocationId))) {
+    throw new DeliveryInputError('storageLocationId', 'Choose one of your storage locations');
+  }
+}
+
 /**
  * Create a lot under a delivery: NWW (converted to kg), H2O %, NDW (given, or NWW x (1 - H2O % / 100))
  * and the kg of every element (NDW x percentage / 100). All rounding happens once, at the end of each
@@ -256,179 +491,33 @@ export async function createLot(
   const delivery = await getDelivery(tenant, input.deliveryId);
   if (!delivery) throw new DeliveryInputError('deliveryId', 'Choose one of your deliveries');
   await openContract(tenant, delivery.contractId, 'deliveryId');
-  if (input.storageLocationId && !(await getStorageLocation(tenant, input.storageLocationId))) {
-    throw new DeliveryInputError('storageLocationId', 'Choose one of your storage locations');
-  }
-
-  // The organisation's conversion factors and rounding rules, read now (never cached).
-  const { table, rounding } = await getUnitSettings(tenant);
-  const nww = convertWith(table, amount(input.nww), input.unit, 'kg');
-  const given = input.ndw ? convertWith(table, amount(input.ndw), input.unit, 'kg') : null;
-  const ndwExact =
-    given ??
-    calculate(
-      ({ mul, div, sub }) => mul(nww, div(sub(amount('100'), amount(input.h2oPct)), amount('100'))),
-      (a) => a
-    );
-  const kg = (a: Parameters<typeof roundQuantity>[0]) =>
-    toDecimalString(roundQuantity(a, rounding), rounding.quantityDecimals)
-      .replace(/(\.\d*?)0+$/, '$1')
-      .replace(/\.$/, '');
-  const nwwKg = kg(nww);
-  const ndwKg = kg(ndwExact);
-  if (Number(ndwKg) > Number(nwwKg)) {
-    throw new DeliveryInputError('ndw', 'The dry weight cannot exceed the wet weight');
-  }
-  if (Number(ndwKg) <= 0) throw new DeliveryInputError('ndw', 'The dry weight must be above 0');
+  await checkStorageLocation(tenant, input.storageLocationId);
+  const f = await lotFigures(tenant, input);
 
   const id = newId('lot');
   const statements: Statement[] = [
     sql(
       `INSERT INTO lots (id, organisation_id, contract_id, delivery_id, number, nww_kg, h2o_pct, ndw_kg,
-                         storage_location_id, delivery_date, posting_date, created_by)
-       SELECT $1, $2, $3, $4, $5 || '/' || lpad((COUNT(*) + 1)::text, 2, '0'), $6, $7, $8, $9, $10, $11, $12
+                         ndw_overridden, storage_location_id, delivery_date, posting_date, created_by)
+       SELECT $1, $2, $3, $4, $5 || '/' || lpad((COUNT(*) + 1)::text, 2, '0'), $6, $7, $8, $9, $10, $11, $12, $13
          FROM lots WHERE delivery_id = $4`,
       id,
       tenant.organisationId,
       delivery.contractId,
       delivery.id,
       delivery.number,
-      nwwKg,
+      f.nwwKg,
       input.h2oPct,
-      ndwKg,
+      f.ndwKg,
+      f.overridden,
       input.storageLocationId,
       input.deliveryDate,
       postingDate,
       tenant.userId
     ),
-    provenanceStatement(tenant, {
-      objectType: 'lot',
-      objectId: id,
-      field: 'nwwKg',
-      value: nwwKg,
-      trigger: 'quantity',
-      mode: 'manual',
-      ...(input.unit === 'kg'
-        ? {}
-        : {
-            formula: 'NWW entered in the lot unit converted to kg',
-            inputs: [{ name: 'NWW entered', value: `${input.nww} ${input.unit}` }],
-          }),
-    }),
-    provenanceStatement(
-      tenant,
-      given
-        ? {
-            objectType: 'lot',
-            objectId: id,
-            field: 'ndwKg',
-            value: ndwKg,
-            trigger: 'manual',
-            mode: 'manual',
-          }
-        : {
-            objectType: 'lot',
-            objectId: id,
-            field: 'ndwKg',
-            value: ndwKg,
-            trigger: 'quantity',
-            mode: 'automatic',
-            formula: 'NWW × (100 − H2O %) / 100',
-            inputs: [
-              { name: 'NWW', value: nwwKg, source: 'kg' },
-              { name: 'H2O %', value: input.h2oPct },
-            ],
-          }
-    ),
-  ];
-  const elementKgs: { element: string; kg: string }[] = [];
-  input.elements.forEach((e, n) => {
-    const elementKg = kg(
-      calculate(
-        ({ mul, div }) => mul(ndwExact, div(amount(e.percentage), amount('100'))),
-        (a) => a
-      )
-    );
-    elementKgs.push({ element: e.element, kg: elementKg });
-    statements.push(
-      provenanceStatement(tenant, {
-        objectType: 'lot',
-        objectId: id,
-        field: `pct:${e.element}`,
-        value: e.percentage,
-        trigger: 'quality',
-        mode: 'manual',
-      }),
-      sql(
-        `INSERT INTO lot_elements (id, organisation_id, lot_id, element, percentage, kg, sort_order)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        newId('lel'),
-        tenant.organisationId,
-        id,
-        e.element,
-        e.percentage,
-        elementKg,
-        n
-      ),
-      provenanceStatement(tenant, {
-        objectType: 'lot',
-        objectId: id,
-        field: `kg:${e.element}`,
-        value: elementKg,
-        trigger: 'quality',
-        mode: 'automatic',
-        formula: `NDW × ${e.element} % / 100`,
-        inputs: [
-          { name: 'NDW', value: ndwKg, source: 'kg' },
-          { name: `${e.element} %`, value: e.percentage },
-        ],
-      })
-    );
-  });
-  statements.push(
-    provenanceStatement(tenant, {
-      objectType: 'lot',
-      objectId: id,
-      field: 'h2oPct',
-      value: input.h2oPct,
-      trigger: 'quality',
-      mode: 'manual',
-    })
-  );
-  // The roll-up figures of the delivery and of the contract, each with what it added up from.
-  const rollUps: [string, string, Totals][] = [
-    ['delivery', delivery.id, await getDeliveryTotals(tenant, delivery.id)],
-    ['contract', delivery.contractId, await getContractTotals(tenant, delivery.contractId)],
-  ];
-  for (const [objectType, objectId, before] of rollUps) {
-    const figures: [string, string, string][] = [
-      ['nwwKg', before.nwwKg, nwwKg],
-      ['ndwKg', before.ndwKg, ndwKg],
-      ...elementKgs.map((e): [string, string, string] => [
-        `kg:${e.element}`,
-        before.elements.find((b) => b.element === e.element)?.kg ?? '0',
-        e.kg,
-      ]),
-    ];
-    for (const [field, previous, added] of figures) {
-      statements.push(
-        provenanceStatement(tenant, {
-          objectType,
-          objectId,
-          field,
-          value: kg(add(amount(previous), amount(added))),
-          trigger: 'quantity',
-          mode: 'automatic',
-          formula: 'previous total + lot',
-          inputs: [
-            { name: 'previous total', value: previous, source: 'kg' },
-            { name: 'lot', value: added, source: `kg, lot ${id}` },
-          ],
-        })
-      );
-    }
-  }
-  statements.push(
+    ...f.elementKgs.map((e, n) => elementInsert(tenant, id, e, n)),
+    ...lotFigureProvenance(tenant, id, input, f),
+    ...(await rollUpProvenance(tenant, delivery, f, id, null)),
     auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
@@ -436,8 +525,8 @@ export async function createLot(
       objectType: 'lot',
       objectId: id,
       details: { deliveryId: delivery.id },
-    })
-  );
+    }),
+  ];
   await tenant.db.batch(statements);
   // The item's hedging lines are kept per lot from now on.
   await hedgeContract(tenant, delivery.contractId);
@@ -448,6 +537,90 @@ export async function createLot(
     eventDate: postingDate,
   });
   return id;
+}
+
+/**
+ * Change a lot: weights, H2O %, NDW (calculated, or overridden), storage location, delivery date and
+ * metal content, with the same calculation and provenance as `createLot`. The delivery (and so the
+ * lot number and contract) and the posting date do not change. Refused when the contract is closed
+ * or the lot is part of a strategic build-up (its kg were booked from the lot as it was). The
+ * contract's hedging lines are synced again (a KNOWN line is reversed by the sync, never edited)
+ * and a value snapshot is recorded, like a new lot.
+ */
+export async function updateLot(tenant: Tenant, lotId: string, rawInput: unknown): Promise<void> {
+  const input = lotInput.parse(rawInput);
+  const lot = await getLot(tenant, lotId);
+  if (!lot) throw new DeliveryInputError('lotId', 'Choose one of your lots');
+  if (input.deliveryId !== lot.deliveryId) {
+    throw new DeliveryInputError('deliveryId', 'The delivery of a lot cannot be changed');
+  }
+  const delivery = await getDelivery(tenant, lot.deliveryId);
+  if (!delivery) throw new DeliveryInputError('deliveryId', 'Choose one of your deliveries');
+  await openContract(tenant, delivery.contractId, 'deliveryId');
+  await checkStorageLocation(tenant, input.storageLocationId);
+  const built = await tenant.db.first(
+    'SELECT id FROM strategic_build_lots WHERE organisation_id = $1 AND lot_id = $2 LIMIT 1',
+    [tenant.organisationId, lot.id]
+  );
+  if (built) {
+    throw new DeliveryInputError(
+      'nww',
+      'This lot is in a strategic build-up and cannot be changed'
+    );
+  }
+  const f = await lotFigures(tenant, input);
+  const statements: Statement[] = [
+    sql(
+      `UPDATE lots SET nww_kg = $3, h2o_pct = $4, ndw_kg = $5, ndw_overridden = $6,
+                       storage_location_id = $7, delivery_date = $8
+        WHERE organisation_id = $1 AND id = $2`,
+      tenant.organisationId,
+      lot.id,
+      f.nwwKg,
+      input.h2oPct,
+      f.ndwKg,
+      f.overridden,
+      input.storageLocationId,
+      input.deliveryDate
+    ),
+    sql(
+      'DELETE FROM lot_elements WHERE organisation_id = $1 AND lot_id = $2',
+      tenant.organisationId,
+      lot.id
+    ),
+    ...f.elementKgs.map((e, n) => elementInsert(tenant, lot.id, e, n)),
+    ...lotFigureProvenance(tenant, lot.id, input, f),
+    ...(await rollUpProvenance(tenant, delivery, f, lot.id, {
+      nwwKg: lot.nwwKg,
+      ndwKg: lot.ndwKg,
+      elements: lot.elements,
+    })),
+    auditStatement({
+      organisationId: tenant.organisationId,
+      userId: tenant.userId,
+      action: 'lot.updated',
+      objectType: 'lot',
+      objectId: lot.id,
+      details: {
+        deliveryId: delivery.id,
+        previous: {
+          nwwKg: lot.nwwKg,
+          h2oPct: lot.h2oPct,
+          ndwKg: lot.ndwKg,
+          ndwOverridden: lot.ndwOverridden,
+        },
+      },
+    }),
+  ];
+  await tenant.db.batch(statements);
+  await hedgeContract(tenant, delivery.contractId);
+  await snapshotAfter(tenant, delivery.contractId, {
+    event: 'goods_receipt',
+    objectType: 'lot',
+    objectId: lot.id,
+    eventDate: lot.postingDate,
+    detail: `lot ${lot.number} changed`,
+  });
 }
 
 interface TotalsRow {

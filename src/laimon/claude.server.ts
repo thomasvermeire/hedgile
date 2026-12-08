@@ -20,7 +20,9 @@ Answer briefly and concretely. You cannot change data in Hedgile: to create some
 Never invent prices, quantities or other figures. If you do not know, say so.`;
 
 export class LaimonUnavailableError extends Error {
-  constructor(message = 'Laimon is switched off: no ANTHROPIC_API_KEY is set') {
+  constructor(
+    message = "Laimon isn't available yet. You can use Hedgile from Claude instead: see the Claude page."
+  ) {
     super(message);
     this.name = 'LaimonUnavailableError';
   }

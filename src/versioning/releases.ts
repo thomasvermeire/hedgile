@@ -20,6 +20,57 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.2',
+    date: '2026-12-08',
+    changes: [
+      {
+        type: 'story',
+        title: 'Confirm contract, invoice and certificate drafts on the draft page',
+        laimonadeId: '6b185d370dcae151b285527c',
+      },
+      {
+        type: 'story',
+        title: 'Lots screens: a list with filters and a separate create and edit page',
+        laimonadeId: '6b183dab0dcae151b284a804',
+      },
+      {
+        type: 'story',
+        title: 'Give Claude a PDF through the Hedgile connector to have it read into a draft',
+        laimonadeId: '6b182ff20dcae151b2843ac9',
+      },
+      {
+        type: 'bug',
+        title: 'Without a Laimon key, the Laimon panel points to the Claude page',
+        laimonadeId: '6b182f780dcae151b284354b',
+      },
+      {
+        type: 'bug',
+        title: 'Certificates of Analysis: the breadcrumb names the page correctly',
+        laimonadeId: '6b182f740dcae151b2843462',
+      },
+      {
+        type: 'bug',
+        title: 'Certificates of Analysis: an empty list says so',
+        laimonadeId: '6b182f750dcae151b2843491',
+      },
+      {
+        type: 'bug',
+        title: 'Certificates of Analysis: the New certificate form opens only when asked',
+        laimonadeId: '6b182f760dcae151b28434bc',
+      },
+      {
+        type: 'bug',
+        title: 'Certificates of Analysis: the Issuer field comes first',
+        laimonadeId: '6b182f770dcae151b28434f6',
+      },
+      {
+        type: 'bug',
+        title: 'Certificates of Analysis: dropdowns are the same size as the other fields',
+        laimonadeId: '6b182f7e0dcae151b2843620',
+      },
+    ],
+  },
+  {
     version: '0.3.1',
     date: '2026-12-08',
     changes: [

@@ -1,8 +1,29 @@
 import { Bot } from 'lucide-react';
-import { data, Form, redirect, useActionData, useLoaderData, useNavigation } from 'react-router';
+import {
+  data,
+  Form,
+  redirect,
+  useActionData,
+  useLoaderData,
+  useNavigation,
+  useRevalidator,
+} from 'react-router';
 import type { ActionFunctionArgs, LoaderFunctionArgs } from 'react-router';
+import type { ReferenceOption } from '../contracts/route';
+import { confirmBody, formErrors, isDocumentKind } from '../laimon/confirm-form';
+import {
+  ConfirmDocumentFields,
+  emptyOptions,
+  type ConfirmOptions,
+  type VendorMatch,
+} from '../laimon/ConfirmDocumentFields';
+import { DraftFileDrop } from '../laimon/DraftFileDrop';
 import { confidenceLevel, type DraftFields } from '../laimon/kinds';
+import type { LinkResult } from '../linking/linking';
 import { companyInput } from '../master-data/companies';
+import type { Material } from '../master-data/materials';
+import type { Partner } from '../partners/partners';
+import type { QualityStage } from '../quality/stages';
 import { Field } from '../ui/Field';
 import { parseForm } from '../utils/forms';
 import { api } from '../web/api';
@@ -16,13 +37,53 @@ interface DraftPage {
     status: 'draft' | 'confirmed' | 'discarded';
     filename: string;
     fields: DraftFields;
+    hasFile: boolean;
   };
   kindLabel: string;
   fieldLabels: Record<string, string>;
+  /** Where Laimon would link a document (not for a company). */
+  links: LinkResult | null;
+  /** What the confirm form's selects offer (documents only). */
+  options: ConfirmOptions;
+}
+
+/** The pickers a document's confirm form needs, from the existing APIs. */
+async function confirmOptions(kind: string, fields: DraftFields): Promise<ConfirmOptions> {
+  if (kind === 'purchase_contract') {
+    const vendor = fields.vendor?.value?.trim();
+    const [{ partners }, { materials }, { references }, match] = await Promise.all([
+      api.get<{ partners: Partner[] }>('/partners?role=vendor'),
+      api.get<{ materials: Material[] }>('/materials'),
+      api.get<{ references: ReferenceOption[] }>('/contracts/references'),
+      vendor
+        ? api.post<VendorMatch>('/laimon/partner-match', { role: 'vendor', name: vendor })
+        : null,
+    ]);
+    return {
+      ...emptyOptions,
+      vendors: partners,
+      materials,
+      references,
+      vendorMatch: match?.ok ? match.data : null,
+    };
+  }
+  if (kind === 'certificate_of_analysis') {
+    const { stages } = await api.get<{ stages: QualityStage[] }>('/quality-stages');
+    return { ...emptyOptions, stages: stages.filter((s) => s.status === 'active') };
+  }
+  return emptyOptions;
 }
 
 export async function loader({ params }: LoaderFunctionArgs): Promise<DraftPage> {
-  return api.get<DraftPage>(`/laimon/drafts/${params.draftId ?? ''}`);
+  const base = `/laimon/drafts/${params.draftId ?? ''}`;
+  const page = await api.get<Omit<DraftPage, 'links' | 'options'>>(base);
+  const { kind, fields } = page.draft;
+  if (!isDocumentKind(kind)) return { ...page, links: null, options: emptyOptions };
+  const options = await confirmOptions(kind, fields);
+  // A contract is not linked to anything yet: its vendor is what Laimon matches (in the form).
+  if (kind === 'purchase_contract') return { ...page, links: null, options };
+  const found = await api.get<{ result: LinkResult }>(`${base}/links`);
+  return { ...page, links: found.result, options };
 }
 
 export async function action({ request, params }: ActionFunctionArgs) {
@@ -33,6 +94,14 @@ export async function action({ request, params }: ActionFunctionArgs) {
     if (!result.ok) return data({ errors: result.errors }, { status: 400 });
     return redirect('/');
   }
+  const kind = String(form.get('kind') ?? '');
+  if (isDocumentKind(kind)) {
+    const built = confirmBody(kind, form);
+    if (!built.ok) return data({ errors: built.errors }, { status: 400 });
+    const result = await api.post<{ redirectTo: string }>(`${base}/confirm`, built.body);
+    if (!result.ok) return data({ errors: formErrors(kind, form, result.errors) }, { status: 400 });
+    return redirect(result.data.redirectTo);
+  }
   const parsed = parseForm(companyInput, form);
   if (!parsed.ok) return data({ errors: parsed.errors }, { status: 400 });
   const result = await api.post(`${base}/confirm`, parsed.data);
@@ -41,11 +110,14 @@ export async function action({ request, params }: ActionFunctionArgs) {
 }
 
 export default function LaimonDraft() {
-  const { draft, kindLabel, fieldLabels } = useLoaderData<DraftPage>();
+  const { draft, kindLabel, fieldLabels, links, options } = useLoaderData<DraftPage>();
+  const revalidator = useRevalidator();
   const actionData = useActionData<{ errors: Partial<Record<string, string>> }>();
   const errors: Partial<Record<string, string>> = actionData?.errors ?? {};
   const busy = useNavigation().state === 'submitting';
   const open = draft.status === 'draft';
+  const isCompany = draft.kind === 'company';
+  const documentKind = isDocumentKind(draft.kind) ? draft.kind : null;
 
   return (
     <>
@@ -57,7 +129,39 @@ export default function LaimonDraft() {
         {kindLabel} · from <strong>{draft.filename}</strong>. Nothing is saved until you confirm.
       </p>
       {!open && <p className="notice">This draft was already {draft.status}.</p>}
+      {draft.kind === 'document' && open && (
+        <p className="notice">
+          This document has not been read yet. Ask Claude, with the Hedgile connector on, to read
+          document {draft.id} and draft it; the values then appear here.
+        </p>
+      )}
       {errors.form && <p className="field__error">{errors.form}</p>}
+      {errors.file && <p className="field__error">{errors.file}</p>}
+      {links && (
+        <section className="panel-form" aria-label="Where this document belongs">
+          <h2>{links.status === 'proposed' ? 'Laimon links it to' : links.question}</h2>
+          {links.status === 'proposed' && (
+            <p>
+              Contract <strong>{links.contract.number}</strong>
+              {links.contract.externalNumber ? ` (${links.contract.externalNumber})` : ''}
+              {links.delivery ? `, delivery ${links.delivery.number}` : ''}
+              {links.settles ? `, settling invoice ${links.settles.number}` : ''}
+            </p>
+          )}
+          <ul>
+            {links.reasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <DraftFileDrop
+        draftId={draft.id}
+        hasFile={draft.hasFile}
+        fileName={draft.filename}
+        disabled={!open}
+        onAttached={() => void revalidator.revalidate()}
+      />
       <Form method="post" className="panel-form draft">
         <fieldset disabled={!open || busy}>
           {Object.entries(fieldLabels).map(([name, label]) => {
@@ -65,7 +169,20 @@ export default function LaimonDraft() {
             const level = confidenceLevel(field?.confidence ?? 0);
             return (
               <div key={name} className="draft__field">
-                <Field label={label} name={name} defaultValue={field?.value} error={errors[name]} />
+                {isCompany ? (
+                  <Field
+                    label={label}
+                    name={name}
+                    defaultValue={field?.value}
+                    error={errors[name]}
+                  />
+                ) : (
+                  <p>
+                    <strong>{label}</strong>
+                    <br />
+                    {field?.value ?? <span className="muted">not found</span>}
+                  </p>
+                )}
                 <p className="draft__meta">
                   <span className={`confidence confidence--${level}`}>
                     {field?.value == null
@@ -77,10 +194,28 @@ export default function LaimonDraft() {
               </div>
             );
           })}
+          {documentKind && (
+            <ConfirmDocumentFields
+              kind={documentKind}
+              fields={draft.fields}
+              links={links}
+              options={options}
+              errors={errors}
+              hasFile={draft.hasFile}
+            />
+          )}
           <div className="form-actions">
-            <button type="submit" name="intent" value="confirm" className="button button--primary">
-              Confirm and save
-            </button>
+            {(isCompany || documentKind) && (
+              <button
+                type="submit"
+                name="intent"
+                value="confirm"
+                className="button button--primary"
+                disabled={!isCompany && !draft.hasFile}
+              >
+                Confirm and save
+              </button>
+            )}
             <button type="submit" name="intent" value="discard" className="button" formNoValidate>
               Discard
             </button>

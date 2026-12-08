@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { directionSchema } from '../contracts/contracts.js';
-import { createLot, getLot, listLots } from '../deliveries/deliveries.server.js';
+import { createLot, getLot, listLots, updateLot } from '../deliveries/deliveries.server.js';
 import { guardedWrite, postingDateOf, readBody } from '../deliveries/api-support.js';
 import { getActiveQuality } from '../quality/analysis.server.js';
 import { notFound } from '../server/http.js';
@@ -45,6 +45,15 @@ api.post('/', async (c) => {
   const postingDate = await postingDateOf(c.var.tenant, body);
   const id = await guardedWrite(() => createLot(c.var.tenant, body, postingDate));
   return c.json({ id }, 201);
+});
+
+/** Change a lot (everything but its delivery and posting date); the body is the same as for a new lot. */
+api.put('/:id', async (c) => {
+  const id = c.req.param('id');
+  if (!(await getLot(c.var.tenant, id))) throw notFound();
+  const body = await readBody(c);
+  await guardedWrite(() => updateLot(c.var.tenant, id, body));
+  return c.json({ id });
 });
 
 export default api;

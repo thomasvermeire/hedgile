@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useLoaderData } from 'react-router';
+import { Link, useLoaderData } from 'react-router';
 import { z } from 'zod';
 import { CONNECTOR_PATH, helpTopic, renderPrompt } from '../help/help';
 import { api } from '../web/api';
@@ -54,6 +54,10 @@ export default function ClaudePage() {
       {intro.map((p) => (
         <p key={p}>{p}</p>
       ))}
+      <p>
+        Have a PDF for Claude to read? <Link to="/laimon/documents/new">Upload a new document</Link>
+        .
+      </p>
 
       <section className="panel-form" aria-label="Connector address" data-tour="claude-url">
         <h2>Connector address</h2>
