@@ -322,3 +322,9 @@ CREATE TABLE invoice_charges (
   UNIQUE (invoice_id, code)
 );
 CREATE INDEX invoice_charges_invoice ON invoice_charges (organisation_id, invoice_id, sort_order);
+
+-- Contract fields of the owner's workbook (sheets PO/SO): the spot exchange rate to the base currency
+-- and the contract delivery date.
+ALTER TABLE contracts
+  ADD COLUMN spot_exchange_rate NUMERIC(20, 10) NOT NULL DEFAULT 1 CHECK (spot_exchange_rate > 0),
+  ADD COLUMN delivery_date TEXT;

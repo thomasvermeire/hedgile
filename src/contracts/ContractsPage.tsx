@@ -161,6 +161,19 @@ export function ContractsPage({
               error={errors.provisionalPct}
             />
             <Field
+              label="Spot exchange rate"
+              name="spotExchangeRate"
+              defaultValue={editing?.spotExchangeRate ?? '1'}
+              error={errors.spotExchangeRate}
+            />
+            <Field
+              label="Delivery date"
+              name="deliveryDate"
+              type="date"
+              defaultValue={editing?.deliveryDate}
+              error={errors.deliveryDate}
+            />
+            <Field
               label="Fixed costs"
               name="fixedCosts"
               defaultValue={editing?.fixedCosts}

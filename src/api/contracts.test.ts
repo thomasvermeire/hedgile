@@ -33,6 +33,8 @@ describe('/api/contracts', () => {
       provisionalPct: '90',
       fixedCosts: '1500',
       freightReimbursement: '250',
+      spotExchangeRate: '1',
+      deliveryDate: '2019-02-15',
     });
     expect(contract.charges).toEqual([
       { code: 'S&H', description: 'Shipping and handling', amountPerWmt: '80' },

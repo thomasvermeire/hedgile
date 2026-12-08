@@ -32,6 +32,8 @@ export function sampleContract(overrides: Record<string, unknown> = {}): Record<
     provisionalPct: '90',
     fixedCosts: '1500',
     freightReimbursement: '250',
+    spotExchangeRate: '1',
+    deliveryDate: '2019-02-15',
     charges: [
       { code: 'S&H', description: 'Shipping and handling', amountPerWmt: '80' },
       { code: 'TC', description: 'Treatment charge', amountPerWmt: '35' },

@@ -140,10 +140,13 @@ export async function getContract(tenant: Tenant, id: string): Promise<ContractD
   if (!summary) return null;
   const header = await tenant.db.first<{
     provisionalPct: string;
+    spotExchangeRate: string;
+    deliveryDate: string | null;
     fixedCosts: string | null;
     freightReimbursement: string | null;
   }>(
-    `SELECT ${num('provisional_pct', 'provisionalPct')}, ${num('fixed_costs', 'fixedCosts')},
+    `SELECT ${num('provisional_pct', 'provisionalPct')}, ${num('spot_exchange_rate', 'spotExchangeRate')},
+            delivery_date AS "deliveryDate", ${num('fixed_costs', 'fixedCosts')},
             ${num('freight_reimbursement', 'freightReimbursement')}
        FROM contracts WHERE organisation_id = $1 AND id = $2`,
     [tenant.organisationId, id]
@@ -161,6 +164,8 @@ export async function getContract(tenant: Tenant, id: string): Promise<ContractD
   return {
     ...summary,
     provisionalPct: header?.provisionalPct ?? '90',
+    spotExchangeRate: header?.spotExchangeRate ?? '1',
+    deliveryDate: header?.deliveryDate ?? null,
     fixedCosts: header?.fixedCosts ?? null,
     freightReimbursement: header?.freightReimbursement ?? null,
     charges,
@@ -489,9 +494,10 @@ export async function createContract(
   await tenant.db.batch([
     sql(
       `INSERT INTO contracts (id, organisation_id, direction, number, partner_id, start_date, end_date, currency,
-                              provisional_pct, fixed_costs, freight_reimbursement, posting_date, created_by)
+                              provisional_pct, fixed_costs, freight_reimbursement, posting_date, created_by,
+                              spot_exchange_rate, delivery_date)
        SELECT $1, $2, $3, $4 || lpad((COALESCE(MAX(substr(number, 3)::int), 0) + 1)::text, 6, '0'),
-              $5, $6, $7, $8, $9, $10, $11, $12, $13
+              $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15
          FROM contracts WHERE organisation_id = $2 AND direction = $3`,
       id,
       tenant.organisationId,
@@ -505,7 +511,9 @@ export async function createContract(
       input.fixedCosts,
       input.freightReimbursement,
       postingDate,
-      tenant.userId
+      tenant.userId,
+      input.spotExchangeRate,
+      input.deliveryDate
     ),
     ...childStatements(
       tenant,
@@ -558,8 +566,9 @@ export async function updateContract(
   await tenant.db.batch([
     sql(
       `UPDATE contracts SET partner_id = $1, start_date = $2, end_date = $3, currency = $4, provisional_pct = $5,
-              fixed_costs = $6, freight_reimbursement = $7, updated_at = now_iso()
-        WHERE organisation_id = $8 AND id = $9`,
+              fixed_costs = $6, freight_reimbursement = $7, spot_exchange_rate = $8, delivery_date = $9,
+              updated_at = now_iso()
+        WHERE organisation_id = $10 AND id = $11`,
       input.partnerId,
       input.startDate,
       input.endDate,
@@ -567,6 +576,8 @@ export async function updateContract(
       input.provisionalPct,
       input.fixedCosts,
       input.freightReimbursement,
+      input.spotExchangeRate,
+      input.deliveryDate,
       tenant.organisationId,
       id
     ),

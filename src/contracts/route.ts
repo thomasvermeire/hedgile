@@ -70,6 +70,8 @@ export function contractBody(form: FormData, direction: Direction) {
     endDate: text(form, 'endDate'),
     currency: text(form, 'currency'),
     provisionalPct: text(form, 'provisionalPct') || undefined,
+    spotExchangeRate: text(form, 'spotExchangeRate') || undefined,
+    deliveryDate: text(form, 'deliveryDate'),
     fixedCosts: text(form, 'fixedCosts'),
     freightReimbursement: text(form, 'freightReimbursement'),
     postingDate: text(form, 'postingDate'),

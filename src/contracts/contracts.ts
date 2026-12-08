@@ -147,6 +147,15 @@ export const contractInput = z
       .toUpperCase()
       .refine(isCurrencyCode, 'Choose a currency from the list'),
     provisionalPct: percentage.optional().default('90'),
+    spotExchangeRate: positive.optional().default('1'),
+    deliveryDate: z
+      .union([
+        z.string().trim().refine(isIsoDate, 'Enter a valid date (YYYY-MM-DD)'),
+        z.literal(''),
+        z.null(),
+      ])
+      .optional()
+      .transform((v) => (v ? v : null)),
     fixedCosts: optionalNonNegative,
     freightReimbursement: optionalNonNegative,
     charges: z.array(chargeInput).max(20).default([]),
@@ -245,6 +254,8 @@ export interface ContractSummary {
 
 export interface ContractDetail extends ContractSummary {
   provisionalPct: string;
+  spotExchangeRate: string;
+  deliveryDate: string | null;
   fixedCosts: string | null;
   freightReimbursement: string | null;
   charges: Charge[];
