@@ -1,4 +1,4 @@
-import { Form, useNavigation } from 'react-router';
+import { Form, useNavigation, useSearchParams } from 'react-router';
 import type { Delivery, Lot } from '../deliveries/deliveries';
 import { Heading, Select, SubmitButton, useErrors, useTestMode } from '../deliveries/ProcessPages';
 import { isBackdated, today } from '../posting/dates';
@@ -204,9 +204,22 @@ export function CertificatesPage({
   const errors = useErrors();
   const testMode = useTestMode();
   const loading = useNavigation().state === 'loading';
+  const [params, setParams] = useSearchParams();
+  const showForm = params.has('new');
   return (
     <>
       <Heading direction="quality" title="Certificates of Analysis" />
+      {!showForm && (
+        <p>
+          <button
+            type="button"
+            className="button button--primary"
+            onClick={() => setParams({ new: '' })}
+          >
+            + New certificate
+          </button>
+        </p>
+      )}
       {loading ? (
         <p className="muted" role="status">
           Loading certificates…
@@ -245,39 +258,49 @@ export function CertificatesPage({
           </tbody>
         </table>
       )}
-      <Form method="post" className="panel-form">
-        <h2>New certificate</h2>
-        <Select
-          label="Kind"
-          name="kind"
-          error={errors.kind}
-          options={certificateKinds.map((k) => ({ value: k, label: certificateKindLabels[k] }))}
-        />
-        <Select
-          label="Inspection lot"
-          name="inspectionLotId"
-          error={errors.inspectionLotId}
-          options={inspectionOptions(inspectionLots)}
-        />
-        <Select label="Lot" name="lotId" error={errors.lotId} options={lotOptions(lots)} />
-        <Select
-          label="Analysis"
-          name="analysisId"
-          error={errors.analysisId}
-          options={analyses.map((a) => ({ value: a.id, label: `${a.lotNumber} · ${a.stageCode}` }))}
-        />
-        <Field label="Issuer" name="issuer" error={errors.issuer} required />
-        <Field
-          label="Issued"
-          name="issuedDate"
-          type="date"
-          defaultValue={today()}
-          error={errors.issuedDate}
-          required
-        />
-        <PostingDateField testMode={testMode} error={errors.postingDate} />
-        <SubmitButton label="Save certificate" />
-      </Form>
+      {showForm && (
+        <Form method="post" className="panel-form">
+          <h2>New certificate</h2>
+          <Select
+            label="Kind"
+            name="kind"
+            error={errors.kind}
+            options={certificateKinds.map((k) => ({ value: k, label: certificateKindLabels[k] }))}
+          />
+          <Select
+            label="Inspection lot"
+            name="inspectionLotId"
+            error={errors.inspectionLotId}
+            options={inspectionOptions(inspectionLots)}
+          />
+          <Select label="Lot" name="lotId" error={errors.lotId} options={lotOptions(lots)} />
+          <Select
+            label="Analysis"
+            name="analysisId"
+            error={errors.analysisId}
+            options={analyses.map((a) => ({
+              value: a.id,
+              label: `${a.lotNumber} · ${a.stageCode}`,
+            }))}
+          />
+          <Field label="Issuer" name="issuer" error={errors.issuer} required />
+          <Field
+            label="Issued"
+            name="issuedDate"
+            type="date"
+            defaultValue={today()}
+            error={errors.issuedDate}
+            required
+          />
+          <PostingDateField testMode={testMode} error={errors.postingDate} />
+          <div className="form-actions">
+            <SubmitButton label="Save certificate" />
+            <button type="button" className="button" onClick={() => setParams({})}>
+              Cancel
+            </button>
+          </div>
+        </Form>
+      )}
     </>
   );
 }

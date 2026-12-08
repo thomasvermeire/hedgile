@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
-import { createMemoryRouter, RouterProvider, useLoaderData } from 'react-router';
+import { createMemoryRouter, redirect, RouterProvider, useLoaderData } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Certificate } from './analysis';
 import { AnalysesPage, CertificatesPage, InspectionLotsPage } from './QualityPages';
@@ -71,7 +72,7 @@ describe('Certificates empty and loading states', () => {
 
   it('AC2: the empty message points to the "+ New certificate" button', () => {
     renderAt(<CertificatesPage certificates={[]} lots={[]} inspectionLots={[]} analyses={[]} />);
-    expect(screen.getByText(/\+ New certificate/)).toBeInTheDocument();
+    expect(screen.getByText(/first one with the .+ New certificate/)).toBeInTheDocument();
   });
 
   it('AC3: a loading message shows while the page data is being fetched', async () => {
@@ -109,5 +110,79 @@ describe('Certificates empty and loading states', () => {
     expect(screen.queryByText('No certificates yet')).toBeNull();
     await act(async () => release?.());
     await waitFor(() => expect(screen.getByText('No certificates yet')).toBeInTheDocument());
+  });
+});
+
+describe('New certificate form on demand', () => {
+  const empty = <CertificatesPage certificates={[]} lots={[]} inspectionLots={[]} analyses={[]} />;
+
+  it('AC1: the page shows the list first, with a "+ New certificate" button and no form', () => {
+    renderAt(empty);
+    expect(screen.getByRole('button', { name: '+ New certificate' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'New certificate' })).toBeNull();
+    expect(screen.queryByLabelText('Issuer')).toBeNull();
+  });
+
+  it('AC2: the button opens the form and Cancel closes it', async () => {
+    const user = userEvent.setup();
+    renderAt(empty);
+    await user.click(screen.getByRole('button', { name: '+ New certificate' }));
+    expect(screen.getByRole('heading', { name: 'New certificate' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Issuer')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('heading', { name: 'New certificate' })).toBeNull();
+    expect(screen.getByRole('button', { name: '+ New certificate' })).toBeInTheDocument();
+  });
+
+  it('AC3: saving closes the form and the new certificate appears in the list', async () => {
+    const user = userEvent.setup();
+    const saved: Certificate[] = [];
+    function Page() {
+      const data = useLoaderData() as { certificates: Certificate[] };
+      return (
+        <CertificatesPage
+          certificates={data.certificates}
+          lots={[]}
+          inspectionLots={[]}
+          analyses={[]}
+        />
+      );
+    }
+    const router = createMemoryRouter(
+      [
+        {
+          path: '/',
+          Component: Page,
+          loader: () => ({ certificates: [...saved] }),
+          action: async ({ request }) => {
+            const form = await request.formData();
+            saved.push({
+              id: 'c1',
+              contractId: 'k1',
+              inspectionLotId: 'i1',
+              inspectionLotNumber: 'IL000001',
+              lotId: 'l1',
+              lotNumber: 'L1',
+              analysisId: null,
+              number: 'CE000001',
+              kind: 'COA',
+              issuer: String(form.get('issuer')),
+              issuedDate: '2026-12-08',
+              externalNumber: null,
+              systemDate: '2026-12-08T10:00:00Z',
+              postingDate: '2026-12-08',
+            });
+            return redirect('/');
+          },
+        },
+      ],
+      { initialEntries: ['/?new'] }
+    );
+    render(<RouterProvider router={router} />);
+    await user.type(await screen.findByLabelText('Issuer'), 'SGS');
+    await user.click(screen.getByRole('button', { name: 'Save certificate' }));
+    expect(await screen.findByText('CE000001')).toBeInTheDocument();
+    expect(screen.getByText('SGS')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'New certificate' })).toBeNull();
   });
 });
