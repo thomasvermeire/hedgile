@@ -9,6 +9,7 @@ import {
   ReportRowNotFoundError,
   RunNotReadyError,
 } from '../valuation/report.server.js';
+import { compareValuationRuns } from '../valuation/compare.server.js';
 import { getRun, listRuns, processRun, RunInputError, startRun } from '../valuation/runs.server.js';
 import { startRunInput } from '../valuation/runs.js';
 
@@ -60,6 +61,20 @@ api.post('/', async (c) => {
     });
     await background(c, () => processRun(c.var.tenant, run.id, { now: c.var.deps.now }));
     return c.json({ run: (await getRun(c.var.tenant, run.id)) ?? run }, 202);
+  } catch (error) {
+    return fail(c, error);
+  }
+});
+
+const compareQuery = z.object({ from: z.string().trim().min(1), to: z.string().trim().min(1) });
+
+/** Two done runs side by side: `?from=<run>&to=<run>` (lines that became KNOWN, exposure difference per metal). */
+api.get('/compare', async (c) => {
+  const query = parseQuery(c, compareQuery);
+  try {
+    const result = await compareValuationRuns(c.var.tenant, query.from, query.to);
+    if (!result) return notFound();
+    return c.json(result);
   } catch (error) {
     return fail(c, error);
   }

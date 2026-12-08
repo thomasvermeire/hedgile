@@ -125,6 +125,10 @@ export const routes: RouteObject[] = [
             ...page(() => import('../routes/process.hedging.valuation-run')),
           },
           {
+            path: 'process/hedging/valuation-run/compare',
+            ...page(() => import('../routes/process.hedging.valuation-run.compare')),
+          },
+          {
             path: 'process/hedging/reporting',
             ...page(() => import('../routes/process.hedging.reporting')),
           },

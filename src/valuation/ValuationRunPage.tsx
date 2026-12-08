@@ -164,6 +164,11 @@ export function ValuationRunPage({
       </form>
 
       <h2>Simulations</h2>
+      {runs.filter((r) => r.status === 'done').length >= 2 && (
+        <p>
+          <Link to="/process/hedging/valuation-run/compare">Compare two runs</Link>
+        </p>
+      )}
       {runs.length === 0 ? (
         <div className="empty-state">
           <p>No valuation run yet. Start one above.</p>
