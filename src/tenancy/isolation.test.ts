@@ -134,6 +134,14 @@ import {
   listLots,
 } from '../deliveries/deliveries.server';
 import { getContractOverview } from '../contracts/overview.server';
+import {
+  generatePricingLines,
+  getMetalPricingLine,
+  hedgingLinesFor,
+  listMetalPricingLines,
+  refreshPrices,
+} from '../hedging/hedging.server';
+import { syncHedgingLines } from '../hedging/contract-sync.server';
 import { sql } from '../db/client';
 import { createTestDb, runSqlFile, type TestDb } from '../test/db';
 import { createTestR2 } from '../test/r2';
@@ -657,5 +665,24 @@ describe('AC6 organisation isolation', () => {
     const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');
     expect((await getContractOverview(hedgile, contractId))?.contract.id).toBe(contractId);
     expect(await getContractOverview(other, contractId)).toBeNull();
+  });
+
+  it("AC6 metal pricing and hedging lines: another organisation sees and changes none of Hedgile's", async () => {
+    const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');
+    const lines = await listMetalPricingLines(hedgile, { contractId });
+    expect(lines).toHaveLength(2);
+    const id = lines[0]?.id ?? '';
+    expect((await hedgingLinesFor(hedgile, id)).length).toBeGreaterThan(0);
+    expect(await listMetalPricingLines(other)).toEqual([]);
+    expect(await listMetalPricingLines(other, { contractId })).toEqual([]);
+    expect(await getMetalPricingLine(other, id)).toBeNull();
+    expect(await hedgingLinesFor(other, id)).toEqual([]);
+    await expect(refreshPrices(other, id)).rejects.toThrow();
+    await expect(
+      generatePricingLines(other, [
+        { pricingLineId: id, quantityKgMetal: '1000', eventDate: '2019-02-15' },
+      ])
+    ).rejects.toThrow();
+    expect(await syncHedgingLines(other, contractId)).toEqual({ generated: [], skipped: [] });
   });
 });

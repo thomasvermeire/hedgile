@@ -1,38 +1,45 @@
 /**
- * Metal pricing lines and metal hedging lines: generation from contract items, reads and price refresh.
+ * Metal hedging lines: generation from the contracts' pricing lines, reads and price refresh.
  *
- * Entry points for the contracts module:
- *   generatePricingLines(tenant, inputs)  one pricing line per metal on the FINAL QP, split into
- *                                         hedging lines; provisional QPs are priced, never stored
- *   replacePricingLine(tenant, id, input) a later event: reversal lines plus a new pricing line
- *   hedgingLinesFor(tenant, pricingLineId), listPricingLines(tenant, filter)
- *   refreshPrices(tenant, pricingLineId)  lines that were LAST KNOWN become KNOWN as prices arrive
+ * The contracts module keeps one `pricing_lines` row per pricing condition of a contract item. The engine
+ * completes it (QP start and end, contained metal, backtrading flag) and splits it into hedging lines,
+ * one per quote day of the reference's calendar (and per lot). Entry points:
+ *   generatePricingLines(tenant, inputs)   FINAL QPs create/refresh the hedging lines, provisional QPs are
+ *                                          priced for the provisional invoice and never stored
+ *   syncHedgingLines(tenant, contractId)   (contract-sync.server.ts) builds those inputs from a saved contract
+ *   hedgingLinesFor(tenant, pricingLineId), listMetalPricingLines(tenant, filter)
+ *   refreshPrices(tenant, pricingLineId)   LAST KNOWN lines become KNOWN as prices arrive
+ *   changeHedgingLine(tenant, lineId, ...) (change.server.ts) reversal line plus new line
  * Every figure gets provenance and every write an audit row, in the same `db.batch` as the write.
  * Business rules only: no Hono, no React.
  */
 import { auditStatement } from '../db/audit.js';
 import { sql, type Statement } from '../db/client.js';
 import { newId } from '../db/ids.js';
-import { getPriceReference } from '../prices/prices.server.js';
 import { getTestMode } from '../posting/test-mode.server.js';
 import { postingDateSchema, today as todayDate } from '../posting/dates.js';
 import { provenanceStatement } from '../provenance/provenance.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
-import { amount, toDecimalString } from '../units/decimal.js';
+import { add, amount, mul, sub, toDecimalString } from '../units/decimal.js';
 import { isBacktrading } from './backtrading.js';
-import { pricingInput, type ParsedPricingInput, type PricingInput } from './input.js';
+import {
+  PROVISIONAL_QP,
+  pricingInput,
+  type ParsedPricingInput,
+  type PricingInput,
+} from './input.js';
 import {
   isActive,
   viewPricingLine,
   type HedgingLine,
-  type PricingLine,
-  type PricingLineRow,
+  type MetalPricingLine,
+  type MetalPricingLineRow,
 } from './lines.js';
 import { planHedgingLines, pricingLinePrice, type PlannedHedgingLine } from './plan.js';
 import { priceProvisionalQp, type ProvisionalPrice } from './provisional.server.js';
-import { resolveQp, type ResolvedQp } from './qp.js';
+import { resolveQp, type QpParams, type QpRule, type ResolvedQp } from './qp.js';
 import { PRICE_STATUS_LABELS, type QuotePrice } from './quote-price.js';
-import { priceQuoteDays, quoteDaysOf, UnknownReferenceError } from './quotes.server.js';
+import { priceQuoteDays, quoteDaysOf } from './quotes.server.js';
 
 export { UnknownReferenceError, NoQuoteDaysError } from './quotes.server.js';
 
@@ -51,45 +58,54 @@ export class PricingLineNotFoundError extends Error {
 }
 
 export interface GenerationOptions {
-  /** Today (UTC, ISO) for the default posting date; defaults to the clock. */
+  /** Today (UTC, ISO) for the posting date check; defaults to the clock. */
   today?: string;
 }
 
-/** A provisional QP priced for the provisional invoice, with the item and metal it belongs to. */
+/** A provisional QP priced for the provisional invoice, with the pricing line it belongs to. */
 export interface ProvisionalQpPrice extends ProvisionalPrice {
+  pricingLineId: string;
   contractId: string;
   itemId: string;
-  lotId: string | null;
   metal: string;
 }
 
 export interface GenerationResult {
-  /** The new pricing lines (FINAL QPs), in input order. */
-  pricingLines: PricingLine[];
-  /** The provisional QPs, priced and not stored: no pricing line, no hedging line, no exposure. */
+  /** The pricing lines with final QPs, as they are now (hedging lines created or kept), in input order. */
+  pricingLines: MetalPricingLine[];
+  /** The provisional QPs, priced and not stored: no hedging line, no exposure. */
   provisional: ProvisionalQpPrice[];
 }
 
 // --- reads ------------------------------------------------------------------------------------
 
-const pricingSelect = `SELECT p.id, p.contract_id AS "contractId", p.item_id AS "itemId", p.lot_id AS "lotId",
-    p.direction, p.line_kind AS "lineKind", p.metal, p.metal_reference_id AS "referenceId", p.market,
-    p.reference_name AS "referenceName", p.qp_type AS "qpType", p.qp_rule AS "qpRule",
-    p.qp_month AS "qpMonth", p.qp_start AS "qpStart", p.qp_end AS "qpEnd",
-    p.quantity_kg::text AS "quantityKg", p.payable_pct AS "payablePct", p.currency,
-    p.is_reversal AS "isReversal", p.reverses_line_id AS "reversesLineId", p.backtrading,
-    p.system_date AS "systemDate", p.posting_date AS "postingDate",
-    EXISTS (SELECT 1 FROM metal_pricing_lines r
-             WHERE r.organisation_id = p.organisation_id AND r.reverses_line_id = p.id) AS reversed
-  FROM metal_pricing_lines p`;
+const pricingSelect = `SELECT l.id, l.contract_id AS "contractId", l.item_id AS "itemId",
+    CASE c.direction WHEN 'purchase' THEN 'buy' ELSE 'sell' END AS side,
+    l.line_kind AS "lineKind", l.metal, l.metal_reference_id AS "referenceId", r.source AS market,
+    r.name AS "referenceName", CASE WHEN l.qp_rule = 'spot' THEN 'spot' ELSE 'avg' END AS "qpType",
+    l.qp_rule AS "qpRule", substr(l.qp_start, 1, 7) AS "qpMonth", l.qp_start AS "qpStart",
+    l.qp_end AS "qpEnd", l.quantity_kg::text AS "quantityKg", trim_scale(l.payable_pct)::text AS "payablePct",
+    c.currency, l.backtrading, l.system_date AS "systemDate", l.posting_date AS "postingDate"
+  FROM pricing_lines l
+  JOIN contracts c ON c.id = l.contract_id AND c.organisation_id = l.organisation_id
+  JOIN metal_references r ON r.id = l.metal_reference_id AND r.organisation_id = l.organisation_id`;
 
-const hedgingSelect = `SELECT h.id, h.pricing_line_id AS "pricingLineId", h.quote_day AS "quoteDay",
-    h.quantity_kg::text AS "quantityKg", h.price::text AS price, h.price_status AS status,
-    h.price_date AS "priceDate", h.is_reversal AS "isReversal", h.reverses_line_id AS "reversesLineId",
-    h.backtrading, h.system_date AS "systemDate", h.posting_date AS "postingDate",
+const hedgingSelect = `SELECT h.id, h.pricing_line_id AS "pricingLineId", h.lot_id AS "lotId",
+    h.quote_day AS "quoteDay", h.quantity_kg::text AS "quantityKg", h.price::text AS price,
+    h.price_status AS status, h.price_date AS "priceDate", h.is_reversal AS "isReversal",
+    h.reverses_line_id AS "reversesLineId", h.backtrading, h.system_date AS "systemDate",
+    h.posting_date AS "postingDate",
     EXISTS (SELECT 1 FROM metal_hedging_lines r
              WHERE r.organisation_id = h.organisation_id AND r.reverses_line_id = h.id) AS reversed
   FROM metal_hedging_lines h`;
+
+/** One hedging line (any pricing line of this organisation), or null. */
+export async function getHedgingLine(tenant: Tenant, id: string): Promise<HedgingLine | null> {
+  return tenant.db.first<HedgingLine>(
+    `${hedgingSelect} WHERE h.organisation_id = $1 AND h.id = $2`,
+    [tenant.organisationId, id]
+  );
+}
 
 /** The hedging lines of a pricing line: originals, reversals and replacements, by quote day then write order. */
 export async function hedgingLinesFor(
@@ -103,41 +119,44 @@ export async function hedgingLinesFor(
   );
 }
 
-async function withPrices(tenant: Tenant, rows: PricingLineRow[]): Promise<PricingLine[]> {
-  const result: PricingLine[] = [];
-  for (const row of rows) {
-    result.push(viewPricingLine(row, await hedgingLinesFor(tenant, row.id)));
-  }
+async function withPrices(
+  tenant: Tenant,
+  rows: MetalPricingLineRow[]
+): Promise<MetalPricingLine[]> {
+  const result: MetalPricingLine[] = [];
+  for (const row of rows) result.push(viewPricingLine(row, await hedgingLinesFor(tenant, row.id)));
   return result;
 }
 
-export async function getPricingLine(tenant: Tenant, id: string): Promise<PricingLine | null> {
-  const row = await tenant.db.first<PricingLineRow>(
-    `${pricingSelect} WHERE p.organisation_id = $1 AND p.id = $2`,
+export async function getMetalPricingLine(
+  tenant: Tenant,
+  id: string
+): Promise<MetalPricingLine | null> {
+  const row = await tenant.db.first<MetalPricingLineRow>(
+    `${pricingSelect} WHERE l.organisation_id = $1 AND l.id = $2`,
     [tenant.organisationId, id]
   );
   return row ? ((await withPrices(tenant, [row]))[0] ?? null) : null;
 }
 
-/** The pricing lines of an organisation, oldest first, optionally of one contract, item or lot. */
-export async function listPricingLines(
+/** The pricing lines of an organisation (with their hedging price), optionally of one contract or item. */
+export async function listMetalPricingLines(
   tenant: Tenant,
-  filter: { contractId?: string; itemId?: string; lotId?: string } = {}
-): Promise<PricingLine[]> {
-  const conditions = ['p.organisation_id = $1'];
+  filter: { contractId?: string; itemId?: string } = {}
+): Promise<MetalPricingLine[]> {
+  const conditions = ['l.organisation_id = $1'];
   const params: unknown[] = [tenant.organisationId];
   for (const [column, value] of [
     ['contract_id', filter.contractId],
     ['item_id', filter.itemId],
-    ['lot_id', filter.lotId],
   ] as const) {
     if (value !== undefined) {
       params.push(value);
-      conditions.push(`p.${column} = $${params.length}`);
+      conditions.push(`l.${column} = $${params.length}`);
     }
   }
-  const rows = await tenant.db.query<PricingLineRow>(
-    `${pricingSelect} WHERE ${conditions.join(' AND ')} ORDER BY p.seq`,
+  const rows = await tenant.db.query<MetalPricingLineRow>(
+    `${pricingSelect} WHERE ${conditions.join(' AND ')} ORDER BY c.number, l.item_id, r.name`,
     params
   );
   return withPrices(tenant, rows);
@@ -148,15 +167,87 @@ export async function listPricingLines(
 const usdPerKg = (price: string): string => `${toDecimalString(amount(price), 6)} USD/kg`;
 const kg = (quantity: string): string => `${quantity} kg`;
 
-interface PlannedPricingLine {
+interface PricingRow {
   id: string;
-  statements: Statement[];
+  contractId: string;
+  itemId: string;
+  metal: string;
+  referenceId: string;
+  referenceName: string;
+  market: string;
+  qpRule: QpRule;
+  qpN: number | null;
+  qpOffset: number | null;
+  qpMonth: string | null;
+  postingDate: string;
 }
 
-function hedgingInsert(
+async function requirePricingRow(tenant: Tenant, id: string): Promise<PricingRow> {
+  const row = await tenant.db.first<PricingRow>(
+    `SELECT l.id, l.contract_id AS "contractId", l.item_id AS "itemId", l.metal,
+            l.metal_reference_id AS "referenceId", r.name AS "referenceName", r.source AS market,
+            l.qp_rule AS "qpRule", l.qp_n AS "qpN", l.qp_offset AS "qpOffset", l.qp_month AS "qpMonth",
+            l.posting_date AS "postingDate"
+       FROM pricing_lines l
+       JOIN metal_references r ON r.id = l.metal_reference_id AND r.organisation_id = l.organisation_id
+      WHERE l.organisation_id = $1 AND l.id = $2`,
+    [tenant.organisationId, id]
+  );
+  if (!row) throw new PricingLineNotFoundError(id);
+  return row;
+}
+
+/** The QP terms of the pricing line itself (what the contract says) for an event date. */
+function ownQp(row: PricingRow, eventDate: string): { rule: QpRule; params: QpParams } {
+  return {
+    rule: row.qpRule,
+    params: {
+      eventDate,
+      ...(row.qpN !== null ? { n: row.qpN } : {}),
+      ...(row.qpOffset !== null ? { offset: row.qpOffset } : {}),
+      ...(row.qpMonth !== null ? { month: row.qpMonth } : {}),
+    },
+  };
+}
+
+interface Part {
+  lotId: string | null;
+  quantityKg: string;
+}
+
+/** The quantity per lot, and what no lot holds (yet) without a lot: lines are kept per lot. */
+function partsOf(input: ParsedPricingInput): Part[] {
+  const total = amount(input.quantityKgMetal);
+  if (!input.lots?.length) {
+    return [{ lotId: null, quantityKg: toDecimalString(total, 5) }];
+  }
+  const parts: Part[] = input.lots.map((l) => ({
+    lotId: l.lotId,
+    quantityKg: toDecimalString(amount(l.quantityKgMetal), 5),
+  }));
+  const inLots = input.lots.reduce((sum, l) => add(sum, amount(l.quantityKgMetal)), amount('0'));
+  const rest = sub(total, inLots);
+  if (rest.num < 0n) throw new PricingInputError('The lots hold more metal than the pricing line');
+  if (rest.num > 0n) parts.push({ lotId: null, quantityKg: toDecimalString(rest, 5) });
+  return parts;
+}
+
+export interface PlannedLine extends PlannedHedgingLine {
+  lotId: string | null;
+}
+
+const signature = (
+  lines: ReadonlyArray<{ lotId: string | null; quoteDay: string; quantityKg: string }>
+) =>
+  lines
+    .map((l) => `${l.lotId ?? ''}|${l.quoteDay}|${toDecimalString(amount(l.quantityKg), 5)}`)
+    .sort()
+    .join('\n');
+
+export function hedgingInsert(
   tenant: Tenant,
   pricingLineId: string,
-  line: PlannedHedgingLine,
+  line: PlannedLine,
   flags: { postingDate: string; backtrading: boolean }
 ): { id: string; statement: Statement } {
   const id = newId('mhl');
@@ -164,12 +255,13 @@ function hedgingInsert(
     id,
     statement: sql(
       `INSERT INTO metal_hedging_lines
-         (id, organisation_id, pricing_line_id, quote_day, quantity_kg, price, price_status, price_date,
+         (id, organisation_id, pricing_line_id, lot_id, quote_day, quantity_kg, price, price_status, price_date,
           backtrading, posting_date, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
       id,
       tenant.organisationId,
       pricingLineId,
+      line.lotId,
       line.quoteDay,
       line.quantityKg,
       line.price,
@@ -182,212 +274,58 @@ function hedgingInsert(
   };
 }
 
-/** Everything one pricing line needs to be written: the line, its hedging lines, provenance and audit. */
-async function planPricingLine(
+/** The pricing line columns and statuses the engine keeps in step with its hedging lines. */
+export function pricingLineUpdate(
   tenant: Tenant,
-  input: ParsedPricingInput,
-  postingDate: string,
-  qp: ResolvedQp
-): Promise<PlannedPricingLine> {
-  const reference = await getPriceReference(tenant, input.referenceId);
-  if (!reference) throw new UnknownReferenceError(input.referenceId);
-  if (reference.metal.toLowerCase() !== input.metal.toLowerCase()) {
-    throw new PricingInputError(
-      `Reference ${reference.name} prices ${reference.metal}, not ${input.metal}`
+  pricingLineId: string,
+  columns: { qpStart: string; qpEnd: string; quantityKg: string; backtrading: boolean } | null,
+  status: 'open' | 'priced'
+): Statement {
+  if (!columns) {
+    return sql(
+      'UPDATE pricing_lines SET status = $1 WHERE organisation_id = $2 AND id = $3',
+      status,
+      tenant.organisationId,
+      pricingLineId
     );
   }
-  const { days } = await quoteDaysOf(tenant, input.referenceId, qp);
-  const prices = await priceQuoteDays(tenant, input.referenceId, days);
-  const hedging = planHedgingLines(input.quantityKgMetal, days, prices);
-  const quantity = toDecimalString(amount(input.quantityKgMetal), 5);
-  const backtrading = isBacktrading(qp.start, postingDate);
-  const pricingId = newId('mpl');
+  return sql(
+    `UPDATE pricing_lines SET qp_start = $1, qp_end = $2, quantity_kg = $3, backtrading = $4, status = $5
+      WHERE organisation_id = $6 AND id = $7`,
+    columns.qpStart,
+    columns.qpEnd,
+    columns.quantityKg,
+    columns.backtrading,
+    status,
+    tenant.organisationId,
+    pricingLineId
+  );
+}
 
-  const statements: Statement[] = [
-    sql(
-      `INSERT INTO metal_pricing_lines
-         (id, organisation_id, contract_id, item_id, lot_id, direction, line_kind, metal, metal_reference_id,
-          market, reference_name, qp_type, qp_rule, qp_month, qp_start, qp_end, quantity_kg, payable_pct,
-          currency, backtrading, posting_date, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)`,
-      pricingId,
-      tenant.organisationId,
-      input.contractId,
-      input.itemId,
-      input.lotId ?? null,
-      input.direction,
-      input.lineKind,
-      reference.metal,
-      reference.id,
-      reference.source,
-      reference.name,
-      qp.type,
-      input.qpRule,
-      qp.month,
-      qp.start,
-      qp.end,
-      quantity,
-      input.payablePct ?? null,
-      input.currency,
-      backtrading,
-      postingDate,
-      tenant.userId
-    ),
+/** Provenance of the calculated price of a pricing line: the average of its hedging lines. */
+export function pricingPriceProvenance(
+  tenant: Tenant,
+  pricingLineId: string,
+  lines: readonly QuotePrice[]
+): Statement[] {
+  const average = pricingLinePrice(lines);
+  if (average.price === null) return [];
+  return [
     provenanceStatement(tenant, {
-      objectType: 'metal_pricing_line',
-      objectId: pricingId,
-      field: 'quantity',
-      value: kg(quantity),
-      trigger: 'quantity',
+      objectType: 'pricing_line',
+      objectId: pricingLineId,
+      field: 'price',
+      value: usdPerKg(average.price),
+      trigger: 'market',
       mode: 'automatic',
-      formula: input.quantityBasis?.formula ?? 'metal quantity of the contract item',
-      inputs: input.quantityBasis?.inputs ?? null,
+      formula: 'average of the prices of its hedging lines',
+      inputs: [
+        { name: 'hedging lines', value: lines.length },
+        { name: 'KNOWN lines', value: lines.filter((l) => l.status === 'KNOWN').length },
+        { name: 'status', value: PRICE_STATUS_LABELS[average.status] },
+      ],
     }),
   ];
-
-  hedging.forEach((line, index) => {
-    const insert = hedgingInsert(tenant, pricingId, line, { postingDate, backtrading });
-    statements.push(
-      insert.statement,
-      provenanceStatement(tenant, {
-        objectType: 'metal_hedging_line',
-        objectId: insert.id,
-        field: 'quantity',
-        value: kg(line.quantityKg),
-        trigger: 'quantity',
-        mode: 'automatic',
-        formula: 'pricing line quantity spread equally over the quote days of the QP',
-        inputs: [
-          { name: 'pricing line quantity', value: kg(quantity) },
-          { name: 'quote days', value: hedging.length },
-          { name: 'quote day', value: `${line.quoteDay} (${index + 1} of ${hedging.length})` },
-        ],
-      })
-    );
-    if (line.price !== null) {
-      statements.push(
-        provenanceStatement(tenant, {
-          objectType: 'metal_hedging_line',
-          objectId: insert.id,
-          field: 'price',
-          value: usdPerKg(line.price),
-          trigger: 'market',
-          mode: 'automatic',
-          formula: 'price published for the quote day, else the last known price before it',
-          inputs: [
-            { name: 'quote day', value: line.quoteDay },
-            { name: 'price date', value: line.priceDate ?? '' },
-            { name: 'status', value: PRICE_STATUS_LABELS[line.status] },
-            { name: 'reference', value: reference.name, source: reference.source },
-          ],
-        })
-      );
-    }
-  });
-
-  const average = pricingLinePrice(hedging);
-  if (average.price !== null) {
-    statements.push(
-      provenanceStatement(tenant, {
-        objectType: 'metal_pricing_line',
-        objectId: pricingId,
-        field: 'price',
-        value: usdPerKg(average.price),
-        trigger: 'market',
-        mode: 'automatic',
-        formula: 'average of the prices of its hedging lines',
-        inputs: [
-          { name: 'hedging lines', value: hedging.length },
-          { name: 'KNOWN lines', value: hedging.filter((l) => l.status === 'KNOWN').length },
-          { name: 'status', value: PRICE_STATUS_LABELS[average.status] },
-        ],
-      })
-    );
-  }
-  statements.push(
-    auditStatement({
-      organisationId: tenant.organisationId,
-      userId: tenant.userId,
-      action: 'pricing_line.generated',
-      objectType: 'metal_pricing_line',
-      objectId: pricingId,
-      details: {
-        contractId: input.contractId,
-        itemId: input.itemId,
-        lotId: input.lotId ?? null,
-        metal: reference.metal,
-        qpRule: input.qpRule,
-        qpMonth: qp.month,
-        quantityKg: quantity,
-        hedgingLines: hedging.length,
-        backtrading,
-      },
-    })
-  );
-  return { id: pricingId, statements };
-}
-
-async function parseInputs(
-  tenant: Tenant,
-  rawInputs: readonly PricingInput[],
-  options: GenerationOptions
-): Promise<Array<{ input: ParsedPricingInput; postingDate: string; qp: ResolvedQp }>> {
-  const testMode = await getTestMode(tenant);
-  const schema = postingDateSchema({ testMode, today: options.today ?? todayDate() });
-  return rawInputs.map((raw) => {
-    const input = pricingInput.parse(raw);
-    return {
-      input,
-      postingDate: schema.parse(input.postingDate),
-      qp: resolveQp(input.qpRule, input.qpParams),
-    };
-  });
-}
-
-/**
- * Creates the Metal Pricing Lines of contract items: one per metal on its FINAL QP, each split into
- * hedging lines per quote day and priced (KNOWN or LAST KNOWN). Inputs with `qpKind: 'provisional'`
- * are priced for the provisional invoice and returned in `provisional`; they create no line.
- * All inputs are written atomically or not at all. Throws ZodError on bad input, UnknownReferenceError,
- * NoQuoteDaysError or PricingInputError when a line cannot be built.
- */
-export async function generatePricingLines(
-  tenant: Tenant,
-  inputs: readonly PricingInput[],
-  options: GenerationOptions = {}
-): Promise<GenerationResult> {
-  const parsed = await parseInputs(tenant, inputs, options);
-  const statements: Statement[] = [];
-  const ids: string[] = [];
-  const provisional: ProvisionalQpPrice[] = [];
-  for (const { input, postingDate, qp } of parsed) {
-    if (input.qpKind === 'provisional') {
-      const price = await priceProvisionalQp(
-        tenant,
-        input.referenceId,
-        input.qpRule,
-        input.qpParams
-      );
-      provisional.push({
-        ...price,
-        contractId: input.contractId,
-        itemId: input.itemId,
-        lotId: input.lotId ?? null,
-        metal: input.metal,
-      });
-      continue;
-    }
-    const planned = await planPricingLine(tenant, input, postingDate, qp);
-    ids.push(planned.id);
-    statements.push(...planned.statements);
-  }
-  if (statements.length > 0) await tenant.db.batch(statements);
-  const pricingLines: PricingLine[] = [];
-  for (const id of ids) {
-    const line = await getPricingLine(tenant, id);
-    if (line) pricingLines.push(line);
-  }
-  return { pricingLines, provisional };
 }
 
 /** The reversal of a hedging line: the same figures, negative, pointing at the line it reverses. */
@@ -396,18 +334,19 @@ export function reversalStatements(
   line: HedgingLine,
   postingDate: string,
   reason: string
-): Statement[] {
+): { id: string; statements: Statement[] } {
   const id = newId('mhl');
-  const quantity = toDecimalString(amount(`-${line.quantityKg.replace(/^-/, '')}`), 5);
-  return [
+  const quantity = toDecimalString(mul(amount(line.quantityKg), amount('-1')), 5);
+  const statements = [
     sql(
       `INSERT INTO metal_hedging_lines
-         (id, organisation_id, pricing_line_id, quote_day, quantity_kg, price, price_status, price_date,
+         (id, organisation_id, pricing_line_id, lot_id, quote_day, quantity_kg, price, price_status, price_date,
           is_reversal, reverses_line_id, backtrading, posting_date, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, $9, $10, $11, $12)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, TRUE, $10, $11, $12, $13)`,
       id,
       tenant.organisationId,
       line.pricingLineId,
+      line.lotId,
       line.quoteDay,
       quantity,
       line.price,
@@ -433,104 +372,186 @@ export function reversalStatements(
       ],
     }),
   ];
+  return { id, statements };
 }
 
-async function requireActivePricingLine(tenant: Tenant, id: string): Promise<PricingLineRow> {
-  const row = await tenant.db.first<PricingLineRow>(
-    `${pricingSelect} WHERE p.organisation_id = $1 AND p.id = $2`,
-    [tenant.organisationId, id]
-  );
-  if (!row) throw new PricingLineNotFoundError(id);
-  if (!isActive(row))
-    throw new PricingInputError('This pricing line is a reversal or already reversed');
-  return row;
+interface Plan {
+  pricingLineId: string;
+  /** Nothing to write: the active hedging lines already match. */
+  unchanged: boolean;
+  statements: Statement[];
 }
 
-/**
- * A later event replaces a pricing line: every active hedging line and the pricing line itself get a
- * reversal line (negative, same figures), then the new input is generated as a new pricing line.
- * Atomic. Returns the new pricing line.
- */
-export async function replacePricingLine(
+/** Everything one pricing line needs: reversals of what it replaces, new hedging lines, provenance, audit. */
+async function planFinalQp(
   tenant: Tenant,
-  pricingLineId: string,
-  rawInput: PricingInput,
-  options: GenerationOptions = {}
-): Promise<PricingLine> {
-  const old = await requireActivePricingLine(tenant, pricingLineId);
-  const [parsed] = await parseInputs(tenant, [rawInput], options);
-  if (!parsed) throw new PricingInputError('No input');
-  if (parsed.input.qpKind !== 'final') {
-    throw new PricingInputError('Only a final QP creates pricing lines');
+  row: PricingRow,
+  input: ParsedPricingInput,
+  postingDate: string,
+  qp: ResolvedQp
+): Promise<Plan> {
+  const { days } = await quoteDaysOf(tenant, row.referenceId, qp);
+  const prices = await priceQuoteDays(tenant, row.referenceId, days);
+  const parts = partsOf(input);
+  const planned: PlannedLine[] = parts.flatMap((part) =>
+    planHedgingLines(part.quantityKg, days, prices).map((line) => ({ ...line, lotId: part.lotId }))
+  );
+  const active = (await hedgingLinesFor(tenant, row.id)).filter(isActive);
+  if (active.length > 0 && signature(active) === signature(planned)) {
+    return { pricingLineId: row.id, unchanged: true, statements: [] };
   }
-  const { input, postingDate, qp } = parsed;
-  const planned = await planPricingLine(tenant, input, postingDate, qp);
 
-  const reversalId = newId('mpl');
-  const oldQuantity = toDecimalString(amount(`-${old.quantityKg.replace(/^-/, '')}`), 5);
-  const statements: Statement[] = [
-    sql(
-      `INSERT INTO metal_pricing_lines
-         (id, organisation_id, contract_id, item_id, lot_id, direction, line_kind, metal, metal_reference_id,
-          market, reference_name, qp_type, qp_rule, qp_month, qp_start, qp_end, quantity_kg, payable_pct,
-          currency, is_reversal, reverses_line_id, backtrading, posting_date, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, TRUE, $20, $21, $22, $23)`,
-      reversalId,
-      tenant.organisationId,
-      old.contractId,
-      old.itemId,
-      old.lotId,
-      old.direction,
-      old.lineKind,
-      old.metal,
-      old.referenceId,
-      old.market,
-      old.referenceName,
-      old.qpType,
-      old.qpRule,
-      old.qpMonth,
-      old.qpStart,
-      old.qpEnd,
-      oldQuantity,
-      old.payablePct,
-      old.currency,
-      old.id,
-      old.backtrading,
-      postingDate,
-      tenant.userId
-    ),
-    provenanceStatement(tenant, {
-      objectType: 'metal_pricing_line',
-      objectId: reversalId,
-      field: 'quantity',
-      value: kg(oldQuantity),
-      trigger: 'manual',
-      mode: 'manual',
-      formula: 'reversal of the pricing line it replaces: same figures, negative',
-      inputs: [
-        { name: 'reverses line', value: old.id },
-        { name: 'quantity', value: kg(old.quantityKg) },
-      ],
-    }),
-  ];
-  for (const line of (await hedgingLinesFor(tenant, old.id)).filter(isActive)) {
-    statements.push(...reversalStatements(tenant, line, postingDate, 'pricing line replaced'));
+  const quantity = toDecimalString(amount(input.quantityKgMetal), 5);
+  const backtrading = isBacktrading(qp.start, postingDate);
+  const statements: Statement[] = [];
+  for (const line of active) {
+    statements.push(
+      ...reversalStatements(tenant, line, postingDate, 'quotational period or quantity changed')
+        .statements
+    );
   }
   statements.push(
-    ...planned.statements,
+    provenanceStatement(tenant, {
+      objectType: 'pricing_line',
+      objectId: row.id,
+      field: 'quantityKg',
+      value: kg(quantity),
+      trigger: 'quantity',
+      mode: 'automatic',
+      formula: input.quantityBasis?.formula ?? 'contained metal of the contract item',
+      inputs: input.quantityBasis?.inputs ?? null,
+    })
+  );
+  planned.forEach((line, index) => {
+    const insert = hedgingInsert(tenant, row.id, line, { postingDate, backtrading });
+    statements.push(
+      insert.statement,
+      provenanceStatement(tenant, {
+        objectType: 'metal_hedging_line',
+        objectId: insert.id,
+        field: 'quantity',
+        value: kg(line.quantityKg),
+        trigger: 'quantity',
+        mode: 'automatic',
+        formula: 'pricing line quantity spread equally over the quote days of the QP',
+        inputs: [
+          {
+            name: 'quantity to spread',
+            value: kg(parts.find((p) => p.lotId === line.lotId)?.quantityKg ?? quantity),
+          },
+          { name: 'quote days', value: days.length },
+          {
+            name: 'quote day',
+            value: `${line.quoteDay} (${(index % days.length) + 1} of ${days.length})`,
+          },
+          ...(line.lotId ? [{ name: 'lot', value: line.lotId }] : []),
+        ],
+      })
+    );
+    if (line.price !== null) {
+      statements.push(
+        provenanceStatement(tenant, {
+          objectType: 'metal_hedging_line',
+          objectId: insert.id,
+          field: 'price',
+          value: usdPerKg(line.price),
+          trigger: 'market',
+          mode: 'automatic',
+          formula: 'price published for the quote day, else the last known price before it',
+          inputs: [
+            { name: 'quote day', value: line.quoteDay },
+            { name: 'price date', value: line.priceDate ?? '' },
+            { name: 'status', value: PRICE_STATUS_LABELS[line.status] },
+            { name: 'reference', value: row.referenceName, source: row.market },
+          ],
+        })
+      );
+    }
+  });
+  const average = pricingLinePrice(prices);
+  statements.push(
+    pricingLineUpdate(
+      tenant,
+      row.id,
+      { qpStart: qp.start, qpEnd: qp.end, quantityKg: quantity, backtrading },
+      average.status === 'KNOWN' ? 'priced' : 'open'
+    ),
+    ...pricingPriceProvenance(tenant, row.id, prices),
     auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
-      action: 'pricing_line.replaced',
-      objectType: 'metal_pricing_line',
-      objectId: old.id,
-      details: { reversalId, newLineId: planned.id },
+      action: 'pricing_line.hedged',
+      objectType: 'pricing_line',
+      objectId: row.id,
+      details: {
+        contractId: row.contractId,
+        itemId: row.itemId,
+        metal: row.metal,
+        qpMonth: qp.month,
+        quantityKg: quantity,
+        hedgingLines: planned.length,
+        reversedLines: active.length,
+        backtrading,
+      },
     })
   );
-  await tenant.db.batch(statements);
-  const created = await getPricingLine(tenant, planned.id);
-  if (!created) throw new PricingLineNotFoundError(planned.id);
-  return created;
+  return { pricingLineId: row.id, unchanged: false, statements };
+}
+
+/**
+ * Splits the pricing lines of contract items into hedging lines on their FINAL QP: one line per quote day
+ * (and per lot), the quantity spread equally, each priced KNOWN or LAST KNOWN. A pricing line that already
+ * has hedging lines is left alone when nothing changed; when its QP or quantity changed, its active lines
+ * get reversal lines and new lines take their place. Inputs with `qpKind: 'provisional'` are priced for the
+ * provisional invoice and returned in `provisional`; they create no line. All inputs are written atomically.
+ * Throws ZodError on bad input, PricingLineNotFoundError, UnknownReferenceError, NoQuoteDaysError,
+ * QpParamsError or PricingInputError when a line cannot be built.
+ */
+export async function generatePricingLines(
+  tenant: Tenant,
+  inputs: readonly PricingInput[],
+  options: GenerationOptions = {}
+): Promise<GenerationResult> {
+  const testMode = await getTestMode(tenant);
+  const dateSchema = postingDateSchema({ testMode, today: options.today ?? todayDate() });
+  const statements: Statement[] = [];
+  const ids: string[] = [];
+  const provisional: ProvisionalQpPrice[] = [];
+  for (const raw of inputs) {
+    const input = pricingInput.parse(raw);
+    const row = await requirePricingRow(tenant, input.pricingLineId);
+    const postingDate = dateSchema.parse(input.postingDate ?? row.postingDate);
+    if (input.qpKind === 'provisional') {
+      const terms = input.qp ?? PROVISIONAL_QP;
+      const price = await priceProvisionalQp(tenant, row.referenceId, terms.rule, {
+        ...terms.params,
+        eventDate: terms.params.eventDate ?? input.eventDate,
+      });
+      provisional.push({
+        ...price,
+        pricingLineId: row.id,
+        contractId: row.contractId,
+        itemId: row.itemId,
+        metal: row.metal,
+      });
+      continue;
+    }
+    const terms = input.qp ?? ownQp(row, input.eventDate);
+    const qp = resolveQp(terms.rule, {
+      ...terms.params,
+      eventDate: terms.params.eventDate ?? input.eventDate,
+    });
+    const plan = await planFinalQp(tenant, row, input, postingDate, qp);
+    ids.push(row.id);
+    statements.push(...plan.statements);
+  }
+  if (statements.length > 0) await tenant.db.batch(statements);
+  const pricingLines: MetalPricingLine[] = [];
+  for (const id of ids) {
+    const line = await getMetalPricingLine(tenant, id);
+    if (line) pricingLines.push(line);
+  }
+  return { pricingLines, provisional };
 }
 
 /**
@@ -539,7 +560,7 @@ export async function replacePricingLine(
  * touched. Returns how many lines changed.
  */
 export async function refreshPrices(tenant: Tenant, pricingLineId: string): Promise<number> {
-  const line = await getPricingLine(tenant, pricingLineId);
+  const line = await getMetalPricingLine(tenant, pricingLineId);
   if (!line) throw new PricingLineNotFoundError(pricingLineId);
   const active = (await hedgingLinesFor(tenant, pricingLineId)).filter(isActive);
   const open = active.filter((l) => l.status !== 'KNOWN');
@@ -586,34 +607,20 @@ export async function refreshPrices(tenant: Tenant, pricingLineId: string): Prom
     }
   });
   if (next.size === 0) return 0;
-  const average = pricingLinePrice(active.map((l) => next.get(l.id) ?? l));
-  if (average.price !== null) {
-    statements.push(
-      provenanceStatement(tenant, {
-        objectType: 'metal_pricing_line',
-        objectId: pricingLineId,
-        field: 'price',
-        value: usdPerKg(average.price),
-        trigger: 'market',
-        mode: 'automatic',
-        formula: 'average of the prices of its hedging lines',
-        inputs: [
-          { name: 'hedging lines', value: active.length },
-          {
-            name: 'KNOWN lines',
-            value: active.filter((l) => (next.get(l.id) ?? l).status === 'KNOWN').length,
-          },
-          { name: 'status', value: PRICE_STATUS_LABELS[average.status] },
-        ],
-      })
-    );
-  }
+  const merged = active.map((l) => next.get(l.id) ?? l);
   statements.push(
+    pricingLineUpdate(
+      tenant,
+      pricingLineId,
+      null,
+      pricingLinePrice(merged).status === 'KNOWN' ? 'priced' : 'open'
+    ),
+    ...pricingPriceProvenance(tenant, pricingLineId, merged),
     auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
       action: 'pricing_line.prices_refreshed',
-      objectType: 'metal_pricing_line',
+      objectType: 'pricing_line',
       objectId: pricingLineId,
       details: { updatedLines: next.size },
     })

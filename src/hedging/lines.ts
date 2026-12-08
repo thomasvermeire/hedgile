@@ -1,10 +1,11 @@
 /**
  * Pricing lines and hedging lines as the screens and the valuation read them. Pure and browser-safe.
  *
- * Lines are never edited once KNOWN; a change adds a reversal line (negative, same figures) and a new
- * line. So a line list holds originals, their reversals and their replacements: an ACTIVE line is one
- * that is not a reversal and has not been reversed. Totals add every row, reversals included, so a
- * reversed line and its reversal cancel out.
+ * A pricing line is the contracts module's `pricing_lines` row (one per pricing condition of an item),
+ * completed by the engine. Hedging lines are never edited once KNOWN; a change adds a reversal line
+ * (negative, same figures) and a new line. So a hedging line list holds originals, their reversals and
+ * their replacements: an ACTIVE line is one that is not a reversal and has not been reversed. Totals add
+ * every row, reversals included, so a reversed line and its reversal cancel out.
  */
 import { add, amount, mul, roundValue, toDecimalString, type Amount } from '../units/decimal';
 import { pricingLinePrice } from './plan';
@@ -14,6 +15,8 @@ import type { PriceStatus } from './quote-price';
 export interface HedgingLine {
   id: string;
   pricingLineId: string;
+  /** Set when the quantity belongs to a lot (lines are kept per lot when the item has lots). */
+  lotId: string | null;
   quoteDay: string;
   /** kg of metal, 5 decimals; negative on a reversal line. */
   quantityKg: string;
@@ -30,12 +33,13 @@ export interface HedgingLine {
   postingDate: string;
 }
 
-export interface PricingLine {
+/** A Metal Pricing Line: what a contract item prices on its final QP, for one metal. */
+export interface MetalPricingLine {
   id: string;
   contractId: string;
   itemId: string;
-  lotId: string | null;
-  direction: 'purchase' | 'sale';
+  /** buy: purchase contract; sell: sales contract. */
+  side: 'buy' | 'sell';
   lineKind: 'physical' | 'paper';
   metal: string;
   referenceId: string;
@@ -43,19 +47,17 @@ export interface PricingLine {
   referenceName: string;
   qpType: 'avg' | 'spot';
   qpRule: QpRule;
-  qpMonth: string;
-  qpStart: string;
-  qpEnd: string;
-  /** kg of metal, 5 decimals; negative on a reversal line. */
-  quantityKg: string;
-  payablePct: string | null;
+  /** The QP month as resolved by the engine (YYYY-MM); null until the engine has run. */
+  qpMonth: string | null;
+  qpStart: string | null;
+  qpEnd: string | null;
+  /** kg of contained metal: NWW x (1 - H2O%) x metal% (the payable % is applied in the non-metal value). */
+  quantityKg: string | null;
+  payablePct: string;
   currency: string;
   /** Average of the active hedging lines, USD per kg of metal; null when a line has no price. */
   price: string | null;
   priceStatus: PriceStatus;
-  isReversal: boolean;
-  reversesLineId: string | null;
-  reversed: boolean;
   backtrading: boolean;
   systemDate: string;
   postingDate: string;
@@ -68,14 +70,18 @@ export const isActive = (line: { isReversal: boolean; reversed: boolean }): bool
   !line.isReversal && !line.reversed;
 
 /** The columns of a pricing line row as stored (everything but the calculated price and line count). */
-export type PricingLineRow = Omit<PricingLine, 'price' | 'priceStatus' | 'hedgingLineCount'>;
+export type MetalPricingLineRow = Omit<
+  MetalPricingLine,
+  'price' | 'priceStatus' | 'hedgingLineCount'
+>;
 
 /** A pricing line with its calculated price (the average of its active hedging lines). */
-export function viewPricingLine(row: PricingLineRow, hedging: readonly HedgingLine[]): PricingLine {
+export function viewPricingLine(
+  row: MetalPricingLineRow,
+  hedging: readonly HedgingLine[]
+): MetalPricingLine {
   const active = hedging.filter(isActive);
-  const { price, status } = isActive(row)
-    ? pricingLinePrice(active)
-    : { price: null, status: 'UNPRICED' as const };
+  const { price, status } = pricingLinePrice(active);
   return { ...row, price, priceStatus: status, hedgingLineCount: active.length };
 }
 
