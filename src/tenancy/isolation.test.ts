@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   activateMetal,
+  activateMetals,
   addPeriod,
   listBookMetals,
   setBaseUnits,
@@ -503,6 +504,16 @@ describe('AC6 organisation isolation', () => {
     await activateMetal(other, 'Ni');
     expect((await listBookMetals(other)).map((m) => m.symbol)).toEqual(['Ni']);
     expect(await listBookMetals(hedgile)).toEqual(before);
+  });
+
+  it("AC6 activating metals in the picker only adds to the caller's own books", async () => {
+    const before = await listBookMetals(hedgile);
+    // Ni is active in Hedgile, not in the other organisation: it activates there, once.
+    await activateMetals(other, ['Ni', 'Cu']);
+    expect((await listBookMetals(other)).map((m) => m.symbol)).toEqual(['Cu', 'Ni']);
+    expect(await listBookMetals(hedgile)).toEqual(before);
+    await expect(activateMetals(other, ['Zn', 'Ni'])).rejects.toThrow();
+    expect((await listBookMetals(other)).map((m) => m.symbol)).toEqual(['Cu', 'Ni']);
   });
 
   it("AC6 another organisation cannot read or change Hedgile's currencies", async () => {

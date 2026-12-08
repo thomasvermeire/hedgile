@@ -118,6 +118,37 @@ export async function activateMetal(
   now: Date = new Date()
 ): Promise<string> {
   requireAdmin(tenant);
+  const { statements, bookMetalId } = await activationStatements(tenant, symbol, now);
+  await tenant.db.batch(statements);
+  return bookMetalId;
+}
+
+/**
+ * Activate several metals at once (the picker's confirm step): all of them are checked first and
+ * written in one batch, so either every metal is activated or none is. Returns the book metal ids
+ * in the order given. Throws BooksError on `symbols` when none is chosen, or on `symbol` for a
+ * non-metal, an unknown element or a metal that is already active.
+ */
+export async function activateMetals(
+  tenant: Tenant,
+  symbols: readonly string[],
+  now: Date = new Date()
+): Promise<string[]> {
+  requireAdmin(tenant);
+  const unique = [...new Set(symbols)];
+  if (unique.length === 0) throw new BooksError('Choose at least one metal', 'symbols');
+  const prepared = [];
+  for (const symbol of unique) prepared.push(await activationStatements(tenant, symbol, now));
+  await tenant.db.batch(prepared.flatMap((p) => p.statements));
+  return prepared.map((p) => p.bookMetalId);
+}
+
+/** The checks and writes of activating one metal; nothing is written until the caller batches them. */
+async function activationStatements(
+  tenant: Tenant,
+  symbol: string,
+  now: Date
+): Promise<{ statements: Statement[]; bookMetalId: string }> {
   const element = findElement(symbol);
   if (!element) throw new BooksError('Unknown element', 'symbol');
   if (!element.isMetal) throw new BooksError(`${element.name} is not a metal`, 'symbol');
@@ -194,8 +225,7 @@ export async function activateMetal(
       details: { symbol: element.symbol, periodId, validFrom: date },
     })
   );
-  await tenant.db.batch(statements);
-  return bookMetalId;
+  return { statements, bookMetalId };
 }
 
 /** Change the base UoM and currency of a book metal. False when it is not in this organisation. */
