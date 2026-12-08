@@ -97,6 +97,7 @@ import {
   updateContract,
 } from '../contracts/contracts.server';
 import { sampleContract } from '../contracts/test-support';
+import { attachDocument, DocumentInputError, listDocuments } from '../contracts/documents.server';
 import {
   createInvoice,
   getInvoice,
@@ -624,5 +625,18 @@ describe('AC6 organisation isolation', () => {
       InvoiceInputError
     );
     expect(await listInvoices(hedgile)).toHaveLength(1);
+  });
+
+  it('AC6 documents on process objects: another organisation lists none and cannot attach', async () => {
+    const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');
+    const bucket = createTestR2();
+    const pdf = new File(['%PDF-1.4 x'], 'c.pdf', { type: 'application/pdf' });
+    await attachDocument(hedgile, bucket, 'contract', contractId, pdf);
+    expect(await listDocuments(hedgile, 'contract', contractId)).toHaveLength(1);
+    expect(await listDocuments(other, 'contract', contractId)).toEqual([]);
+    await expect(attachDocument(other, bucket, 'contract', contractId, pdf)).rejects.toBeInstanceOf(
+      DocumentInputError
+    );
+    expect(bucket.keys()).toHaveLength(1);
   });
 });
