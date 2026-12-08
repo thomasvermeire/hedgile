@@ -110,5 +110,64 @@ describe('/api/market-data', () => {
       const other = await signedInCookie(ctx.env, 'u2', 'org_b');
       expect((await call(ctx.app, ctx.env, 'GET', path, { cookie: other })).status).toBe(404);
     });
+
+    describe('POST (the entry row)', () => {
+      it('AC2 saves a price, which then shows in the page with the next date proposed', async () => {
+        const cookie = await signedInCookie(ctx.env, 'u1', 'org_hedgile');
+        const res = await call(ctx.app, ctx.env, 'POST', path, {
+          cookie,
+          body: { date: '2019-01-02', value: '11500.25' },
+        });
+        expect(res.status).toBe(201);
+        const { id } = (await res.json()) as { id: string };
+        const page = (await (await call(ctx.app, ctx.env, 'GET', path, { cookie })).json()) as {
+          prices: { id: string; date: string; value: string }[];
+          entry: { nextDate: string };
+          source: { type: string };
+        };
+        expect(page.prices).toMatchObject([{ id, date: '2019-01-02', value: '11500.25' }]);
+        expect(page.entry.nextDate).toBe('2019-01-03');
+        expect(page.source.type).toBe('manual');
+        const why = await call(
+          ctx.app,
+          ctx.env,
+          'GET',
+          `/api/provenance?objectType=price&objectId=${id}&field=value`,
+          { cookie }
+        );
+        expect(why.status).toBe(200);
+      });
+
+      it('AC2 answers 400 on the field that cannot be accepted, and stores nothing', async () => {
+        const cookie = await signedInCookie(ctx.env, 'u1', 'org_hedgile');
+        const post = (body: unknown) => call(ctx.app, ctx.env, 'POST', path, { cookie, body });
+        for (const [body, field] of [
+          [{ date: '2019-01-05', value: '11500.25' }, 'date'], // a Saturday
+          [{ date: '2019-01-02', value: 'abc' }, 'value'],
+          [{ date: '2019-01-02' }, 'value'],
+          [{ date: '2019-01-02', value: '1', postingDate: '2999-01-01' }, 'postingDate'],
+        ] as const) {
+          const res = await post(body);
+          expect(res.status).toBe(400);
+          expect(Object.keys(((await res.json()) as { issues: object }).issues)).toEqual([field]);
+        }
+        expect((await post(undefined)).status).toBe(400);
+        const page = (await (await call(ctx.app, ctx.env, 'GET', path, { cookie })).json()) as {
+          prices: unknown[];
+        };
+        expect(page.prices).toEqual([]);
+      });
+
+      it('is 401 without a session and 404 for another organisation', async () => {
+        const body = { date: '2019-01-02', value: '11500.25' };
+        expect((await call(ctx.app, ctx.env, 'POST', path, { body })).status).toBe(401);
+        const other = await signedInCookie(ctx.env, 'u2', 'org_b');
+        expect((await call(ctx.app, ctx.env, 'POST', path, { cookie: other, body })).status).toBe(
+          404
+        );
+        const row = await ctx.db.first('SELECT 1 FROM prices');
+        expect(row).toBeNull();
+      });
+    });
   });
 });

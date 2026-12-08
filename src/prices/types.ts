@@ -30,4 +30,12 @@ export interface PricePage {
   source: PriceSource | null;
   /** Newest first. */
   prices: PriceRow[];
+  /** What the entry row proposes. */
+  entry: {
+    /** The next date the calendar publishes on after the latest price; null without a calendar. */
+    nextDate: string | null;
+    today: string;
+    /** Future posting dates are allowed in test mode. */
+    testMode: boolean;
+  };
 }

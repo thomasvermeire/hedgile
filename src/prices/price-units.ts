@@ -2,6 +2,7 @@
  * Prices are stored in USD per kg and shown in the reference's unit (USD/t, USD/lb or USD/kg).
  * Browser-safe and pure: exact decimals, rounded only at the end, only for display.
  */
+import { z } from 'zod';
 import { amount, div, mul, roundTo, toDecimalString, type Amount } from '../units/decimal';
 import { unitsPerKg, type Unit } from '../units/units';
 
@@ -47,3 +48,24 @@ export function trend(current: string, previous: string | null): Trend {
   if (left < right) return 'down';
   return 'same';
 }
+
+/** What a person types as a price in `unit`: a positive decimal with at most the unit's decimals. */
+export function priceValueSchema(unit: Unit) {
+  const places = PRICE_PLACES[unit];
+  return z
+    .string()
+    .trim()
+    .regex(
+      new RegExp(`^\\d+(\\.\\d{1,${places}})?$`),
+      `Enter a price such as ${unit === 'mt' ? '11454.55' : unit === 'lb' ? '14.1250' : '11.45455'} (at most ${places} decimals)`
+    )
+    .refine((v) => /[1-9]/.test(v), 'Enter a price above zero');
+}
+
+/** The input of the entry row: the date the price is for, the price in the unit, and its posting date. */
+export const priceEntryInput = z.object({
+  date: z.string().trim().min(1, 'Choose the date the price is for'),
+  value: z.string().trim().min(1, 'Enter the price'),
+  postingDate: z.string().trim().optional(),
+});
+export type PriceEntryInput = z.infer<typeof priceEntryInput>;

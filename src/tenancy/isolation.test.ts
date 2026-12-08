@@ -62,7 +62,7 @@ import {
   stageInput,
   updateQualityStage,
 } from '../quality/stages.server';
-import { getPricePage, priceOn } from '../prices/prices.server';
+import { addManualPrice, getPricePage, nextOpenDate, priceOn } from '../prices/prices.server';
 import { getProvenance, provenanceStatement } from '../provenance/provenance.server';
 import { sql } from '../db/client';
 import { createTestDb, runSqlFile, type TestDb } from '../test/db';
@@ -171,6 +171,7 @@ describe('AC6 organisation isolation', () => {
     expect(await getProvenance(other, 'line', 'l1', 'amount')).toBeNull();
     expect(await getPricePage(other, 'ref_lme_ni_cash')).toBeNull();
     expect(await priceOn(other, 'ref_lme_ni_cash', '2018-12-31')).toBeNull();
+    expect(await nextOpenDate(other, 'ref_lme_ni_cash')).toBeNull();
   });
 
   it('AC6 another organisation cannot change it', async () => {
@@ -185,6 +186,15 @@ describe('AC6 organisation isolation', () => {
     expect((await getCompany(hedgile, 'co_hedgile_limited'))?.name).toBe('Hedgile Limited');
     expect((await getMaterial(hedgile, 'mat_ni_cathode'))?.name).toBe('Nickel cathodes');
     expect((await getDraft(hedgile, 'drf_h'))?.status).toBe('draft');
+  });
+
+  it('AC6 another organisation cannot enter a price on a Hedgile reference', async () => {
+    expect(
+      await addManualPrice(other, 'ref_lme_ni_cash', { date: '2019-01-03', value: '11500.25' })
+    ).toBeNull();
+    expect((await getPricePage(hedgile, 'ref_lme_ni_cash'))?.prices.map((p) => p.date)).toEqual([
+      '2019-01-02',
+    ]);
   });
 
   it("AC6 another organisation cannot read or change Hedgile's test mode", async () => {

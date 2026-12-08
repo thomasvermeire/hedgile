@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { ProvenanceValue } from '../ui/ProvenanceValue';
 import { formatDecimal } from '../units/format';
 import { trend, type Trend } from './price-units';
@@ -18,13 +19,15 @@ interface Props {
   /** Every price; sorted newest first here whatever the order given. */
   prices: PriceRow[];
   unitLabel: string;
+  /** A first row above the newest price, e.g. the entry row for the next date. */
+  entryRow?: ReactNode;
 }
 
 /**
  * One row per price date, newest first. A price lower than the one before it (the next row down)
  * is red, higher is green, equal (or the first ever) is black.
  */
-export function PriceTable({ prices, unitLabel }: Props) {
+export function PriceTable({ prices, unitLabel, entryRow }: Props) {
   const rows = [...prices].sort((a, b) => b.date.localeCompare(a.date));
   return (
     <div className="price-table">
@@ -40,6 +43,7 @@ export function PriceTable({ prices, unitLabel }: Props) {
           </tr>
         </thead>
         <tbody>
+          {entryRow}
           {rows.map((row, i) => {
             const t = trend(row.valueKg, rows[i + 1]?.valueKg ?? null);
             return (
@@ -56,7 +60,7 @@ export function PriceTable({ prices, unitLabel }: Props) {
               </tr>
             );
           })}
-          {rows.length === 0 ? (
+          {rows.length === 0 && !entryRow ? (
             <tr>
               <td colSpan={4} className="muted">
                 No prices yet.

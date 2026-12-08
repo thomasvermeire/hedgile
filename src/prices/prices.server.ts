@@ -1,7 +1,22 @@
+import { getCalendar } from '../calendars/calendars.server.js';
+import { auditStatement } from '../db/audit.js';
+import { sql, type Statement } from '../db/client.js';
+import { newId } from '../db/ids.js';
 import type { SourceType } from '../markets/markets.js';
+import { getTestMode } from '../posting/test-mode.server.js';
+import { isIsoDate, postingDateSchema, today } from '../posting/dates.js';
+import { provenanceStatement } from '../provenance/provenance.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import type { Unit } from '../units/units.js';
-import { priceFromKg, priceUnitLabel } from './price-units.js';
+import { publicationDays } from '../calendars/publication-days.js';
+import { nextPublicationDay } from './next-date.js';
+import {
+  priceEntryInput,
+  priceFromKg,
+  priceToKg,
+  priceUnitLabel,
+  priceValueSchema,
+} from './price-units.js';
 import type { PricePage, PriceRow, PriceSource } from './types.js';
 
 export type { PricePage, PriceRow, PriceSource } from './types.js';
@@ -113,12 +128,220 @@ export async function latestUpdate(
 }
 
 /** What the Market Data > Metals > reference page shows; null when the reference is not the tenant's. */
-export async function getPricePage(tenant: Tenant, referenceId: string): Promise<PricePage | null> {
+export async function getPricePage(
+  tenant: Tenant,
+  referenceId: string,
+  now: Date = new Date()
+): Promise<PricePage | null> {
   const reference = await getPriceReference(tenant, referenceId);
   if (!reference) return null;
   const [prices, source] = await Promise.all([
     listPrices(tenant, referenceId, reference.unit),
     latestUpdate(tenant, referenceId),
   ]);
-  return { reference, unitLabel: priceUnitLabel(reference.unit), source, prices };
+  const entry = await entryProposal(tenant, referenceId, now);
+  return { reference, unitLabel: priceUnitLabel(reference.unit), source, prices, entry };
+}
+
+/** The entry row's proposal: the next open date of the calendar after the latest price. */
+async function entryProposal(
+  tenant: Tenant,
+  referenceId: string,
+  now: Date
+): Promise<PricePage['entry']> {
+  return {
+    nextDate: await nextOpenDate(tenant, referenceId, now),
+    today: today(now),
+    testMode: await getTestMode(tenant),
+  };
+}
+
+/**
+ * The next date the reference's calendar publishes on after its latest price (or after yesterday
+ * when it has no price yet): what the entry row proposes. Null when the reference has no calendar
+ * or the calendar publishes on no day.
+ */
+export async function nextOpenDate(
+  tenant: Tenant,
+  referenceId: string,
+  now: Date = new Date()
+): Promise<string | null> {
+  const calendar = await getCalendar(tenant, referenceId);
+  if (!calendar) return null;
+  const latest = await tenant.db.first<{ date: string | null }>(
+    `SELECT MAX(price_date) AS date FROM prices WHERE organisation_id = $1 AND metal_reference_id = $2`,
+    [tenant.organisationId, referenceId]
+  );
+  const after =
+    latest?.date ??
+    new Date(Date.parse(`${today(now)}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  return nextPublicationDay(calendar, after);
+}
+
+/** A price entry that cannot be stored; `field` is the form field to show the message on. */
+export class PriceEntryError extends Error {
+  constructor(
+    readonly field: string,
+    message: string
+  ) {
+    super(message);
+    this.name = 'PriceEntryError';
+  }
+}
+
+export const FUTURE_PRICE_MESSAGE =
+  'The price date cannot be in the future unless the organisation is in test mode';
+
+export interface NewPrice {
+  referenceId: string;
+  date: string;
+  /** The USD per kg to store. */
+  valueKg: string;
+  /** The price as given, in the reference's unit. */
+  value: string;
+  unit: Unit;
+  postingDate: string;
+  sourceType: SourceType;
+  fileName?: string | null;
+  attachmentId?: string | null;
+  /** Where in the file the price was read, for provenance (e.g. `line 12`). */
+  origin?: string;
+}
+
+/** The statements that store one price and its provenance: put them in one `db.batch`. */
+export function priceStatements(
+  tenant: Tenant,
+  price: NewPrice
+): { id: string; statements: Statement[] } {
+  const id = newId('prc');
+  const manual = price.sourceType === 'manual';
+  const shown = `${price.value} ${priceUnitLabel(price.unit)}`;
+  return {
+    id,
+    statements: [
+      sql(
+        `INSERT INTO prices (id, organisation_id, metal_reference_id, price_date, value, source_type,
+                             file_name, attachment_id, posting_date, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        id,
+        tenant.organisationId,
+        price.referenceId,
+        price.date,
+        price.valueKg,
+        price.sourceType,
+        price.fileName ?? null,
+        price.attachmentId ?? null,
+        price.postingDate,
+        tenant.userId
+      ),
+      provenanceStatement(
+        tenant,
+        manual
+          ? {
+              objectType: 'price',
+              objectId: id,
+              field: 'value',
+              value: shown,
+              trigger: 'manual',
+              mode: 'manual',
+            }
+          : {
+              objectType: 'price',
+              objectId: id,
+              field: 'value',
+              value: shown,
+              trigger: 'market',
+              mode: 'manual',
+              formula: 'uploaded price',
+              inputs: [
+                {
+                  name: 'uploaded price',
+                  value: price.value,
+                  source: [price.fileName, price.origin].filter(Boolean).join(', ') || undefined,
+                },
+              ],
+            }
+      ),
+    ],
+  };
+}
+
+/** Whether the calendar of the reference publishes on `date` (its weekdays minus its holidays). */
+export async function isPublicationDay(
+  tenant: Tenant,
+  referenceId: string,
+  date: string
+): Promise<boolean> {
+  const calendar = await getCalendar(tenant, referenceId);
+  if (!calendar) return false;
+  return publicationDays(calendar, date, date).length === 1;
+}
+
+/**
+ * Type in one price (the entry row). `raw` is `{ date, value, postingDate? }`, the value in the
+ * reference's unit. The date must be a publishing day of the reference's calendar with no price yet,
+ * and not in the future outside test mode; the posting date defaults to today (past allowed, future
+ * only in test mode). The price, its provenance (manual) and an audit row are written together.
+ * Returns the new price id, or null when the reference is not in this organisation; throws
+ * PriceEntryError for a field that cannot be accepted.
+ */
+export async function addManualPrice(
+  tenant: Tenant,
+  referenceId: string,
+  raw: unknown,
+  now: Date = new Date()
+): Promise<string | null> {
+  const reference = await getPriceReference(tenant, referenceId);
+  if (!reference) return null;
+  const input = priceEntryInput.safeParse(raw);
+  if (!input.success) {
+    const issue = input.error.issues[0];
+    throw new PriceEntryError(String(issue?.path[0] ?? 'form'), issue?.message ?? 'Invalid');
+  }
+  const testMode = await getTestMode(tenant);
+  const todayDate = today(now);
+
+  const value = priceValueSchema(reference.unit).safeParse(input.data.value);
+  if (!value.success)
+    throw new PriceEntryError('value', value.error.issues[0]?.message ?? 'Invalid');
+  const posting = postingDateSchema({ testMode, today: todayDate }).safeParse(
+    input.data.postingDate
+  );
+  if (!posting.success) {
+    throw new PriceEntryError('postingDate', posting.error.issues[0]?.message ?? 'Invalid');
+  }
+
+  const date = input.data.date;
+  if (!isIsoDate(date)) throw new PriceEntryError('date', 'Enter a valid date (YYYY-MM-DD)');
+  if (!testMode && date > todayDate) throw new PriceEntryError('date', FUTURE_PRICE_MESSAGE);
+  if (!(await isPublicationDay(tenant, referenceId, date))) {
+    throw new PriceEntryError('date', `${reference.name} does not publish on ${date}`);
+  }
+  const existing = await tenant.db.first(
+    'SELECT 1 FROM prices WHERE organisation_id = $1 AND metal_reference_id = $2 AND price_date = $3',
+    [tenant.organisationId, referenceId, date]
+  );
+  if (existing) throw new PriceEntryError('date', `There is already a price for ${date}`);
+
+  const { id, statements } = priceStatements(tenant, {
+    referenceId,
+    date,
+    valueKg: priceToKg(value.data, reference.unit),
+    value: value.data,
+    unit: reference.unit,
+    postingDate: posting.data,
+    sourceType: 'manual',
+  });
+  await tenant.db.batch([
+    ...statements,
+    auditStatement({
+      organisationId: tenant.organisationId,
+      userId: tenant.userId,
+      action: 'price.entered',
+      objectType: 'price',
+      objectId: id,
+      details: { referenceId, date, value: value.data, unit: reference.unit },
+    }),
+  ]);
+  return id;
 }

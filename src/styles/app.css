@@ -1380,3 +1380,14 @@ a.topbar__user:hover {
   padding: 3px 10px;
   font-size: 0.85rem;
 }
+.price-entry td {
+  background: var(--brand-soft);
+}
+.price-entry input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.price-entry .num input {
+  text-align: right;
+}
