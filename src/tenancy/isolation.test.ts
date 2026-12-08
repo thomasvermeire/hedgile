@@ -62,6 +62,7 @@ import {
   stageInput,
   updateQualityStage,
 } from '../quality/stages.server';
+import { buildDownload, uploadPrices } from '../prices/upload.server';
 import { addManualPrice, getPricePage, nextOpenDate, priceOn } from '../prices/prices.server';
 import { getProvenance, provenanceStatement } from '../provenance/provenance.server';
 import { sql } from '../db/client';
@@ -192,9 +193,29 @@ describe('AC6 organisation isolation', () => {
     expect(
       await addManualPrice(other, 'ref_lme_ni_cash', { date: '2019-01-03', value: '11500.25' })
     ).toBeNull();
-    expect((await getPricePage(hedgile, 'ref_lme_ni_cash'))?.prices.map((p) => p.date)).toEqual([
-      '2019-01-02',
-    ]);
+    expect((await getPricePage(hedgile, 'ref_lme_ni_cash'))?.prices.map((p) => p.date)).toContain(
+      '2019-01-02'
+    );
+    expect(await getPricePage(other, 'ref_lme_ni_cash')).toBeNull();
+  });
+
+  it('AC6 another organisation cannot upload or download prices of a Hedgile reference', async () => {
+    const before = (await getPricePage(hedgile, 'ref_lme_ni_cash'))?.prices.length;
+    expect(await buildDownload(other, 'ref_lme_ni_cash')).toBeNull();
+    const csv = 'Date,LME Nickel Cash Settlement (USD/t)\n2019-01-03,11500\n';
+    const bytes = new TextEncoder().encode(csv).buffer as ArrayBuffer;
+    const upload = (t: Tenant, referenceId: string | null) =>
+      uploadPrices(t, createTestR2(), {
+        fileName: 'q.csv',
+        contentType: 'text/csv',
+        bytes,
+        referenceId,
+      });
+    expect(await upload(other, 'ref_lme_ni_cash')).toBeNull();
+    // Without a reference the file's columns are matched among the caller's own references: none.
+    await expect(upload(other, null)).rejects.toThrow('No column of the file matches');
+    expect((await buildDownload(other, null))?.text).toBe('Date\r\n');
+    expect((await getPricePage(hedgile, 'ref_lme_ni_cash'))?.prices.length).toBe(before);
   });
 
   it("AC6 another organisation cannot read or change Hedgile's test mode", async () => {

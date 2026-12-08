@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { getReference } from '../master-data/references.server.js';
 import { addManualPrice, getPricePage, PriceEntryError } from '../prices/prices.server.js';
+import { buildDownload, PriceFileError, uploadPrices } from '../prices/upload.server.js';
 import { badRequest, notFound } from '../server/http.js';
 import type { AppEnv } from '../server/types.js';
 
@@ -41,6 +42,55 @@ api.post('/metals/:referenceId/prices', async (c) => {
     return c.json({ id }, 201);
   } catch (error) {
     if (error instanceof PriceEntryError) badRequest(error.field, error.message);
+    throw error;
+  }
+});
+
+/**
+ * Download prices in the layout of the Excel "Metal Quote Table" (CSV): `?referenceId=` for one
+ * reference, none for every active reference in one file.
+ */
+api.get('/prices/download', async (c) => {
+  const referenceId = new URL(c.req.url).searchParams.get('referenceId');
+  const file = await buildDownload(c.var.tenant, referenceId || null);
+  if (!file) throw notFound();
+  return new Response(file.text, {
+    headers: {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${file.fileName.replace(/"/g, '')}"`,
+      'Cache-Control': 'private, no-store',
+    },
+  });
+});
+
+/**
+ * Upload a price file (multipart: `file`, optional `referenceId`; without it every column of the
+ * file that names an active reference). 200 with the report `{ fileName, attachmentId, added,
+ * addedByReference, skipped, ignoredColumns }`: what was refused is listed, never dropped silently.
+ * 400 on `file` when it cannot be read at all.
+ */
+api.post('/prices/upload', async (c) => {
+  const form = await c.req.formData().catch(() => null);
+  const file = form?.get('file');
+  if (!(file instanceof File) || file.size === 0)
+    badRequest('file', 'Choose a price file to upload');
+  const referenceId = form?.get('referenceId');
+  try {
+    const report = await uploadPrices(
+      c.var.tenant,
+      c.env.ATTACHMENTS,
+      {
+        fileName: file.name,
+        contentType: file.type,
+        bytes: await file.arrayBuffer(),
+        referenceId: typeof referenceId === 'string' && referenceId ? referenceId : null,
+      },
+      c.var.deps.now()
+    );
+    if (!report) throw notFound();
+    return c.json(report);
+  } catch (error) {
+    if (error instanceof PriceFileError) badRequest('file', error.message);
     throw error;
   }
 });

@@ -170,4 +170,99 @@ describe('/api/market-data', () => {
       });
     });
   });
+
+  describe('price files', () => {
+    const NI = 'LME Nickel Cash Settlement (USD/t)';
+
+    const form = (csv: string, referenceId?: string) => {
+      const body = new FormData();
+      body.append('file', new File([csv], 'January.csv', { type: 'text/csv' }));
+      if (referenceId) body.append('referenceId', referenceId);
+      return body;
+    };
+
+    it('AC1 downloads one reference or all of them as CSV, and is 401 / 404 where it should be', async () => {
+      const cookie = await signedInCookie(ctx.env, 'u1', 'org_hedgile');
+      const one = await call(
+        ctx.app,
+        ctx.env,
+        'GET',
+        '/api/market-data/prices/download?referenceId=ref_lme_ni_cash',
+        { cookie }
+      );
+      expect(one.status).toBe(200);
+      expect(one.headers.get('Content-Type')).toContain('text/csv');
+      expect(one.headers.get('Content-Disposition')).toContain(
+        'Metal Quote Table - LME Nickel Cash Settlement.csv'
+      );
+      expect((await one.text()).split('\r\n')[0]).toBe(`Date,${NI}`);
+      const all = await call(ctx.app, ctx.env, 'GET', '/api/market-data/prices/download', {
+        cookie,
+      });
+      expect((await all.text()).split('\r\n')[0]).toContain(NI);
+      expect((await call(ctx.app, ctx.env, 'GET', '/api/market-data/prices/download')).status).toBe(
+        401
+      );
+      expect(
+        (
+          await call(ctx.app, ctx.env, 'GET', '/api/market-data/prices/download?referenceId=nope', {
+            cookie,
+          })
+        ).status
+      ).toBe(404);
+    });
+
+    it('AC1 uploads a file for one reference: the report, the stored file and the source on the page', async () => {
+      const cookie = await signedInCookie(ctx.env, 'u1', 'org_hedgile');
+      const res = await call(ctx.app, ctx.env, 'POST', '/api/market-data/prices/upload', {
+        cookie,
+        body: form(`Date,${NI}\n2019-01-02,11500.50\n2019-01-01,11400\n`, 'ref_lme_ni_cash'),
+      });
+      expect(res.status).toBe(200);
+      const report = (await res.json()) as {
+        added: number;
+        attachmentId: string;
+        skipped: { reason: string }[];
+      };
+      expect(report.added).toBe(1);
+      expect(report.skipped).toMatchObject([{ reason: 'Outside the publication calendar' }]);
+
+      const page = (await (
+        await call(ctx.app, ctx.env, 'GET', '/api/market-data/metals/ref_lme_ni_cash/prices', {
+          cookie,
+        })
+      ).json()) as { source: { type: string; fileName: string; attachmentId: string } };
+      expect(page.source).toEqual(
+        expect.objectContaining({
+          type: 'upload',
+          fileName: 'January.csv',
+          attachmentId: report.attachmentId,
+        })
+      );
+      // The file name on the page links to the file, which the organisation can open.
+      const file = await call(ctx.app, ctx.env, 'GET', `/attachments/${report.attachmentId}`, {
+        cookie,
+      });
+      expect(file.status).toBe(200);
+      expect(await file.text()).toContain('2019-01-02,11500.50');
+    });
+
+    it('AC2 answers 400 on file for a file that cannot be read, and 404 for an unknown reference', async () => {
+      const cookie = await signedInCookie(ctx.env, 'u1', 'org_hedgile');
+      const post = (body: FormData) =>
+        call(ctx.app, ctx.env, 'POST', '/api/market-data/prices/upload', { cookie, body });
+      const bad = await post(form('hello'));
+      expect(bad.status).toBe(400);
+      expect(Object.keys(((await bad.json()) as { issues: object }).issues)).toEqual(['file']);
+      expect((await post(new FormData())).status).toBe(400);
+      expect((await post(form(`Date,${NI}\n2019-01-02,1\n`, 'nope'))).status).toBe(404);
+      expect(
+        (
+          await call(ctx.app, ctx.env, 'POST', '/api/market-data/prices/upload', {
+            body: form('x'),
+          })
+        ).status
+      ).toBe(401);
+    });
+  });
 });

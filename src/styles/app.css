@@ -1391,3 +1391,24 @@ a.topbar__user:hover {
 .price-entry .num input {
   text-align: right;
 }
+.price-files {
+  margin-top: 24px;
+}
+.price-files__upload {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+.upload-report {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+  margin-top: 12px;
+}
+.upload-report__skipped th,
+.upload-report__skipped td {
+  text-align: left;
+  padding: 2px 12px 2px 0;
+}

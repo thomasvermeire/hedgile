@@ -145,6 +145,50 @@ describe('markets', () => {
     expect(await getMetal(tenant, id)).not.toBeNull();
   });
 
+  it('AC4 a reference has the unit its prices are quoted in: kg unless set, kept when an update leaves it out', async () => {
+    const id = await createMetal(tenant, metalInput.parse({ symbol: 'Zn', name: 'Zinc' }));
+    const refId = (await addReference(
+      tenant,
+      id,
+      referenceInput.parse({ name: 'LME Zinc Cash', source: 'LME', sourceType: 'manual' })
+    )) as string;
+    const unitOf = async () =>
+      (await listMetals(tenant)).flatMap((m) => m.references).find((r) => r.id === refId)
+        ?.priceUnit;
+    expect(await unitOf()).toBe('kg');
+    await updateReference(
+      tenant,
+      refId,
+      referenceInput.parse({
+        name: 'LME Zinc Cash',
+        source: 'LME',
+        sourceType: 'manual',
+        priceUnit: 'mt',
+      })
+    );
+    expect(await unitOf()).toBe('mt');
+    await updateReference(
+      tenant,
+      refId,
+      referenceInput.parse({ name: 'LME Zinc', source: 'LME', sourceType: 'manual' })
+    );
+    expect(await unitOf()).toBe('mt');
+    expect(
+      referenceInput.safeParse({ name: 'X', source: 'Y', sourceType: 'manual', priceUnit: 'oz' })
+        .success
+    ).toBe(false);
+    // The seeded references: LME nickel in USD/t, Metal Bulletin cobalt in USD/lb.
+    const seeded = (await listMetals(tenant)).flatMap((m) => m.references);
+    expect(
+      seeded
+        .filter((r) => r.source !== 'LME' || r.name.includes('Nickel'))
+        .map((r) => [r.source, r.priceUnit])
+    ).toEqual([
+      ['MB', 'lb'],
+      ['LME', 'mt'],
+    ]);
+  });
+
   it('a metal whose inactive reference has prices is in use', async () => {
     const id = await createMetal(tenant, metalInput.parse({ symbol: 'Zn', name: 'Zinc' }));
     const refId = await addReference(

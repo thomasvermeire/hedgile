@@ -39,3 +39,25 @@ export interface PricePage {
     testMode: boolean;
   };
 }
+
+/** What an upload left out, and why: shown to the user. */
+export interface SkippedCell {
+  /** The reference's name; empty when the whole row was refused (its date is not a date). */
+  reference: string;
+  /** The date as written in the file. */
+  date: string;
+  /** The line of the file (the header is line 1). */
+  line: number;
+  reason: string;
+}
+
+export interface UploadReport {
+  fileName: string;
+  /** The stored copy of the file (linked from the page); null when nothing was added. */
+  attachmentId: string | null;
+  added: number;
+  addedByReference: { referenceId: string; name: string; count: number }[];
+  skipped: SkippedCell[];
+  /** Columns of the file that match no reference of this upload, with the reason. */
+  ignoredColumns: { header: string; reason: string }[];
+}
