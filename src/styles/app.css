@@ -3323,3 +3323,13 @@ rect.arch-source--feed {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+/* Settings > Access: the invitation message the admin can copy */
+.invite-message {
+  white-space: pre-wrap;
+  background: #f5f7fa;
+  border: 1px solid var(--border, #d8dee4);
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 0.9rem;
+}
