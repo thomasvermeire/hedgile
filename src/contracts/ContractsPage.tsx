@@ -258,11 +258,37 @@ export function ContractsPage({
               name="qualitySpec"
               defaultValue={item?.qualitySpec}
             />
-            <p className="muted">
-              {item
-                ? `Quality: ${item.quality.map((q) => `${q.element} ${q.percentage}% ${q.basis}`).join(', ') || 'none'}`
-                : 'The quality starts as the material’s typical analysis.'}
-            </p>
+            <h3>Quality</h3>
+            {item && item.quality.length > 0 ? (
+              item.quality.map((q, n) => (
+                <div className="form-row" key={q.element}>
+                  <input type="hidden" name={`quality.${n}.element`} value={q.element} />
+                  <input type="hidden" name={`quality.${n}.basis`} value={q.basis} />
+                  <Field
+                    label={`${q.element} typical % (${q.basis})`}
+                    name={`quality.${n}.percentage`}
+                    defaultValue={q.percentage}
+                  />
+                  <Field
+                    label={`${q.element} min %`}
+                    name={`quality.${n}.minPct`}
+                    defaultValue={q.minPct}
+                    error={errors[`items.0.quality.${n}.minPct`]}
+                  />
+                  <Field
+                    label={`${q.element} max %`}
+                    name={`quality.${n}.maxPct`}
+                    defaultValue={q.maxPct}
+                    error={errors[`items.0.quality.${n}.maxPct`]}
+                  />
+                </div>
+              ))
+            ) : (
+              <p className="muted">
+                The quality starts as the material’s typical analysis; set its min and max here
+                after the first save.
+              </p>
+            )}
 
             <h3>Pricing conditions</h3>
             {Array.from({ length: rowsFor(pricing.length) }, (_, n) => (

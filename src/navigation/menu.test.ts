@@ -43,7 +43,12 @@ describe('buildMenu', () => {
       'Invoices (locked)',
     ]);
     expect(shape('Quality')).toEqual(['Inspection lots', 'Analysis', 'Certificates of Analysis']);
-    expect(shape('Hedging')).toEqual(['Paper Transactions (locked)', 'Valuation Run', 'Reporting']);
+    expect(shape('Hedging')).toEqual([
+      'Hedging Lines',
+      'Paper Transactions (locked)',
+      'Valuation Run',
+      'Reporting',
+    ]);
   });
 
   it('has the Master Data entries in order', () => {

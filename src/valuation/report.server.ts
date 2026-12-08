@@ -13,6 +13,7 @@ import {
   type ReportRow,
 } from './report.js';
 import { getRun, getRunLines, getRunMetals } from './runs.server.js';
+import { hedgingUrl } from '../hedging/views.js';
 import type { DrillDown, DrillEntry, DrillGroup } from './drill.js';
 import { contractUrl, lotUrl, pricingLineUrl, type ValuationRun } from './runs.js';
 
@@ -89,7 +90,7 @@ export async function drillDown(
       ...e,
       contractUrl: contractUrl(e.line.side, e.line.contractId),
       lotUrl: e.line.lotId ? lotUrl(e.line.side, e.line.lotId) : null,
-      pricingLineUrl: pricingLineUrl(e.line.side, e.line.contractId, e.line.pricingLineId),
+      pricingLineUrl: pricingLineUrl(e.line.pricingLineId),
     })
   );
   const byContract = new Map<string, DrillEntry[]>();
@@ -103,6 +104,7 @@ export async function drillDown(
       contractNumber: first.line.contractNumber,
       side: first.line.side,
       contractUrl: first.contractUrl,
+      hedgingUrl: hedgingUrl({ contractId: first.line.contractId, metal: first.line.metal }),
       ...total,
       entries: list,
     };

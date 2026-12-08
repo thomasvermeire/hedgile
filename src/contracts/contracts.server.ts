@@ -37,7 +37,8 @@ const num = (column: string, alias: string) => `trim_scale(${column})::text AS "
 
 const summarySelect = `c.id, c.direction, c.number, c.partner_id AS "partnerId", p.name AS "partnerName",
   p.number AS "partnerNumber", c.start_date AS "startDate", c.end_date AS "endDate", c.currency,
-  c.status, c.system_date AS "systemDate", c.posting_date AS "postingDate"`;
+  c.status, c.system_date AS "systemDate", c.posting_date AS "postingDate",
+  c.external_number AS "externalNumber", c.counterparty_reference AS "counterpartyReference"`;
 
 /** The organisation's contracts, newest number last; `direction` narrows to purchase or sales. */
 export async function listContracts(
@@ -85,7 +86,8 @@ export async function listContractItems(
   );
   if (items.length === 0) return [];
   const quality = await tenant.db.query<QualityLine & { itemId: string }>(
-    `SELECT q.item_id AS "itemId", q.element, ${num('q.percentage', 'percentage')}, q.basis
+    `SELECT q.item_id AS "itemId", q.element, ${num('q.percentage', 'percentage')}, q.basis,
+            ${num('q.min_pct', 'minPct')}, ${num('q.max_pct', 'maxPct')}
        FROM contract_item_quality q JOIN contract_items i ON i.id = q.item_id
       WHERE q.organisation_id = $1 AND i.contract_id = $2 ORDER BY q.item_id, q.sort_order`,
     [tenant.organisationId, contractId]
@@ -388,15 +390,17 @@ function childStatements(
     item.quality.forEach((line, n) =>
       out.push(
         sql(
-          `INSERT INTO contract_item_quality (id, organisation_id, item_id, element, percentage, basis, sort_order)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          `INSERT INTO contract_item_quality (id, organisation_id, item_id, element, percentage, basis, sort_order, min_pct, max_pct)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
           newId('ciq'),
           org,
           item.itemId,
           line.element,
           line.percentage,
           line.basis,
-          n
+          n,
+          line.minPct ?? null,
+          line.maxPct ?? null
         )
       )
     );
@@ -531,9 +535,9 @@ export async function createContract(
     sql(
       `INSERT INTO contracts (id, organisation_id, direction, number, partner_id, start_date, end_date, currency,
                               provisional_pct, fixed_costs, freight_reimbursement, posting_date, created_by,
-                              spot_exchange_rate, delivery_date)
+                              spot_exchange_rate, delivery_date, external_number, counterparty_reference)
        SELECT $1, $2, $3, $4 || lpad((COALESCE(MAX(substr(number, 3)::int), 0) + 1)::text, 6, '0'),
-              $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15
+              $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NULLIF($16::text, ''), NULLIF($17::text, '')
          FROM contracts WHERE organisation_id = $2 AND direction = $3`,
       id,
       tenant.organisationId,
@@ -549,7 +553,9 @@ export async function createContract(
       postingDate,
       tenant.userId,
       input.spotExchangeRate,
-      input.deliveryDate
+      input.deliveryDate,
+      input.externalNumber ?? null,
+      input.counterpartyReference ?? null
     ),
     ...childStatements(
       tenant,
@@ -605,8 +611,10 @@ export async function updateContract(
     sql(
       `UPDATE contracts SET partner_id = $1, start_date = $2, end_date = $3, currency = $4, provisional_pct = $5,
               fixed_costs = $6, freight_reimbursement = $7, spot_exchange_rate = $8, delivery_date = $9,
+              external_number = CASE WHEN $10::text IS NULL THEN external_number ELSE NULLIF($10::text, '') END,
+              counterparty_reference = CASE WHEN $11::text IS NULL THEN counterparty_reference ELSE NULLIF($11::text, '') END,
               updated_at = now_iso()
-        WHERE organisation_id = $10 AND id = $11`,
+        WHERE organisation_id = $12 AND id = $13`,
       input.partnerId,
       input.startDate,
       input.endDate,
@@ -616,6 +624,8 @@ export async function updateContract(
       input.freightReimbursement,
       input.spotExchangeRate,
       input.deliveryDate,
+      input.externalNumber ?? null,
+      input.counterpartyReference ?? null,
       tenant.organisationId,
       id
     ),

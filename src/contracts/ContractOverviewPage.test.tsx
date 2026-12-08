@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ContractOverviewPage } from './ContractOverviewPage';
 import { overviewFigures, overviewTabs, type ContractOverview } from './overview';
@@ -28,6 +29,8 @@ const overview: ContractOverview = {
     status: 'open',
     systemDate: '2019-01-01T00:00:00Z',
     postingDate: '2019-01-01',
+    externalNumber: null,
+    counterpartyReference: null,
     provisionalPct: '90',
     spotExchangeRate: '1',
     deliveryDate: null,
@@ -132,6 +135,7 @@ const overview: ContractOverview = {
       deliveryNumber: 'PC000001/01/1',
       number: 'PI000001',
       externalNumber: null,
+      settlesInvoiceId: null,
       kind: 'provisional',
       invoiceDate: '2019-03-15',
       currency: 'USD',
@@ -180,6 +184,93 @@ const overview: ContractOverview = {
       postingDate: '2019-01-01',
     },
   ],
+  metalPricingLines: [
+    {
+      id: 'pl_1',
+      contractId: 'con_1',
+      itemId: 'ci_1',
+      side: 'buy',
+      lineKind: 'physical',
+      metal: 'Ni',
+      referenceId: 'ref',
+      market: 'LME',
+      referenceName: 'LME Nickel Cash',
+      qpType: 'avg',
+      qpRule: 'month_average',
+      qpMonth: '2019-01',
+      qpStart: '2019-01-01',
+      qpEnd: '2019-01-31',
+      quantityKg: '10800.00000',
+      payablePct: '75',
+      currency: 'USD',
+      price: '11.5',
+      priceStatus: 'LAST_KNOWN',
+      backtrading: true,
+      systemDate: '2019-01-05T00:00:00Z',
+      postingDate: '2019-01-05',
+      hedgingLineCount: 2,
+    },
+  ],
+  hedgingLines: [
+    {
+      id: 'mhl_1',
+      pricingLineId: 'pl_1',
+      lotId: null,
+      quoteDay: '2019-01-02',
+      quantityKg: '5400.00000',
+      price: '11.4',
+      status: 'KNOWN',
+      priceDate: '2019-01-02',
+      isReversal: false,
+      reversesLineId: null,
+      reversed: false,
+      backtrading: false,
+      systemDate: '2019-01-05T00:00:00Z',
+      postingDate: '2019-01-05',
+      contractId: 'con_1',
+      contractNumber: 'PC000001',
+      side: 'buy',
+      itemId: 'ci_1',
+      metal: 'Ni',
+      lineKind: 'physical',
+      market: 'LME',
+      referenceName: 'LME Nickel Cash',
+      qpType: 'avg',
+      qpMonth: '2019-01',
+      qpStart: '2019-01-01',
+      qpEnd: '2019-01-31',
+      currency: 'USD',
+    },
+    {
+      id: 'mhl_2',
+      pricingLineId: 'pl_1',
+      lotId: null,
+      quoteDay: '2019-01-03',
+      quantityKg: '5400.00000',
+      price: '11.6',
+      status: 'LAST_KNOWN',
+      priceDate: '2019-01-02',
+      isReversal: false,
+      reversesLineId: null,
+      reversed: false,
+      backtrading: true,
+      systemDate: '2019-01-05T00:00:00Z',
+      postingDate: '2019-01-05',
+      contractId: 'con_1',
+      contractNumber: 'PC000001',
+      side: 'buy',
+      itemId: 'ci_1',
+      metal: 'Ni',
+      lineKind: 'physical',
+      market: 'LME',
+      referenceName: 'LME Nickel Cash',
+      qpType: 'avg',
+      qpMonth: '2019-01',
+      qpStart: '2019-01-01',
+      qpEnd: '2019-01-31',
+      currency: 'USD',
+    },
+  ],
   documents: [
     {
       id: 'att_1',
@@ -194,7 +285,11 @@ const overview: ContractOverview = {
 
 describe('ContractOverviewPage', () => {
   it('AC1 shows the eight tabs and switches between their panels', () => {
-    render(<ContractOverviewPage overview={overview} />);
+    render(
+      <MemoryRouter>
+        <ContractOverviewPage overview={overview} />
+      </MemoryRouter>
+    );
     const tabs = screen.getAllByRole('tab').map((t) => t.textContent);
     expect(tabs).toEqual(overviewTabs.map((t) => t.label));
     expect(screen.getByRole('tabpanel', { name: 'Details' })).toBeTruthy();
@@ -202,13 +297,25 @@ describe('ContractOverviewPage', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Invoices' }));
     expect(screen.getByRole('tabpanel', { name: 'Invoices' }).textContent).toContain('PI000001');
     fireEvent.click(screen.getByRole('tab', { name: 'Hedging lines' }));
-    expect(screen.getByRole('tabpanel', { name: 'Hedging lines' }).textContent).toContain('F6');
+    const hedging = screen.getByRole('tabpanel', { name: 'Hedging lines' });
+    expect(hedging.textContent).toContain('2019-01-03');
+    expect(hedging.textContent).toContain('KNOWN');
+    expect(hedging.textContent).toContain('LAST KNOWN');
+    expect(hedging.textContent).toContain('Total 10800.00000 kg');
+    fireEvent.click(screen.getByRole('tab', { name: 'Pricing lines' }));
+    const pricing = screen.getByRole('tabpanel', { name: 'Pricing lines' });
+    expect(pricing.textContent).toContain('LME Nickel Cash');
+    expect(pricing.textContent).toContain('2019-01-012019-01-31');
     fireEvent.click(screen.getByRole('tab', { name: 'Documents' }));
     expect(screen.getByTitle('bl.pdf').getAttribute('src')).toBe('/attachments/att_1');
   });
 
   it('AC2 every figure is a button that opens its provenance', () => {
-    const { container } = render(<ContractOverviewPage overview={overview} />);
+    const { container } = render(
+      <MemoryRouter>
+        <ContractOverviewPage overview={overview} />
+      </MemoryRouter>
+    );
     const buttons = container.querySelectorAll('button.provenance__figure');
     expect(buttons.length).toBe(overviewFigures(overview).length);
     // each of them is a labelled popover trigger

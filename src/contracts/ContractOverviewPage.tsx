@@ -1,10 +1,18 @@
 import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
+import { hedgingTotals } from '../hedging/lines';
+import { HedgingLinesTable, PricingLinesTable } from '../hedging/LineTables';
+import { hedgingUrl } from '../hedging/views';
 import { certificateKindLabels } from '../quality/analysis';
 import { invoiceKindLabels } from '../invoices/invoices';
+import { ReceiptChecks } from '../checks/ReceiptChecks';
+import { SpecCheck } from '../checks/SpecCheck';
+import { ThreeWayMatch } from '../checks/ThreeWayMatch';
+import { useContractChecks, WithChecks, type ChecksState } from '../checks/useContractChecks';
 import { PostingDates } from '../ui/PostingDates';
 import { DocumentViewer } from '../ui/DocumentViewer';
 import { ProvenanceValue } from '../ui/ProvenanceValue';
-import { directionLabels, qpRuleText } from './contracts';
+import { directionLabels } from './contracts';
 import { overviewTabs, type ContractOverview, type OverviewTabId } from './overview';
 
 /** A figure that opens "Why this value" (see overviewFigures for the full list). */
@@ -180,9 +188,11 @@ function DetailsTab({ o }: { o: ContractOverview }) {
   );
 }
 
-function DeliveriesTab({ o }: { o: ContractOverview }) {
+function DeliveriesTab({ o, checks }: { o: ContractOverview; checks: ChecksState }) {
   return (
     <>
+      <h3>Goods receipts against the contract</h3>
+      <WithChecks state={checks}>{(c) => <ReceiptChecks checks={c.receipts} />}</WithChecks>
       <h3>Contract total</h3>
       <Totals type="contract" id={o.contract.id} {...o.totals} />
       <h3>Call-offs</h3>
@@ -265,9 +275,11 @@ function DeliveriesTab({ o }: { o: ContractOverview }) {
   );
 }
 
-function QualityTab({ o }: { o: ContractOverview }) {
+function QualityTab({ o, checks }: { o: ContractOverview; checks: ChecksState }) {
   return (
     <>
+      <h3>Analyses against the contract quality</h3>
+      <WithChecks state={checks}>{(c) => <SpecCheck check={c.spec} />}</WithChecks>
       <h3>Active quality per lot</h3>
       <ul>
         {o.activeQuality.map(({ lotId, quality }) => (
@@ -319,7 +331,7 @@ function QualityTab({ o }: { o: ContractOverview }) {
   );
 }
 
-function InvoicesTab({ o }: { o: ContractOverview }) {
+function InvoicesTab({ o, checks }: { o: ContractOverview; checks: ChecksState }) {
   if (o.invoices.length === 0) return <p className="muted">No invoices yet.</p>;
   return (
     <>
@@ -375,6 +387,12 @@ function InvoicesTab({ o }: { o: ContractOverview }) {
               {inv.amountDue}
             </Fig>
           </p>
+          <WithChecks state={checks}>
+            {(c) => {
+              const match = c.matches.find((m) => m.invoiceId === inv.id);
+              return match ? <ThreeWayMatch match={match} /> : null;
+            }}
+          </WithChecks>
         </section>
       ))}
     </>
@@ -383,38 +401,21 @@ function InvoicesTab({ o }: { o: ContractOverview }) {
 
 function PricingTab({ o }: { o: ContractOverview }) {
   return (
-    <table className="process-table">
-      <thead>
-        <tr>
-          <th>Item</th>
-          <th>Reference</th>
-          <th>QP rule</th>
-          <th>Payable %</th>
-          <th>Quantity</th>
-          <th>Status</th>
-        </tr>
-      </thead>
-      <tbody>
-        {o.pricingLines.map((l) => (
-          <tr key={l.id}>
-            <td>{o.contract.items.find((i) => i.id === l.itemId)?.lineNo}</td>
-            <td>{l.referenceName}</td>
-            <td>{qpRuleText(l)}</td>
-            <td>
-              <Fig type="pricing_line" id={l.id} field="payablePct">
-                {l.payablePct}%
-              </Fig>
-            </td>
-            <td>
-              <Fig type="pricing_line" id={l.id} field="quantity">
-                {l.quantity} {l.unit}
-              </Fig>
-            </td>
-            <td>{l.status}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <PricingLinesTable
+      lines={o.metalPricingLines}
+      itemLabel={(id) => String(o.contract.items.find((i) => i.id === id)?.lineNo ?? '')}
+    />
+  );
+}
+
+function HedgingTab({ o }: { o: ContractOverview }) {
+  return (
+    <>
+      <HedgingLinesTable lines={o.hedgingLines} totals={hedgingTotals(o.hedgingLines)} />
+      <p>
+        <Link to={hedgingUrl({ contractId: o.contract.id })}>Open in Hedging</Link>
+      </p>
+    </>
   );
 }
 
@@ -444,13 +445,17 @@ function DocumentsTab({ o }: { o: ContractOverview }) {
 export function ContractOverviewPage({ overview }: { overview: ContractOverview }) {
   const [tab, setTab] = useState<OverviewTabId>('details');
   const c = overview.contract;
+  const checks = useContractChecks(
+    c.id,
+    tab === 'quality' || tab === 'deliveries' || tab === 'invoices'
+  );
   const panels: Record<OverviewTabId, ReactNode> = {
     details: <DetailsTab o={overview} />,
-    deliveries: <DeliveriesTab o={overview} />,
-    quality: <QualityTab o={overview} />,
-    invoices: <InvoicesTab o={overview} />,
+    deliveries: <DeliveriesTab o={overview} checks={checks} />,
+    quality: <QualityTab o={overview} checks={checks} />,
+    invoices: <InvoicesTab o={overview} checks={checks} />,
     pricing: <PricingTab o={overview} />,
-    hedging: <Later what="Hedging lines" />,
+    hedging: <HedgingTab o={overview} />,
     waterfall: <Later what="The waterfall" />,
     documents: <DocumentsTab o={overview} />,
   };

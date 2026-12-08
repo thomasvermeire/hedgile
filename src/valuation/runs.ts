@@ -1,3 +1,4 @@
+import { hedgingUrl } from '../hedging/views';
 /** Valuation runs as the browser and the API see them. Pure and browser-safe. */
 import { z } from 'zod';
 import { isIsoDate } from '../posting/dates';
@@ -95,10 +96,6 @@ export function lotUrl(side: 'buy' | 'sell', lotId: string): string {
   return `/process/${side === 'buy' ? 'purchasing' : 'sales'}/lots?lot=${encodeURIComponent(lotId)}`;
 }
 
-export function pricingLineUrl(
-  side: 'buy' | 'sell',
-  contractId: string,
-  pricingLineId: string
-): string {
-  return `${contractUrl(side, contractId)}?pricingLine=${encodeURIComponent(pricingLineId)}`;
+export function pricingLineUrl(pricingLineId: string): string {
+  return hedgingUrl({ pricingLineId });
 }

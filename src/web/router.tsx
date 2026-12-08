@@ -128,6 +128,7 @@ export const routes: RouteObject[] = [
             path: 'process/hedging/reporting',
             ...page(() => import('../routes/process.hedging.reporting')),
           },
+          { path: 'process/hedging', ...page(() => import('../routes/process.hedging')) },
           { path: 'laimon/drafts/:draftId', ...page(() => import('../routes/laimon.draft')) },
           {
             path: 'laimon/sales-drafts/:draftId',

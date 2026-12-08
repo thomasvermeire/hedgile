@@ -61,6 +61,12 @@ function rows(form: FormData, prefix: string, fields: string[]): Record<string, 
   return out;
 }
 
+/** The quality lines of the form (typical % with min and max); undefined keeps the typical analysis. */
+function qualityRows(form: FormData) {
+  const lines = rows(form, 'quality', ['element', 'basis', 'percentage', 'minPct', 'maxPct']);
+  return lines.length > 0 ? lines : undefined;
+}
+
 /** The JSON body of a contract from its form (blank rows are left out). */
 export function contractBody(form: FormData, direction: Direction) {
   return {
@@ -84,6 +90,7 @@ export function contractBody(form: FormData, direction: Direction) {
         unit: text(form, 'unit'),
         tolerancePct: text(form, 'tolerancePct') || undefined,
         qualitySpec: text(form, 'qualitySpec'),
+        quality: qualityRows(form),
         pricing: rows(form, 'pricing', [
           'metalReferenceId',
           'payablePct',

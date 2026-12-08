@@ -1,0 +1,204 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createContract } from '../contracts/contracts.server';
+import { sampleContract } from '../contracts/test-support';
+import type { ContractOverview } from '../contracts/overview';
+import { overviewFigures } from '../contracts/overview';
+import type { Tenant } from '../tenancy/tenant';
+import { call, createTestEnv, signedInCookie } from '../test/context';
+import { createApp } from '../server/app';
+import { createTestDb, type TestDb } from '../test/db';
+import { changeHedgingLine } from './change.server';
+import { WORKBOOK } from './fixtures/quote-table';
+import { hedgingLinesFor, listMetalPricingLines } from './hedging.server';
+import { listHedgingLineRows } from './overview.server';
+import { COBALT_REF, NICKEL_REF, hedgileWithQuoteTable } from './test-support';
+import { groupReversals, hedgingUrl, type HedgingOverview } from './views';
+
+const P = WORKBOOK.purchase;
+
+function deal(): Record<string, unknown> {
+  return sampleContract({
+    direction: 'purchase',
+    partnerId: 'bp_glencore',
+    startDate: WORKBOOK.contractDate,
+    endDate: '2019-12-31',
+    deliveryDate: WORKBOOK.deliveryDate,
+    items: [
+      {
+        materialId: 'mat_m0001',
+        quantity: P.quantityKgProduct,
+        unit: 'kg',
+        pricing: [
+          {
+            metalReferenceId: NICKEL_REF,
+            payablePct: '70',
+            qpRule: 'month_average',
+            qpOffset: 1,
+          },
+          {
+            metalReferenceId: COBALT_REF,
+            payablePct: '46',
+            qpRule: 'fixed_month',
+            qpMonth: '2019-04',
+          },
+        ],
+      },
+    ],
+  });
+}
+
+describe('pricing and hedging line tables', () => {
+  let db: TestDb;
+  let tenant: Tenant;
+  let env: Env;
+  let cookie: string;
+  let app: ReturnType<typeof createApp>;
+  let contractId: string;
+
+  const get = (path: string) => call(app, env, 'GET', path, { cookie });
+  const lines = async (query: string) =>
+    ((await (await get(`/api/hedging/lines${query}`)).json()) as HedgingOverview).lines;
+
+  beforeEach(async () => {
+    db = await createTestDb();
+    tenant = await hedgileWithQuoteTable(db);
+    env = createTestEnv();
+    app = createApp({ db: () => db });
+    cookie = await signedInCookie(env, 'u_hedge', 'org_hedgile');
+    contractId = await createContract(tenant, deal(), WORKBOOK.contractDate);
+  });
+  afterEach(async () => {
+    await db.close();
+  });
+
+  it('AC1 the contract overview carries its pricing lines and hedging lines with every figure explained', async () => {
+    const overview = (await (
+      await get(`/api/contracts/${contractId}/overview`)
+    ).json()) as ContractOverview;
+    expect(overview.metalPricingLines.map((l) => [l.metal, l.hedgingLineCount])).toEqual([
+      ['Nickel', 22],
+      ['Cobalt', 7],
+    ]);
+    expect(overview.hedgingLines).toHaveLength(29);
+    expect(overview.hedgingLines[0]).toMatchObject({
+      contractNumber: overview.contract.number,
+      side: 'buy',
+      lineKind: 'physical',
+      market: 'LME',
+      qpType: 'avg',
+      qpMonth: '2019-01',
+      currency: 'USD',
+    });
+    const missing: string[] = [];
+    for (const f of overviewFigures(overview)) {
+      const q = new URLSearchParams({ ...f });
+      if ((await get(`/api/provenance?${q.toString()}`)).status !== 200) {
+        missing.push(`${f.objectType} ${f.field}`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it('AC1 the pricing lines have their own read, by contract, and a 404 for an unknown line', async () => {
+    const body = (await (
+      await get(`/api/hedging/pricing-lines?contract=${contractId}`)
+    ).json()) as {
+      pricingLines: { id: string }[];
+    };
+    expect(body.pricingLines).toHaveLength(2);
+    const id = body.pricingLines[0]?.id ?? '';
+    const one = (await (await get(`/api/hedging/pricing-lines/${id}`)).json()) as {
+      lines: unknown[];
+    };
+    expect(one.lines).toHaveLength(22);
+    expect((await get('/api/hedging/pricing-lines/pl_nope')).status).toBe(404);
+  });
+
+  it('AC1 Process > Hedging lists every hedging line, with its totals and filter options', async () => {
+    const all = (await (await get('/api/hedging/lines')).json()) as HedgingOverview;
+    expect(all.lines).toHaveLength(29);
+    expect(all.totals.quantityKg).toBe('390500.00000');
+    expect(all.options.metals).toEqual(['Cobalt', 'Nickel']);
+    expect(all.options.qpMonths).toEqual(['2019-01', '2019-04']);
+    expect(all.options.contracts.map((c) => c.id)).toEqual([contractId]);
+  });
+
+  it('AC2 filters by metal and by QP month', async () => {
+    expect(await lines('?metal=Cobalt')).toHaveLength(7);
+    expect(await lines('?metal=Nickel')).toHaveLength(22);
+    expect(await lines('?qp=2019-04')).toHaveLength(7);
+    expect(await lines('?qp=2019-01&metal=Cobalt')).toHaveLength(0);
+    expect(await lines(`?contract=${contractId}`)).toHaveLength(29);
+    expect(await lines('?contract=con_nope')).toHaveLength(0);
+  });
+
+  it('AC2 filters by status: KNOWN and LAST KNOWN lines add up to all of them', async () => {
+    const known = await lines('?status=KNOWN');
+    const last = await lines('?status=LAST_KNOWN');
+    expect(known.length).toBeGreaterThan(0);
+    expect(known.every((l) => l.status === 'KNOWN')).toBe(true);
+    expect(last.every((l) => l.status === 'LAST_KNOWN')).toBe(true);
+    expect(known.length + last.length).toBe(29);
+  });
+
+  it('AC2 a status, QP or backtrading value that does not exist is refused', async () => {
+    expect((await get('/api/hedging/lines?status=MAYBE')).status).toBe(400);
+    expect((await get('/api/hedging/lines?qp=January')).status).toBe(400);
+    expect((await get('/api/hedging/lines?backtrading=sometimes')).status).toBe(400);
+  });
+
+  it('AC2 filters backtrading lines, which are the ones entered after their QP started', async () => {
+    expect(await lines('?backtrading=yes')).toHaveLength(0);
+    await createContract(tenant, deal(), '2019-03-01');
+    const back = await lines('?backtrading=yes');
+    expect(back).toHaveLength(22);
+    expect(back.every((l) => l.metal === 'Nickel' && l.backtrading)).toBe(true);
+    expect((await lines('?backtrading=no')).length).toBe(29 + 7);
+  });
+
+  it('AC2 a reversal line is grouped right after the line it reverses, with its replacement next', async () => {
+    const [ni] = await listMetalPricingLines(tenant, { contractId });
+    const original = (await hedgingLinesFor(tenant, ni?.id ?? ''))[3];
+    const { reversalId, newLineId } = await changeHedgingLine(
+      tenant,
+      original?.id ?? '',
+      { quantityKg: '5000', reason: 'delivered quantity' },
+      { today: '2026-12-08' }
+    );
+    const ids = (await lines('?metal=Nickel')).map((l) => l.id);
+    const at = ids.indexOf(original?.id ?? '');
+    expect(ids.slice(at, at + 3)).toEqual([original?.id, reversalId, newLineId]);
+    const rows = await lines('?metal=Nickel');
+    expect(rows[at + 1]).toMatchObject({ isReversal: true, reversesLineId: original?.id });
+    expect(rows[at]).toMatchObject({ reversed: true });
+  });
+
+  it('AC2 groupReversals keeps a reversal in place when its original is filtered out', () => {
+    const rows = [
+      { id: 'b', isReversal: true, reversesLineId: 'a' },
+      { id: 'c', isReversal: false, reversesLineId: null },
+    ];
+    expect(groupReversals(rows).map((r) => r.id)).toEqual(['b', 'c']);
+    const pair = [
+      { id: 'a', isReversal: false, reversesLineId: null },
+      { id: 'c', isReversal: false, reversesLineId: null },
+      { id: 'b', isReversal: true, reversesLineId: 'a' },
+    ];
+    expect(groupReversals(pair).map((r) => r.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('AC2 the URLs other screens link to are stable', () => {
+    expect(hedgingUrl()).toBe('/process/hedging');
+    expect(hedgingUrl({ pricingLineId: 'pl_1' })).toBe('/process/hedging?pricingLine=pl_1');
+    expect(
+      hedgingUrl({ metal: 'Nickel', qp: '2019-01', status: 'LAST_KNOWN', backtrading: true })
+    ).toBe('/process/hedging?metal=Nickel&qp=2019-01&status=LAST_KNOWN&backtrading=yes');
+  });
+
+  it('AC2 another organisation sees none of the lines', async () => {
+    const other: Tenant = { ...tenant, organisationId: 'org_rival' };
+    const result = await listHedgingLineRows(other);
+    expect(result.lines).toEqual([]);
+    expect(result.options).toEqual({ metals: [], qpMonths: [], contracts: [] });
+  });
+});

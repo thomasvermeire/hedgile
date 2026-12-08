@@ -70,6 +70,9 @@ const optionalText = z
   .optional()
   .transform((v) => (v ? v : null));
 
+/** Left out keeps what is stored; an empty text clears it. */
+const referenceText = z.string().trim().max(60).nullish();
+
 const month = z
   .string()
   .trim()
@@ -100,11 +103,24 @@ export const pricingConditionInput = z
   });
 export type PricingConditionInput = z.input<typeof pricingConditionInput>;
 
-export const qualityLineInput = z.object({
-  element: z.string().trim().min(1).max(10),
-  percentage,
-  basis: z.enum(analysisBases),
-});
+const optionalPercentage = z
+  .union([percentage, z.literal(''), z.null()])
+  .optional()
+  .transform((v) => (v ? v : null));
+
+export const qualityLineInput = z
+  .object({
+    element: z.string().trim().min(1).max(10),
+    percentage,
+    basis: z.enum(analysisBases),
+    /** The contract's limits for the element (either may be left out). */
+    minPct: optionalPercentage,
+    maxPct: optionalPercentage,
+  })
+  .refine((q) => q.minPct === null || q.maxPct === null || Number(q.minPct) <= Number(q.maxPct), {
+    path: ['maxPct'],
+    message: 'The maximum is below the minimum',
+  });
 
 export const contractItemInput = z.object({
   materialId: z.string().trim().min(1, 'Choose a material'),
@@ -146,6 +162,10 @@ export const contractInput = z
       .trim()
       .toUpperCase()
       .refine(isCurrencyCode, 'Choose a currency from the list'),
+    /** The counterparty's number for this contract (e.g. P118317); also the client reference on certificates. */
+    externalNumber: referenceText,
+    /** The counterparty's own reference on their documents. */
+    counterpartyReference: referenceText,
     provisionalPct: percentage.optional().default('90'),
     spotExchangeRate: positive.optional().default('1'),
     deliveryDate: z
@@ -198,6 +218,9 @@ export interface QualityLine {
   element: string;
   percentage: string;
   basis: AnalysisBasis;
+  /** The contract's limits (null: none); absent on a typical analysis. */
+  minPct?: string | null;
+  maxPct?: string | null;
 }
 
 export interface PricingCondition extends QpTerms {
@@ -250,6 +273,8 @@ export interface ContractSummary {
   status: 'open' | 'closed';
   systemDate: string;
   postingDate: string;
+  externalNumber: string | null;
+  counterpartyReference: string | null;
 }
 
 export interface ContractDetail extends ContractSummary {

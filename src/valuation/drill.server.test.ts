@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { hedgingUrl } from '../hedging/views';
 import { call } from '../test/context';
 import { createTestDb, type TestDb } from '../test/db';
 import { drillDown, getMetalReports, ReportRowNotFoundError } from './report.server';
@@ -36,9 +37,12 @@ describe('Drill-down from the Metal Report', () => {
     expect(group?.contractUrl).toMatch(/^\/process\/purchasing\/contracts\//);
     expect(group?.entries.length).toBeGreaterThan(0);
     for (const e of group?.entries ?? []) {
-      expect(e.pricingLineUrl).toBe(`${group?.contractUrl}?pricingLine=${e.line.pricingLineId}`);
+      expect(e.pricingLineUrl).toBe(hedgingUrl({ pricingLineId: e.line.pricingLineId }));
       expect(e.line.metal).toBe('Nickel');
     }
+    expect(group?.hedgingUrl).toBe(
+      hedgingUrl({ contractId: group?.contractId ?? '', metal: 'Nickel' })
+    );
     const sales = await drill('Nickel', 'sales.deliveredFixed');
     expect(sales.groups.map((g) => g.contractNumber)).toEqual(['SC000001']);
     expect(sales.groups[0]?.contractUrl).toMatch(/^\/process\/sales\/contracts\//);

@@ -13,6 +13,8 @@ export interface DrillGroup {
   contractNumber: string;
   side: 'buy' | 'sell';
   contractUrl: string;
+  /** The hedging lines of this contract and metal (Process > Hedging). */
+  hedgingUrl: string;
   /** What this contract's lines add up to (kg and USD, signed). */
   kg: string;
   valueUsd: string;

@@ -59,6 +59,7 @@ export const proformaInvoiceKindInfo: ExtractionKindInfo = {
     invoiceNumber: 'Invoice number',
     invoiceDate: 'Invoice date',
     seller: 'Seller name',
+    sellerReference: 'Seller reference (their customer or order number)',
     contractNumber: 'Contract number',
     currency: 'Currency',
     totalAmount: 'Total amount',
@@ -72,6 +73,9 @@ export const certificateOfInspectionKindInfo: ExtractionKindInfo = {
   label: 'Certificate of inspection (weights)',
   fields: {
     certificateNumber: 'Certificate number',
+    client: 'Client (who the certificate is issued to)',
+    clientReference: 'Client reference (the contract number)',
+    inspectionNumber: 'Inspection number',
     lotCount: 'Number of lots',
     billsOfLading: 'Number of bills of lading',
     netWeightWet: 'Net wet weight (kg)',
@@ -85,6 +89,9 @@ export const certificateOfAnalysisKindInfo: ExtractionKindInfo = {
   label: 'Certificate of analysis (assays)',
   fields: {
     certificateNumber: 'Certificate number',
+    client: 'Client (who the certificate is issued to)',
+    clientReference: 'Client reference (the contract number)',
+    inspectionNumber: 'Inspection number',
     nickelPercent: 'Nickel (% Ni, weighted)',
     cobaltPercent: 'Cobalt (% Co, weighted)',
     lots: 'Per lot: lot number, Ni, Co and impurities, one lot per line',
@@ -96,6 +103,9 @@ export const finalInvoiceKindInfo: ExtractionKindInfo = {
   label: 'Final invoice',
   fields: {
     invoiceNumber: 'Invoice number',
+    seller: 'Seller name',
+    contractNumber: 'Contract number',
+    provisionalInvoiceNumber: 'Provisional invoice it settles',
     pricePerTonne: 'Price per tonne',
     pricePerPound: 'Price per pound',
     currency: 'Currency',

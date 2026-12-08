@@ -80,6 +80,7 @@ const drill = (key: string, over: Partial<DrillDown> = {}): DrillDown => ({
       contractNumber: 'PC000001',
       side: 'buy',
       contractUrl: '/process/purchasing/contracts/con1',
+      hedgingUrl: '/process/hedging?metal=Nickel&contract=con1',
       kg: '1000.00000',
       valueUsd: '10000.00',
       entries: [
@@ -90,7 +91,7 @@ const drill = (key: string, over: Partial<DrillDown> = {}): DrillDown => ({
           valueUsd: '10000.00000000',
           contractUrl: '/process/purchasing/contracts/con1',
           lotUrl: '/process/purchasing/lots?lot=lot1',
-          pricingLineUrl: '/process/purchasing/contracts/con1?pricingLine=pl1',
+          pricingLineUrl: '/process/hedging?pricingLine=pl1',
         },
       ],
     },

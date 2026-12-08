@@ -72,7 +72,7 @@ import { getCurrencies, setReportingCurrency } from '../currencies/currencies.se
 import { getParameter, parameterHistory, setParameter } from '../parameters/parameters.server';
 import { getTestMode, setTestMode } from '../posting/test-mode.server';
 import { changeRole, listMembers } from '../settings/members.server';
-import { getDraft, discardDraft } from '../laimon/drafts.server';
+import { claimDraft, DraftClosedError, getDraft, discardDraft } from '../laimon/drafts.server';
 import { matchPartner } from '../laimon/partner-match.server';
 import {
   attachDraftPdfToContract,
@@ -148,6 +148,17 @@ import {
   listDeliveries,
   listLots,
 } from '../deliveries/deliveries.server';
+import {
+  listOpenContracts,
+  listOpenDeliveries,
+  listOpenProvisionalInvoices,
+  proposeLinks,
+} from '../linking/linking.server';
+import {
+  findInspectionLot,
+  linkCertificate,
+  registerCertificate,
+} from '../quality/certificate-intake.server';
 import { getContractOverview } from '../contracts/overview.server';
 import {
   generatePricingLines,
@@ -156,6 +167,7 @@ import {
   listMetalPricingLines,
   refreshPrices,
 } from '../hedging/hedging.server';
+import { getPricingLineWithLines, listHedgingLineRows } from '../hedging/overview.server';
 import { syncHedgingLines } from '../hedging/contract-sync.server';
 import { drillDown, getMetalReports } from '../valuation/report.server';
 import {
@@ -168,6 +180,10 @@ import {
   RunNotFoundError,
   startRun,
 } from '../valuation/runs.server';
+import { threeWayMatch } from '../checks/three-way.server';
+import { checkReceipt } from '../checks/receipt.server';
+import { getContractChecks } from '../checks/contract-checks.server';
+import { checkContractSpec } from '../checks/spec.server';
 import { sql } from '../db/client';
 import { createTestDb, runSqlFile, type TestDb } from '../test/db';
 import { createTestR2 } from '../test/r2';
@@ -314,6 +330,7 @@ describe('AC6 organisation isolation', () => {
     );
     expect(await changeRole(other, 'mem_u_h', 'user')).toBe(false);
     expect(await discardDraft(other, createTestR2(), 'drf_h')).toBe(false);
+    await expect(claimDraft(other, 'drf_h', ['company'])).rejects.toBeInstanceOf(DraftClosedError);
     expect((await getCompany(hedgile, 'co_hedgile_limited'))?.name).toBe('Hedgile Limited');
     expect((await getMaterial(hedgile, 'mat_ni_cathode'))?.name).toBe('Nickel cathodes');
     expect((await getDraft(hedgile, 'drf_h'))?.status).toBe('draft');
@@ -720,6 +737,73 @@ describe('AC6 organisation isolation', () => {
     expect(bucket.keys()).toHaveLength(1);
   });
 
+  it('AC6 assisted linking: another organisation is proposed and offered none of them', async () => {
+    const contractId = await createContract(
+      hedgile,
+      sampleContract({ externalNumber: 'P118317' }),
+      '2026-12-08'
+    );
+    const itemId = (await listContractItems(hedgile, contractId))[0]?.id ?? '';
+    const callOffId = await createCallOff(
+      hedgile,
+      { contractId, itemId, quantity: '10', unit: 'mt', callOffDate: '2026-12-08' },
+      '2026-12-08'
+    );
+    const deliveryId = await createDelivery(
+      hedgile,
+      { callOffId, deliveryDate: '2026-12-08' },
+      '2026-12-08'
+    );
+    const own = await proposeLinks(hedgile, {
+      kind: 'proforma_invoice',
+      contractReference: 'P118317',
+    });
+    expect(own.status).toBe('proposed');
+    const theirs = await proposeLinks(other, {
+      kind: 'proforma_invoice',
+      contractReference: 'P118317',
+      contractId,
+      deliveryId,
+    });
+    expect(theirs.status).toBe('ask');
+    if (theirs.status === 'ask') {
+      expect(theirs.contract).toBeNull();
+      expect(theirs.openContracts).toEqual([]);
+      expect(theirs.openDeliveries).toEqual([]);
+    }
+    expect(await listOpenContracts(other)).toEqual([]);
+    expect(await listOpenDeliveries(other, { contractId })).toEqual([]);
+    expect(await listOpenProvisionalInvoices(other, contractId)).toEqual([]);
+    await createInspectionLot(
+      hedgile,
+      { deliveryId, inspector: 'SGS', inspectionDate: '2026-12-08', externalNumber: 'MM/1' },
+      '2026-12-08'
+    );
+    expect(await findInspectionLot(hedgile, deliveryId, 'mm/1')).not.toBeNull();
+    expect(await findInspectionLot(other, deliveryId, 'MM/1')).toBeNull();
+    const linked = await linkCertificate(other, {
+      kind: 'COA',
+      clientReference: 'P118317',
+      inspectionNumber: 'MM/1',
+      deliveryId,
+    });
+    expect(linked.link.status).toBe('ask');
+    expect(linked.inspection).toBeNull();
+    await expect(
+      registerCertificate(
+        other,
+        {
+          deliveryId,
+          kind: 'COI',
+          certificateNumber: 'MM/1',
+          issuer: 'X',
+          issuedDate: '2026-12-08',
+        },
+        '2026-12-08'
+      )
+    ).rejects.toBeInstanceOf(QualityInputError);
+  });
+
   it('AC6 contract overview: another organisation gets none of it', async () => {
     const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');
     expect((await getContractOverview(hedgile, contractId))?.contract.id).toBe(contractId);
@@ -743,6 +827,56 @@ describe('AC6 organisation isolation', () => {
       ])
     ).rejects.toThrow();
     expect(await syncHedgingLines(other, contractId)).toEqual({ generated: [], skipped: [] });
+    expect((await listHedgingLineRows(hedgile)).lines.length).toBeGreaterThan(0);
+    expect((await listHedgingLineRows(other)).lines).toEqual([]);
+    expect((await listHedgingLineRows(other, { pricingLineId: id })).lines).toEqual([]);
+    expect(await getPricingLineWithLines(other, id)).toBeNull();
+  });
+
+  it('AC6 checks: another organisation gets no spec check of a Hedgile contract', async () => {
+    const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');
+    expect((await checkContractSpec(hedgile, contractId))?.contractId).toBe(contractId);
+    expect((await getContractChecks(hedgile, contractId))?.spec.contractId).toBe(contractId);
+    expect(await checkContractSpec(other, contractId)).toBeNull();
+    expect(await getContractChecks(other, contractId)).toBeNull();
+  });
+
+  it('AC6 checks: another organisation gets no goods receipt check of a Hedgile delivery', async () => {
+    const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');
+    const itemId = (await listContractItems(hedgile, contractId))[0]?.id ?? '';
+    const callOffId = await createCallOff(
+      hedgile,
+      { contractId, itemId, quantity: '10', unit: 'mt', callOffDate: '2026-12-08' },
+      '2026-12-08'
+    );
+    const deliveryId = await createDelivery(
+      hedgile,
+      { callOffId, deliveryDate: '2026-12-08' },
+      '2026-12-08'
+    );
+    expect((await checkReceipt(hedgile, deliveryId))?.deliveryId).toBe(deliveryId);
+    expect(await checkReceipt(other, deliveryId)).toBeNull();
+    expect((await getContractChecks(other, contractId))?.receipts).toBeUndefined();
+  });
+
+  it('AC6 checks: another organisation gets no three-way match of a Hedgile invoice', async () => {
+    const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');
+    const invoiceId = await createInvoice(
+      hedgile,
+      {
+        contractId,
+        kind: 'provisional',
+        invoiceDate: '2026-12-08',
+        nww: '1000',
+        ndw: '500',
+        lines: [{ element: 'Ni', assayPct: '40', payablePct: '75', metalPrice: '1000' }],
+      },
+      '2026-12-08'
+    );
+    expect((await threeWayMatch(hedgile, invoiceId))?.invoiceId).toBe(invoiceId);
+    expect((await getContractChecks(hedgile, contractId))?.matches).toHaveLength(1);
+    expect(await threeWayMatch(other, invoiceId)).toBeNull();
+    expect(await getContractChecks(other, contractId)).toBeNull();
   });
   it("AC6 valuation runs: another organisation sees, processes and reads none of Hedgile's", async () => {
     const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');

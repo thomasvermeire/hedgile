@@ -71,7 +71,8 @@ export function MetalReportDrill({ runId, metal, rowKey, onClose }: Props) {
           <div key={group.contractId} className="metal-drill__group">
             <h4>
               <Link to={group.contractUrl}>{group.contractNumber}</Link>{' '}
-              <span className="muted">{SIDE[group.side]} contract</span>
+              <span className="muted">{SIDE[group.side]} contract</span>{' '}
+              <Link to={group.hedgingUrl}>Hedging lines</Link>
             </h4>
             <div className="price-table">
               <table>

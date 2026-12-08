@@ -99,6 +99,7 @@ export function buildMenu(activeReferences: MetalReference[]): MenuItem[] {
           label: 'Hedging',
           icon: 'hedging',
           children: [
+            { id: 'process/hedging/lines', label: 'Hedging Lines', path: '/process/hedging' },
             entry('/process/hedging', 'Paper Transactions', true),
             entry('/process/hedging', 'Valuation Run'),
             entry('/process/hedging', 'Reporting'),
