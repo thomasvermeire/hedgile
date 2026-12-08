@@ -4,6 +4,7 @@ import { sql, type Statement } from '../db/client.js';
 import { newId } from '../db/ids.js';
 import { getReference } from '../master-data/references.server.js';
 import { defaultQualityFromTypicalAnalysis, getMaterial } from '../master-data/materials.server.js';
+import { hedgeContract } from '../hedging/contract-sync.server.js';
 import { pickPartner } from '../partners/partners.server.js';
 import { provenanceStatement } from '../provenance/provenance.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
@@ -568,6 +569,7 @@ export async function createContract(
       details: { direction: input.direction, items: items.length },
     }),
   ]);
+  await hedgeContract(tenant, id);
   return id;
 }
 
@@ -635,5 +637,6 @@ export async function updateContract(
       details: { items: items.length },
     }),
   ]);
+  await hedgeContract(tenant, id);
   return true;
 }
