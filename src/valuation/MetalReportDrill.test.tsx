@@ -135,7 +135,7 @@ describe('Metal Report drill-down', () => {
       '/process/purchasing/lots?lot=lot1'
     );
     expect(within(panel).getByRole('link', { name: 'Physical line' }).getAttribute('href')).toBe(
-      '/process/purchasing/contracts/con1?pricingLine=pl1'
+      '/process/hedging?pricingLine=pl1'
     );
   });
 
