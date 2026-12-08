@@ -81,6 +81,25 @@ export function LaimonPanel({ enabled }: { enabled: boolean }) {
     }
   }
 
+  /** Start a sales contract draft: Laimon takes the essentials in chat on its own page. */
+  async function startSalesDraft() {
+    if (busy) return;
+    setError(null);
+    try {
+      const res = await fetch('/api/sales-drafts', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      });
+      if (!res.ok) throw new Error(await errorText(res));
+      const { url } = (await res.json()) as { url: string };
+      navigate(url);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   function onDrop(event: DragEvent) {
     event.preventDefault();
     setDragging(false);
@@ -168,6 +187,10 @@ export function LaimonPanel({ enabled }: { enabled: boolean }) {
               }}
             />
           </div>
+
+          <button type="button" className="button" onClick={() => void startSalesDraft()}>
+            Draft a sales contract
+          </button>
 
           <ol className="laimon__messages" aria-live="polite">
             {turns.map((turn, i) => (
