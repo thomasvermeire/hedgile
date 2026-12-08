@@ -13,3 +13,7 @@ CREATE INDEX contracts_external_number ON contracts (organisation_id, upper(exte
 -- Inspection lots: the inspector's number for the inspection (MM/52651), printed on the certificates.
 ALTER TABLE inspection_lots ADD COLUMN external_number TEXT;
 CREATE INDEX inspection_lots_external_number ON inspection_lots (organisation_id, upper(external_number));
+
+-- Item 2: certificates keep the number printed on them (MM/52651, GLN-COA-2019-0052) next to ours (CE000001).
+ALTER TABLE certificates ADD COLUMN external_number TEXT;
+CREATE INDEX certificates_external_number ON certificates (organisation_id, upper(external_number));

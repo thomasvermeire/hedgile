@@ -139,6 +139,11 @@ import {
   listOpenProvisionalInvoices,
   proposeLinks,
 } from '../linking/linking.server';
+import {
+  findInspectionLot,
+  linkCertificate,
+  registerCertificate,
+} from '../quality/certificate-intake.server';
 import { getContractOverview } from '../contracts/overview.server';
 import { sql } from '../db/client';
 import { createTestDb, runSqlFile, type TestDb } from '../test/db';
@@ -696,6 +701,34 @@ describe('AC6 organisation isolation', () => {
     expect(await listOpenContracts(other)).toEqual([]);
     expect(await listOpenDeliveries(other, { contractId })).toEqual([]);
     expect(await listOpenProvisionalInvoices(other, contractId)).toEqual([]);
+    await createInspectionLot(
+      hedgile,
+      { deliveryId, inspector: 'SGS', inspectionDate: '2026-12-08', externalNumber: 'MM/1' },
+      '2026-12-08'
+    );
+    expect(await findInspectionLot(hedgile, deliveryId, 'mm/1')).not.toBeNull();
+    expect(await findInspectionLot(other, deliveryId, 'MM/1')).toBeNull();
+    const linked = await linkCertificate(other, {
+      kind: 'COA',
+      clientReference: 'P118317',
+      inspectionNumber: 'MM/1',
+      deliveryId,
+    });
+    expect(linked.link.status).toBe('ask');
+    expect(linked.inspection).toBeNull();
+    await expect(
+      registerCertificate(
+        other,
+        {
+          deliveryId,
+          kind: 'COI',
+          certificateNumber: 'MM/1',
+          issuer: 'X',
+          issuedDate: '2026-12-08',
+        },
+        '2026-12-08'
+      )
+    ).rejects.toBeInstanceOf(QualityInputError);
   });
 
   it('AC6 contract overview: another organisation gets none of it', async () => {

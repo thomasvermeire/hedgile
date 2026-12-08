@@ -173,10 +173,14 @@ async function ask(
   const contract = settled.contract ?? null;
   const partnerIds = contract ? [contract.partnerId] : partnerIdsOf(partner);
   const openContracts = await listOpenContracts(tenant, partnerIds);
-  const openDeliveries = await listOpenDeliveries(tenant, {
+  let openDeliveries = await listOpenDeliveries(tenant, {
     ...(contract ? { contractId: contract.id } : {}),
     partnerIds: contract ? null : partnerIds,
   });
+  // A contract with no open delivery: offer the open deliveries of its partner instead.
+  if (contract && openDeliveries.length === 0) {
+    openDeliveries = await listOpenDeliveries(tenant, { partnerIds });
+  }
   return {
     status: 'ask',
     asking,

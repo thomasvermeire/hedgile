@@ -76,6 +76,11 @@ export const certificateInput = z.object({
   kind: z.enum(certificateKinds),
   issuer: z.string().trim().min(1, 'Enter the issuer').max(120),
   issuedDate: isoDate,
+  /** The number printed on the certificate. */
+  externalNumber: z
+    .union([z.string().trim().max(60), z.null()])
+    .optional()
+    .transform((v) => (v ? v : null)),
 });
 export type CertificateInput = z.input<typeof certificateInput>;
 
@@ -127,6 +132,7 @@ export interface Certificate {
   kind: CertificateKind;
   issuer: string;
   issuedDate: string;
+  externalNumber: string | null;
   systemDate: string;
   postingDate: string;
 }
