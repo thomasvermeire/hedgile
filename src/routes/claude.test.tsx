@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HelpMenu } from '../help/HelpMenu';
+import { renderWithRouter } from '../help/test-support';
 import { getHelpToolResult, helpTopic } from '../help/help';
 import ClaudePage from './claude';
 
@@ -106,9 +107,13 @@ describe('the Claude page', () => {
     cleanup();
 
     // the same topic in the ? menu
-    render(<HelpMenu />);
+    renderWithRouter(<HelpMenu />);
     fireEvent.click(screen.getByRole('button', { name: 'Help' }));
-    fireEvent.click(screen.getByRole('button', { name: /Connect Claude/ }));
+    fireEvent.click(
+      within(screen.getByRole('list', { name: 'Topics' })).getByRole('button', {
+        name: /Connect Claude/,
+      })
+    );
     const menu = within(screen.getByRole('dialog', { name: 'Help topics' }));
     const connect = getHelpToolResult({ topic: 'connect' });
     if (!('topic' in connect)) throw new Error('expected a topic');
@@ -120,7 +125,7 @@ describe('the Claude page', () => {
 
 describe('the ? menu', () => {
   it('lists every help topic and shows its text', () => {
-    render(<HelpMenu />);
+    renderWithRouter(<HelpMenu />);
     expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Help' }));
     const list = within(screen.getByRole('list', { name: 'Topics' }));

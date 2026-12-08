@@ -51,6 +51,7 @@ It is one **Cloudflare Worker** (`hedgileapp`): a **Hono** API under `/api` and 
 - **Data architecture** (Settings > Data architecture): an SVG diagram of every entity, drawn from the database migrations so it stays current, with its 1:n, 1:1 and n:m links, the external sources (ERP, market feeds, inspectors, LaimonID, Laimon) and which system is master for what (master entities solid, slave entities dashed); select an entity for its columns and links.
 - **Claude page and help**: the menu entry Claude shows the connector address (`<host>/mcp`) with a copy button, a Switched on / Not configured badge (`GET /api/claude/status`), the setup steps for claude.ai, two copyable starter prompts (the second shows your own name) and the reconnect hint. The '?' button in the top bar lists the help topics. Page, menu and the `get_help` tool all read one source, `src/help/help.ts`.
 - **Integrations** (Settings > Integrations, admins only): whether the Claude connector, the LaimonID web client, document storage (probed live on every page load), email (not configured: messages are only logged) and the Anthropic key are set or working. Secrets are never shown, only whether they are set.
+- **Guided tours**: the '?' menu lists tours (Connect Claude walks the Claude page step by step, Settings points at the Settings sections), taken from the walkthrough steps of the help source; a tick shows the tours done on this browser.
 - **Health check**: `GET /health` reports whether the Worker and its database are up.
 
 ## Install, run, test, build
