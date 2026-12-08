@@ -94,6 +94,16 @@ export const routes: RouteObject[] = [
             path: 'process/sales/contracts',
             ...page(() => import('../routes/process.sales.contracts')),
           },
+          { path: 'process/:side/call-offs', ...page(() => import('../routes/process.call-offs')) },
+          {
+            path: 'process/:side/deliveries',
+            ...page(() => import('../routes/process.deliveries')),
+          },
+          {
+            path: 'process/purchasing/inbound-delivery',
+            ...page(() => import('../routes/process.deliveries')),
+          },
+          { path: 'process/:side/lots', ...page(() => import('../routes/process.lots')) },
           { path: 'laimon/drafts/:draftId', ...page(() => import('../routes/laimon.draft')) },
           { path: 'releases', ...page(() => import('../routes/releases')) },
           { path: '*', ...page(() => import('../routes/module-placeholder')) },

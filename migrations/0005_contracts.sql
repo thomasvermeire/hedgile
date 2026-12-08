@@ -124,3 +124,71 @@ CREATE TABLE pricing_lines (
   UNIQUE (item_id, metal_reference_id)
 );
 CREATE INDEX pricing_lines_contract ON pricing_lines (organisation_id, contract_id);
+
+-- Item 2: call-offs, deliveries and lots. A contract holds n call-offs (each for one item), a
+-- call-off n deliveries, a delivery n lots. Weights are stored in kg (exact decimals).
+
+CREATE TABLE call_offs (
+  id TEXT PRIMARY KEY,
+  organisation_id TEXT NOT NULL REFERENCES organisations (id) ON DELETE CASCADE,
+  contract_id TEXT NOT NULL REFERENCES contracts (id) ON DELETE CASCADE,
+  item_id TEXT NOT NULL REFERENCES contract_items (id) ON DELETE CASCADE,
+  number TEXT NOT NULL, -- <contract number>/<nn>
+  quantity NUMERIC(20, 5) NOT NULL CHECK (quantity > 0),
+  unit TEXT NOT NULL,
+  call_off_date TEXT NOT NULL,
+  system_date TEXT NOT NULL DEFAULT now_iso(),
+  posting_date TEXT NOT NULL,
+  created_by TEXT REFERENCES users (id),
+  UNIQUE (contract_id, number)
+);
+CREATE INDEX call_offs_contract ON call_offs (organisation_id, contract_id, number);
+
+CREATE TABLE deliveries (
+  id TEXT PRIMARY KEY,
+  organisation_id TEXT NOT NULL REFERENCES organisations (id) ON DELETE CASCADE,
+  contract_id TEXT NOT NULL REFERENCES contracts (id) ON DELETE CASCADE,
+  call_off_id TEXT NOT NULL REFERENCES call_offs (id) ON DELETE CASCADE,
+  number TEXT NOT NULL, -- <call-off number>/<n>
+  delivery_date TEXT NOT NULL,
+  container_type TEXT,
+  system_date TEXT NOT NULL DEFAULT now_iso(),
+  posting_date TEXT NOT NULL,
+  created_by TEXT REFERENCES users (id),
+  UNIQUE (call_off_id, number)
+);
+CREATE INDEX deliveries_contract ON deliveries (organisation_id, contract_id, number);
+CREATE INDEX deliveries_call_off ON deliveries (organisation_id, call_off_id);
+
+-- A lot: NWW (wet weight), H2O %, NDW (dry weight = NWW x (1 - H2O % / 100)) and the metal content
+-- per element (percentage of NDW and kg), where it is stored and when it arrived.
+CREATE TABLE lots (
+  id TEXT PRIMARY KEY,
+  organisation_id TEXT NOT NULL REFERENCES organisations (id) ON DELETE CASCADE,
+  contract_id TEXT NOT NULL REFERENCES contracts (id) ON DELETE CASCADE,
+  delivery_id TEXT NOT NULL REFERENCES deliveries (id) ON DELETE CASCADE,
+  number TEXT NOT NULL, -- <delivery number>/<n>
+  nww_kg NUMERIC(20, 5) NOT NULL CHECK (nww_kg > 0),
+  h2o_pct NUMERIC(9, 5) NOT NULL CHECK (h2o_pct >= 0 AND h2o_pct < 100),
+  ndw_kg NUMERIC(20, 5) NOT NULL CHECK (ndw_kg > 0),
+  storage_location_id TEXT REFERENCES storage_locations (id),
+  delivery_date TEXT NOT NULL,
+  system_date TEXT NOT NULL DEFAULT now_iso(),
+  posting_date TEXT NOT NULL,
+  created_by TEXT REFERENCES users (id),
+  UNIQUE (delivery_id, number)
+);
+CREATE INDEX lots_contract ON lots (organisation_id, contract_id, number);
+CREATE INDEX lots_delivery ON lots (organisation_id, delivery_id);
+
+CREATE TABLE lot_elements (
+  id TEXT PRIMARY KEY,
+  organisation_id TEXT NOT NULL REFERENCES organisations (id) ON DELETE CASCADE,
+  lot_id TEXT NOT NULL REFERENCES lots (id) ON DELETE CASCADE,
+  element TEXT NOT NULL,
+  percentage NUMERIC(9, 5) NOT NULL CHECK (percentage >= 0 AND percentage <= 100),
+  kg NUMERIC(20, 5) NOT NULL,
+  sort_order INTEGER NOT NULL,
+  UNIQUE (lot_id, element)
+);
+CREATE INDEX lot_elements_lot ON lot_elements (organisation_id, lot_id, sort_order);

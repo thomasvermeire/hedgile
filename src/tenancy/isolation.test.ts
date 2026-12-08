@@ -97,6 +97,20 @@ import {
   updateContract,
 } from '../contracts/contracts.server';
 import { sampleContract } from '../contracts/test-support';
+import {
+  createCallOff,
+  createDelivery,
+  createLot,
+  DeliveryInputError,
+  getCallOff,
+  getContractTotals,
+  getDelivery,
+  getDeliveryTotals,
+  getLot,
+  listCallOffs,
+  listDeliveries,
+  listLots,
+} from '../deliveries/deliveries.server';
 import { sql } from '../db/client';
 import { createTestDb, runSqlFile, type TestDb } from '../test/db';
 import { createTestR2 } from '../test/r2';
@@ -440,5 +454,56 @@ describe('AC6 organisation isolation', () => {
       ContractInputError
     );
     expect((await getContract(hedgile, id))?.items).toHaveLength(1);
+  });
+
+  it('AC6 call-offs, deliveries and lots: another organisation sees and extends none of them', async () => {
+    const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');
+    const itemId = (await listContractItems(hedgile, contractId))[0]?.id ?? '';
+    const callOffId = await createCallOff(
+      hedgile,
+      { contractId, itemId, quantity: '10', unit: 'mt', callOffDate: '2026-12-08' },
+      '2026-12-08'
+    );
+    const deliveryId = await createDelivery(
+      hedgile,
+      { callOffId, deliveryDate: '2026-12-08' },
+      '2026-12-08'
+    );
+    const lotId = await createLot(
+      hedgile,
+      {
+        deliveryId,
+        nww: '1000',
+        h2oPct: '10',
+        deliveryDate: '2026-12-08',
+        elements: [{ element: 'Ni', percentage: '40' }],
+      },
+      '2026-12-08'
+    );
+    expect(await listLots(hedgile)).toHaveLength(1);
+    expect(await listCallOffs(other)).toEqual([]);
+    expect(await listDeliveries(other)).toEqual([]);
+    expect(await listLots(other)).toEqual([]);
+    expect(await listLots(other, { contractId })).toEqual([]);
+    expect(await getCallOff(other, callOffId)).toBeNull();
+    expect(await getDelivery(other, deliveryId)).toBeNull();
+    expect(await getLot(other, lotId)).toBeNull();
+    expect(await getDeliveryTotals(other, deliveryId)).toMatchObject({ lots: 0, nwwKg: '0' });
+    expect(await getContractTotals(other, contractId)).toMatchObject({ lots: 0, nwwKg: '0' });
+    const own = { contractId, itemId, quantity: '1', unit: 'mt', callOffDate: '2026-12-08' };
+    await expect(createCallOff(other, own, '2026-12-08')).rejects.toBeInstanceOf(
+      DeliveryInputError
+    );
+    await expect(
+      createDelivery(other, { callOffId, deliveryDate: '2026-12-08' }, '2026-12-08')
+    ).rejects.toBeInstanceOf(DeliveryInputError);
+    await expect(
+      createLot(
+        other,
+        { deliveryId, nww: '1', h2oPct: '1', deliveryDate: '2026-12-08' },
+        '2026-12-08'
+      )
+    ).rejects.toBeInstanceOf(DeliveryInputError);
+    expect(await getContractTotals(hedgile, contractId)).toMatchObject({ lots: 1, nwwKg: '1000' });
   });
 });
