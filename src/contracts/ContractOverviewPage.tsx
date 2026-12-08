@@ -1,10 +1,14 @@
 import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
+import { hedgingTotals } from '../hedging/lines';
+import { HedgingLinesTable, PricingLinesTable } from '../hedging/LineTables';
+import { hedgingUrl } from '../hedging/views';
 import { certificateKindLabels } from '../quality/analysis';
 import { invoiceKindLabels } from '../invoices/invoices';
 import { PostingDates } from '../ui/PostingDates';
 import { DocumentViewer } from '../ui/DocumentViewer';
 import { ProvenanceValue } from '../ui/ProvenanceValue';
-import { directionLabels, qpRuleText } from './contracts';
+import { directionLabels } from './contracts';
 import { overviewTabs, type ContractOverview, type OverviewTabId } from './overview';
 
 /** A figure that opens "Why this value" (see overviewFigures for the full list). */
@@ -383,38 +387,21 @@ function InvoicesTab({ o }: { o: ContractOverview }) {
 
 function PricingTab({ o }: { o: ContractOverview }) {
   return (
-    <table className="process-table">
-      <thead>
-        <tr>
-          <th>Item</th>
-          <th>Reference</th>
-          <th>QP rule</th>
-          <th>Payable %</th>
-          <th>Quantity</th>
-          <th>Status</th>
-        </tr>
-      </thead>
-      <tbody>
-        {o.pricingLines.map((l) => (
-          <tr key={l.id}>
-            <td>{o.contract.items.find((i) => i.id === l.itemId)?.lineNo}</td>
-            <td>{l.referenceName}</td>
-            <td>{qpRuleText(l)}</td>
-            <td>
-              <Fig type="pricing_line" id={l.id} field="payablePct">
-                {l.payablePct}%
-              </Fig>
-            </td>
-            <td>
-              <Fig type="pricing_line" id={l.id} field="quantity">
-                {l.quantity} {l.unit}
-              </Fig>
-            </td>
-            <td>{l.status}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <PricingLinesTable
+      lines={o.metalPricingLines}
+      itemLabel={(id) => String(o.contract.items.find((i) => i.id === id)?.lineNo ?? '')}
+    />
+  );
+}
+
+function HedgingTab({ o }: { o: ContractOverview }) {
+  return (
+    <>
+      <HedgingLinesTable lines={o.hedgingLines} totals={hedgingTotals(o.hedgingLines)} />
+      <p>
+        <Link to={hedgingUrl({ contractId: o.contract.id })}>Open in Hedging</Link>
+      </p>
+    </>
   );
 }
 
@@ -450,7 +437,7 @@ export function ContractOverviewPage({ overview }: { overview: ContractOverview 
     quality: <QualityTab o={overview} />,
     invoices: <InvoicesTab o={overview} />,
     pricing: <PricingTab o={overview} />,
-    hedging: <Later what="Hedging lines" />,
+    hedging: <HedgingTab o={overview} />,
     waterfall: <Later what="The waterfall" />,
     documents: <DocumentsTab o={overview} />,
   };

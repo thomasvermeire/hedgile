@@ -156,6 +156,7 @@ import {
   listMetalPricingLines,
   refreshPrices,
 } from '../hedging/hedging.server';
+import { getPricingLineWithLines, listHedgingLineRows } from '../hedging/overview.server';
 import { syncHedgingLines } from '../hedging/contract-sync.server';
 import { sql } from '../db/client';
 import { createTestDb, runSqlFile, type TestDb } from '../test/db';
@@ -732,5 +733,9 @@ describe('AC6 organisation isolation', () => {
       ])
     ).rejects.toThrow();
     expect(await syncHedgingLines(other, contractId)).toEqual({ generated: [], skipped: [] });
+    expect((await listHedgingLineRows(hedgile)).lines.length).toBeGreaterThan(0);
+    expect((await listHedgingLineRows(other)).lines).toEqual([]);
+    expect((await listHedgingLineRows(other, { pricingLineId: id })).lines).toEqual([]);
+    expect(await getPricingLineWithLines(other, id)).toBeNull();
   });
 });

@@ -9,6 +9,7 @@ import certificates from '../api/certificates.js';
 import contracts from '../api/contracts.js';
 import documents from '../api/documents.js';
 import deliveries from '../api/deliveries.js';
+import hedging from '../api/hedging.js';
 import invoices from '../api/invoices.js';
 import inspectionLots from '../api/inspection-lots.js';
 import lots from '../api/lots.js';
@@ -84,6 +85,7 @@ function apiApp(): Hono<AppEnv> {
   api.route('/laimon', laimon);
   api.route('/sales-drafts', salesDrafts);
   api.route('/provenance', provenance);
+  api.route('/hedging', hedging);
   return api;
 }
 

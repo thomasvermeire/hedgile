@@ -12,6 +12,8 @@ import {
   listCertificates,
   listInspectionLots,
 } from '../quality/analysis.server.js';
+import { listMetalPricingLines } from '../hedging/hedging.server.js';
+import { listHedgingLineRows } from '../hedging/overview.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import { getContract, listPricingLines } from './contracts.server.js';
 import { listDocuments } from './documents.server.js';
@@ -39,6 +41,8 @@ export async function getContractOverview(
     certificates,
     invoices,
     pricingLines,
+    metalPricingLines,
+    hedging,
   ] = await Promise.all([
     getContractTotals(tenant, contractId),
     listCallOffs(tenant, { contractId }),
@@ -49,6 +53,8 @@ export async function getContractOverview(
     listCertificates(tenant, { contractId }),
     listContractInvoices(tenant, contractId),
     listPricingLines(tenant, contractId),
+    listMetalPricingLines(tenant, { contractId }),
+    listHedgingLineRows(tenant, { contractId }),
   ]);
   const deliveryTotals = await Promise.all(
     deliveries.map(async (d) => ({
@@ -85,6 +91,8 @@ export async function getContractOverview(
     activeQuality,
     invoices,
     pricingLines,
+    metalPricingLines,
+    hedgingLines: hedging.lines,
     documents,
   };
 }
