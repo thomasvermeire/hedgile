@@ -24,7 +24,7 @@ describe('known and last-known prices on hedging lines', () => {
   async function plan(referenceId: string, rule: 'm_plus_1' | 'fixed_month', kg: string) {
     const qp =
       rule === 'm_plus_1'
-        ? resolveQp(rule, { eventDate: WORKBOOK.deliveryDate })
+        ? resolveQp('month_average', { eventDate: WORKBOOK.deliveryDate, offset: 1 })
         : resolveQp(rule, { month: '2019-04' });
     const { days } = await quoteDaysOf(tenant, referenceId, qp);
     return planHedgingLines(kg, days, await priceQuoteDays(tenant, referenceId, days));
