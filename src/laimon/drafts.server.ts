@@ -4,8 +4,8 @@ import { newId } from '../db/ids.js';
 import { createCompany, type CompanyInput } from '../master-data/companies.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import type { Extractor } from './claude.server.js';
-import type { DraftFields } from './kinds.js';
-import type { ExtractionKind } from './kinds.server.js';
+import type { DraftFields, ExtractedField } from './kinds.js';
+import { normaliseFields, type ExtractionKind } from './kinds.server.js';
 
 export const MAX_PDF_BYTES = 10 * 1024 * 1024;
 
@@ -24,9 +24,11 @@ export interface Draft {
   fields: DraftFields;
   objectId: string | null;
   createdAt: string;
+  /** A draft made through Claude has no PDF until the person attaches it on the draft page. */
+  hasFile: boolean;
 }
 
-function safeFilename(name: string): string {
+export function safeFilename(name: string): string {
   const cleaned = name
     .replace(/[^\w.\- ]+/g, '_')
     .trim()
@@ -94,9 +96,98 @@ export async function createDraft(
   return id;
 }
 
+/**
+ * A draft made by Claude through the connector: Claude read the PDF itself and passes what it read, so no
+ * Anthropic model is called here and there is no file yet (the person attaches it on the draft page).
+ * The caller's tenant is the Claude one (`viaClaude`), so the audit row says via Claude under the person's name.
+ */
+export async function createClaudeDraft(
+  tenant: Tenant,
+  kind: ExtractionKind,
+  fileName: string,
+  rawFields: Record<string, ExtractedField>
+): Promise<{ id: string; filename: string; fields: DraftFields }> {
+  const id = newId('drf');
+  const filename = safeFilename(fileName);
+  const fields = normaliseFields(kind, rawFields);
+  await tenant.db.batch([
+    sql(
+      `INSERT INTO extraction_drafts (id, organisation_id, user_id, kind, status, filename, fields)
+       VALUES ($1, $2, $3, $4, 'draft', $5, $6)`,
+      id,
+      tenant.organisationId,
+      tenant.userId,
+      kind.id,
+      filename,
+      JSON.stringify(fields)
+    ),
+    auditStatement({
+      organisationId: tenant.organisationId,
+      userId: tenant.userId,
+      action: 'laimon.extracted',
+      objectType: 'extraction_draft',
+      objectId: id,
+      details: { kind: kind.id, filename, model: null, source: 'claude', fields },
+    }),
+  ]);
+  return { id, filename, fields };
+}
+
+/**
+ * The person drops or browses the PDF on the draft page: it is checked as a PDF, stored for this draft
+ * (an earlier file is replaced and its R2 object deleted) and logged. Only while the draft is open.
+ * Returns false when there is no such draft in the organisation.
+ */
+export async function attachDraftFile(
+  tenant: Tenant,
+  bucket: R2Bucket,
+  draftId: string,
+  file: File
+): Promise<boolean> {
+  const draft = await tenant.db.first<{ status: string; filename: string; r2Key: string | null }>(
+    `SELECT status, filename, r2_key AS "r2Key" FROM extraction_drafts WHERE organisation_id = $1 AND id = $2`,
+    [tenant.organisationId, draftId]
+  );
+  if (!draft) return false;
+  if (draft.status !== 'draft') throw new DraftClosedError();
+  const pdf = await readPdf(file);
+  const key = `${tenant.organisationId}/drafts/${draftId}/${newId('f')}-${draft.filename}`;
+  await bucket.put(key, pdf, { httpMetadata: { contentType: 'application/pdf' } });
+  try {
+    await tenant.db.batch([
+      sql(
+        `UPDATE extraction_drafts SET r2_key = $1, content_type = 'application/pdf', size = $2
+          WHERE organisation_id = $3 AND id = $4 AND status = 'draft'`,
+        key,
+        pdf.byteLength,
+        tenant.organisationId,
+        draftId
+      ),
+      auditStatement({
+        organisationId: tenant.organisationId,
+        userId: tenant.userId,
+        action: 'laimon.file_attached',
+        objectType: 'extraction_draft',
+        objectId: draftId,
+        details: {
+          filename: safeFilename(file.name),
+          size: pdf.byteLength,
+          replaced: draft.r2Key !== null,
+        },
+      }),
+    ]);
+  } catch (error) {
+    await bucket.delete(key);
+    throw error;
+  }
+  if (draft.r2Key) await bucket.delete(draft.r2Key);
+  return true;
+}
+
 export async function getDraft(tenant: Tenant, id: string): Promise<Draft | null> {
   return tenant.db.first<Draft>(
-    `SELECT id, kind, status, filename, fields, object_id AS "objectId", created_at AS "createdAt"
+    `SELECT id, kind, status, filename, fields, object_id AS "objectId", created_at AS "createdAt",
+            (r2_key IS NOT NULL) AS "hasFile"
        FROM extraction_drafts WHERE organisation_id = $1 AND id = $2`,
     [tenant.organisationId, id]
   );
@@ -106,6 +197,14 @@ export class DraftClosedError extends Error {
   constructor() {
     super('This draft was already confirmed or discarded');
     this.name = 'DraftClosedError';
+  }
+}
+
+/** Confirming needs the PDF: a draft made through Claude gets it on the draft page. */
+export class DraftFileMissingError extends Error {
+  constructor() {
+    super('Attach the PDF to this draft before you confirm it');
+    this.name = 'DraftFileMissingError';
   }
 }
 
@@ -119,10 +218,10 @@ export async function confirmCompanyDraft(
   input: CompanyInput
 ): Promise<string> {
   const draft = await tenant.db.first<{
-    r2Key: string;
+    r2Key: string | null;
     filename: string;
-    contentType: string;
-    size: number;
+    contentType: string | null;
+    size: number | null;
     fields: DraftFields;
     status: string;
   }>(
@@ -132,6 +231,8 @@ export async function confirmCompanyDraft(
   );
   if (!draft) throw new DraftClosedError();
   if (draft.status !== 'draft') throw new DraftClosedError();
+  const { r2Key, contentType, size } = draft;
+  if (r2Key === null || contentType === null || size === null) throw new DraftFileMissingError();
 
   const extracted = draft.fields;
   const changedFields = Object.entries(input)
@@ -148,10 +249,10 @@ export async function confirmCompanyDraft(
         newId('att'),
         tenant.organisationId,
         companyId,
-        draft.r2Key,
+        r2Key,
         draft.filename,
-        draft.contentType,
-        draft.size,
+        contentType,
+        size,
         tenant.userId
       ),
       sql(
@@ -171,7 +272,7 @@ export async function discardDraft(
   bucket: R2Bucket,
   draftId: string
 ): Promise<boolean> {
-  const draft = await tenant.db.first<{ r2Key: string }>(
+  const draft = await tenant.db.first<{ r2Key: string | null }>(
     `SELECT r2_key AS "r2Key" FROM extraction_drafts WHERE organisation_id = $1 AND id = $2 AND status = 'draft'`,
     [tenant.organisationId, draftId]
   );
@@ -190,7 +291,7 @@ export async function discardDraft(
       objectId: draftId,
     }),
   ]);
-  await bucket.delete(draft.r2Key);
+  if (draft.r2Key) await bucket.delete(draft.r2Key);
   return true;
 }
 
@@ -215,20 +316,29 @@ export async function claimDraft(
   draftId: string,
   kinds: readonly string[]
 ): Promise<ClaimedDraft> {
-  const draft = await tenant.db.first<ClaimedDraft>(
+  const draft = await tenant.db.first<
+    Omit<ClaimedDraft, 'r2Key' | 'contentType' | 'size'> & {
+      r2Key: string | null;
+      contentType: string | null;
+      size: number | null;
+    }
+  >(
     `SELECT id, kind, r2_key AS "r2Key", filename, content_type AS "contentType", size, fields
        FROM extraction_drafts
       WHERE organisation_id = $1 AND id = $2 AND status = 'draft' AND kind = ANY($3::text[])`,
     [tenant.organisationId, draftId, [...kinds]]
   );
   if (!draft) throw new DraftClosedError();
+  if (draft.r2Key === null || draft.contentType === null || draft.size === null) {
+    throw new DraftFileMissingError();
+  }
   const claimed = await tenant.db.execute(
     `UPDATE extraction_drafts SET status = 'confirmed', confirmed_at = now_iso()
       WHERE organisation_id = $1 AND id = $2 AND status = 'draft'`,
     [tenant.organisationId, draftId]
   );
   if (claimed === 0) throw new DraftClosedError();
-  return draft;
+  return { ...draft, r2Key: draft.r2Key, contentType: draft.contentType, size: draft.size };
 }
 
 /** Reopen a claimed draft after creating its object failed. */

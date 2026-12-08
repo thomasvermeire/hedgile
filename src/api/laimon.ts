@@ -8,10 +8,12 @@ import {
   LaimonUnavailableError,
 } from '../laimon/claude.server.js';
 import {
+  attachDraftFile,
   confirmCompanyDraft,
   createDraft,
   discardDraft,
   DraftClosedError,
+  DraftFileMissingError,
   getDraft,
   InvalidDocumentError,
 } from '../laimon/drafts.server.js';
@@ -116,6 +118,28 @@ api.get('/drafts/:id', async (c) => {
   return c.json({ draft, kindLabel: kind.label, fieldLabels: kind.fields });
 });
 
+/**
+ * The person drops or browses the PDF of a draft (multipart `file`): needed before a draft made through
+ * Claude can be confirmed. Works without an Anthropic key, only while the draft is open.
+ */
+api.post('/drafts/:id/file', async (c) => {
+  const form = await c.req.formData().catch(() => null);
+  const file = form?.get('file');
+  if (!(file instanceof File)) {
+    return c.json({ error: 'invalid', issues: { file: 'Choose a PDF to attach' } }, 400);
+  }
+  try {
+    const found = await attachDraftFile(c.var.tenant, c.env.ATTACHMENTS, c.req.param('id'), file);
+    if (!found) return c.json({ error: 'not_found' }, 404);
+    return c.json({ ok: true });
+  } catch (error) {
+    if (error instanceof DraftClosedError) {
+      return c.json({ error: 'invalid', issues: { file: error.message } }, 400);
+    }
+    return laimonError(c, error, 'attach this file');
+  }
+});
+
 const documentConfirmers: Record<
   string,
   (
@@ -197,6 +221,9 @@ api.post('/drafts/:id/confirm', async (c) => {
   } catch (error) {
     if (error instanceof DraftClosedError) {
       return c.json({ error: 'invalid', issues: { form: error.message } }, 400);
+    }
+    if (error instanceof DraftFileMissingError) {
+      return c.json({ error: 'invalid', issues: { file: error.message } }, 400);
     }
     throw error;
   }
