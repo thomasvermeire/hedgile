@@ -199,6 +199,8 @@ export async function threeWayMatch(
   });
   for (const line of invoice.lines) {
     const unit = elementUnit(line.element);
+    // pounds are shown to 2 decimals, tonnes to 5
+    const unitPlaces = unit === 'lb' ? 2 : 5;
     const condition = conditionOf(line.element);
     const received = totals.elements.find((e) => e.element === line.element);
     const share =
@@ -216,12 +218,16 @@ export async function threeWayMatch(
       unit,
       contract:
         condition && share
-          ? show(kgTo(mul(convert(amount(condition.quantity), condition.unit, 'kg'), share), unit))
+          ? show(
+              kgTo(mul(convert(amount(condition.quantity), condition.unit, 'kg'), share), unit),
+              unitPlaces
+            )
           : null,
-      delivery: received ? show(kgTo(amount(received.kg), unit)) : null,
+      delivery: received ? show(kgTo(amount(received.kg), unit), unitPlaces) : null,
       expected: received ? kgTo(amount(received.kg), unit) : null,
       expectedSource: 'Lots of the delivery',
       actual: kgTo(amount(line.containedKg), unit),
+      places: unitPlaces,
     });
   }
 
