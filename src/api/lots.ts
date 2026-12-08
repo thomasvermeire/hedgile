@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { directionSchema } from '../contracts/contracts.js';
 import { createLot, getLot, listLots } from '../deliveries/deliveries.server.js';
 import { guardedWrite, postingDateOf, readBody } from '../deliveries/api-support.js';
+import { getActiveQuality } from '../quality/analysis.server.js';
 import { notFound } from '../server/http.js';
 import { parseQuery } from '../server/validate.js';
 import type { AppEnv } from '../server/types.js';
@@ -30,6 +31,13 @@ api.get('/:id', async (c) => {
   const lot = await getLot(c.var.tenant, c.req.param('id'));
   if (!lot) throw notFound();
   return c.json(lot);
+});
+
+/** The quality the lot is valued on: FA if present, else PA, else TA. */
+api.get('/:id/active-quality', async (c) => {
+  const quality = await getActiveQuality(c.var.tenant, c.req.param('id'));
+  if (!quality) throw notFound();
+  return c.json(quality);
 });
 
 api.post('/', async (c) => {

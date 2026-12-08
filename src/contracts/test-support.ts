@@ -86,3 +86,42 @@ export async function createSampleContract(
   if (res.status !== 201) throw new Error(`Contract not created: ${await res.text()}`);
   return (await json<{ id: string }>(res)).id;
 }
+
+export interface SampleChain {
+  contractId: string;
+  itemId: string;
+  callOffId: string;
+  deliveryId: string;
+  lotId: string;
+}
+
+/** The sample contract with one call-off, one delivery and one lot (NWW 50 000 kg, 46 % H2O, Ni 40 %). */
+export async function createSampleChain(s: Setup): Promise<SampleChain> {
+  const post = async (path: string, body: unknown): Promise<string> => {
+    const res = await call(s.t.app, s.t.env, 'POST', path, { cookie: s.cookie, body });
+    if (res.status !== 201) throw new Error(`${path}: ${await res.text()}`);
+    return (await json<{ id: string }>(res)).id;
+  };
+  const contractId = await createSampleContract(s);
+  const detail = await json<{ items: { id: string }[] }>(
+    await call(s.t.app, s.t.env, 'GET', `/api/contracts/${contractId}`, { cookie: s.cookie })
+  );
+  const itemId = detail.items[0]?.id ?? '';
+  const callOffId = await post('/api/call-offs', {
+    contractId,
+    itemId,
+    quantity: '2000',
+    unit: 'mt',
+    callOffDate: '2019-02-01',
+  });
+  const deliveryId = await post('/api/deliveries', { callOffId, deliveryDate: '2019-03-01' });
+  const lotId = await post('/api/lots', {
+    deliveryId,
+    nww: '50000',
+    h2oPct: '46',
+    deliveryDate: '2019-03-05',
+    storageLocationId: 'sloc_hedgile_hk_main',
+    elements: [{ element: 'Ni', percentage: '40' }],
+  });
+  return { contractId, itemId, callOffId, deliveryId, lotId };
+}

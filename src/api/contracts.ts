@@ -1,7 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import {
-  ContractInputError,
   createContract,
   getContract,
   listContractItems,
@@ -14,31 +13,14 @@ import { directionSchema } from '../contracts/contracts.js';
 import { listActiveReferences } from '../master-data/references.server.js';
 import { getTestMode } from '../posting/test-mode.server.js';
 import { postingDateSchema } from '../posting/dates.js';
-import { badRequest, notFound } from '../server/http.js';
+import { guardedWrite as guarded, readBody } from '../deliveries/api-support.js';
+import { notFound } from '../server/http.js';
 import { parseQuery } from '../server/validate.js';
 import type { AppEnv } from '../server/types.js';
 
 const api = new Hono<AppEnv>();
 
 const listQuery = z.object({ direction: directionSchema.optional() });
-
-async function readBody(c: { req: { json(): Promise<unknown> } }): Promise<unknown> {
-  try {
-    return await c.req.json();
-  } catch {
-    return undefined;
-  }
-}
-
-/** Run a contract write; a partner, material or reference that is not the organisation's is a 400. */
-async function guarded<T>(work: () => Promise<T>): Promise<T> {
-  try {
-    return await work();
-  } catch (error) {
-    if (error instanceof ContractInputError) badRequest(error.field, error.message);
-    throw error;
-  }
-}
 
 api.get('/', async (c) => {
   const { direction } = parseQuery(c, listQuery);

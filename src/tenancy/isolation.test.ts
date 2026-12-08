@@ -98,6 +98,19 @@ import {
 } from '../contracts/contracts.server';
 import { sampleContract } from '../contracts/test-support';
 import {
+  createAnalysis,
+  createCertificate,
+  createInspectionLot,
+  getActiveQuality,
+  getAnalysis,
+  getCertificate,
+  getInspectionLot,
+  listAnalyses,
+  listCertificates,
+  listInspectionLots,
+  QualityInputError,
+} from '../quality/analysis.server';
+import {
   createCallOff,
   createDelivery,
   createLot,
@@ -505,5 +518,81 @@ describe('AC6 organisation isolation', () => {
       )
     ).rejects.toBeInstanceOf(DeliveryInputError);
     expect(await getContractTotals(hedgile, contractId)).toMatchObject({ lots: 1, nwwKg: '1000' });
+  });
+
+  it('AC6 inspection lots, analyses and certificates: another organisation sees and extends none of them', async () => {
+    const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');
+    const itemId = (await listContractItems(hedgile, contractId))[0]?.id ?? '';
+    const callOffId = await createCallOff(
+      hedgile,
+      { contractId, itemId, quantity: '10', unit: 'mt', callOffDate: '2026-12-08' },
+      '2026-12-08'
+    );
+    const deliveryId = await createDelivery(
+      hedgile,
+      { callOffId, deliveryDate: '2026-12-08' },
+      '2026-12-08'
+    );
+    const lotId = await createLot(
+      hedgile,
+      { deliveryId, nww: '1000', h2oPct: '10', deliveryDate: '2026-12-08' },
+      '2026-12-08'
+    );
+    const inspectionLotId = await createInspectionLot(
+      hedgile,
+      { deliveryId, lotId, inspector: 'SGS', inspectionDate: '2026-12-08' },
+      '2026-12-08'
+    );
+    const analysisId = await createAnalysis(
+      hedgile,
+      {
+        lotId,
+        stageId: 'qs_fa',
+        analysisDate: '2026-12-08',
+        elements: [{ element: 'Ni', percentage: '40', basis: 'NDW' }],
+      },
+      '2026-12-08'
+    );
+    const certificateId = await createCertificate(
+      hedgile,
+      { inspectionLotId, lotId, analysisId, kind: 'COA', issuer: 'SGS', issuedDate: '2026-12-08' },
+      '2026-12-08'
+    );
+    expect((await getActiveQuality(hedgile, lotId))?.stage?.code).toBe('FA');
+    expect(await listInspectionLots(other)).toEqual([]);
+    expect(await listAnalyses(other)).toEqual([]);
+    expect(await listAnalyses(other, { lotId })).toEqual([]);
+    expect(await listCertificates(other)).toEqual([]);
+    expect(await getInspectionLot(other, inspectionLotId)).toBeNull();
+    expect(await getAnalysis(other, analysisId)).toBeNull();
+    expect(await getCertificate(other, certificateId)).toBeNull();
+    expect(await getActiveQuality(other, lotId)).toBeNull();
+    await expect(
+      createInspectionLot(
+        other,
+        { deliveryId, inspector: 'X', inspectionDate: '2026-12-08' },
+        '2026-12-08'
+      )
+    ).rejects.toBeInstanceOf(QualityInputError);
+    await expect(
+      createAnalysis(
+        other,
+        {
+          lotId,
+          stageId: 'qs_pa',
+          analysisDate: '2026-12-08',
+          elements: [{ element: 'Ni', percentage: '1', basis: 'NDW' }],
+        },
+        '2026-12-08'
+      )
+    ).rejects.toBeInstanceOf(QualityInputError);
+    await expect(
+      createCertificate(
+        other,
+        { inspectionLotId, lotId, kind: 'COA', issuer: 'X', issuedDate: '2026-12-08' },
+        '2026-12-08'
+      )
+    ).rejects.toBeInstanceOf(QualityInputError);
+    expect(await listAnalyses(hedgile, { lotId })).toHaveLength(1);
   });
 });

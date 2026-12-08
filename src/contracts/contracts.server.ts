@@ -1,3 +1,4 @@
+import { FieldInputError } from './input-error.js';
 import { auditStatement } from '../db/audit.js';
 import { sql, type Statement } from '../db/client.js';
 import { newId } from '../db/ids.js';
@@ -24,12 +25,9 @@ import {
 export { contractInput };
 
 /** A reference in the contract (partner, material, metal reference) is not in this organisation. */
-export class ContractInputError extends Error {
-  constructor(
-    readonly field: string,
-    message: string
-  ) {
-    super(message);
+export class ContractInputError extends FieldInputError {
+  constructor(field: string, message: string) {
+    super(field, message);
     this.name = 'ContractInputError';
   }
 }

@@ -3,7 +3,7 @@ import { postingDateSchema } from '../posting/dates.js';
 import { getTestMode } from '../posting/test-mode.server.js';
 import { badRequest } from '../server/http.js';
 import type { Tenant } from '../tenancy/tenant.js';
-import { DeliveryInputError } from './deliveries.server.js';
+import { FieldInputError } from '../contracts/input-error.js';
 
 /** The JSON body of a request, or undefined when it is not JSON. */
 export async function readBody(c: { req: { json(): Promise<unknown> } }): Promise<unknown> {
@@ -27,7 +27,7 @@ export async function guardedWrite<T>(work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (error) {
-    if (error instanceof DeliveryInputError) badRequest(error.field, error.message);
+    if (error instanceof FieldInputError) badRequest(error.field, error.message);
     throw error;
   }
 }

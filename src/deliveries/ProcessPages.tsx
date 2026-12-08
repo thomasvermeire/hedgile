@@ -15,12 +15,12 @@ import type { ContractWithItems } from './route';
 
 type Errors = Partial<Record<string, string>>;
 
-function useErrors(): Errors {
+export function useErrors(): Errors {
   const result = useActionData<{ errors?: Errors } | undefined>();
   return result?.errors ?? {};
 }
 
-function Heading({ direction, title }: { direction: Direction; title: string }) {
+export function Heading({ direction, title }: { direction: Direction; title: string }) {
   return (
     <>
       <p className="breadcrumb">Process / {direction === 'purchase' ? 'Purchasing' : 'Sales'}</p>
@@ -29,7 +29,7 @@ function Heading({ direction, title }: { direction: Direction; title: string }) 
   );
 }
 
-function Select({
+export function Select({
   label,
   name,
   options,
@@ -60,7 +60,7 @@ function Select({
   );
 }
 
-function SubmitButton({ label }: { label: string }) {
+export function SubmitButton({ label }: { label: string }) {
   const busy = useNavigation().state === 'submitting';
   return (
     <button type="submit" className="button button--primary" disabled={busy}>
@@ -69,7 +69,7 @@ function SubmitButton({ label }: { label: string }) {
   );
 }
 
-function useTestMode(): boolean {
+export function useTestMode(): boolean {
   return useOutletContext<SessionInfo | undefined>()?.testMode ?? false;
 }
 

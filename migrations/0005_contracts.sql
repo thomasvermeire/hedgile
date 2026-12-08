@@ -192,3 +192,71 @@ CREATE TABLE lot_elements (
   UNIQUE (lot_id, element)
 );
 CREATE INDEX lot_elements_lot ON lot_elements (organisation_id, lot_id, sort_order);
+
+-- Item 3: quality. Inspection lots (per delivery, optionally one lot), analyses per lot and quality
+-- stage with every element, and certificates linked to an inspection lot and a lot.
+-- The active quality of a lot is its FA analysis if present, else PA, else TA.
+
+CREATE TABLE inspection_lots (
+  id TEXT PRIMARY KEY,
+  organisation_id TEXT NOT NULL REFERENCES organisations (id) ON DELETE CASCADE,
+  contract_id TEXT NOT NULL REFERENCES contracts (id) ON DELETE CASCADE,
+  delivery_id TEXT NOT NULL REFERENCES deliveries (id) ON DELETE CASCADE,
+  lot_id TEXT REFERENCES lots (id) ON DELETE CASCADE, -- NULL: the whole delivery is inspected
+  number TEXT NOT NULL, -- IL000001
+  inspector TEXT NOT NULL,
+  inspection_date TEXT NOT NULL,
+  system_date TEXT NOT NULL DEFAULT now_iso(),
+  posting_date TEXT NOT NULL,
+  created_by TEXT REFERENCES users (id),
+  UNIQUE (organisation_id, number)
+);
+CREATE INDEX inspection_lots_delivery ON inspection_lots (organisation_id, delivery_id);
+
+-- One analysis per lot and stage; its elements (H2O on NWW, metals on NDW, as the typical analysis).
+CREATE TABLE analyses (
+  id TEXT PRIMARY KEY,
+  organisation_id TEXT NOT NULL REFERENCES organisations (id) ON DELETE CASCADE,
+  contract_id TEXT NOT NULL REFERENCES contracts (id) ON DELETE CASCADE,
+  lot_id TEXT NOT NULL REFERENCES lots (id) ON DELETE CASCADE,
+  stage_id TEXT NOT NULL REFERENCES quality_stages (id),
+  inspection_lot_id TEXT REFERENCES inspection_lots (id) ON DELETE SET NULL,
+  analysis_date TEXT NOT NULL,
+  system_date TEXT NOT NULL DEFAULT now_iso(),
+  posting_date TEXT NOT NULL,
+  created_by TEXT REFERENCES users (id),
+  UNIQUE (lot_id, stage_id)
+);
+CREATE INDEX analyses_lot ON analyses (organisation_id, lot_id);
+CREATE INDEX analyses_contract ON analyses (organisation_id, contract_id);
+
+CREATE TABLE analysis_elements (
+  id TEXT PRIMARY KEY,
+  organisation_id TEXT NOT NULL REFERENCES organisations (id) ON DELETE CASCADE,
+  analysis_id TEXT NOT NULL REFERENCES analyses (id) ON DELETE CASCADE,
+  element TEXT NOT NULL,
+  percentage NUMERIC(9, 5) NOT NULL CHECK (percentage >= 0 AND percentage <= 100),
+  basis TEXT NOT NULL CHECK (basis IN ('NWW', 'NDW')),
+  sort_order INTEGER NOT NULL,
+  UNIQUE (analysis_id, element)
+);
+CREATE INDEX analysis_elements_analysis ON analysis_elements (organisation_id, analysis_id, sort_order);
+
+CREATE TABLE certificates (
+  id TEXT PRIMARY KEY,
+  organisation_id TEXT NOT NULL REFERENCES organisations (id) ON DELETE CASCADE,
+  contract_id TEXT NOT NULL REFERENCES contracts (id) ON DELETE CASCADE,
+  inspection_lot_id TEXT NOT NULL REFERENCES inspection_lots (id) ON DELETE CASCADE,
+  lot_id TEXT NOT NULL REFERENCES lots (id) ON DELETE CASCADE,
+  analysis_id TEXT REFERENCES analyses (id) ON DELETE SET NULL,
+  number TEXT NOT NULL, -- CE000001
+  kind TEXT NOT NULL CHECK (kind IN ('COA', 'COI')), -- certificate of analysis / of inspection
+  issuer TEXT NOT NULL,
+  issued_date TEXT NOT NULL,
+  system_date TEXT NOT NULL DEFAULT now_iso(),
+  posting_date TEXT NOT NULL,
+  created_by TEXT REFERENCES users (id),
+  UNIQUE (organisation_id, number)
+);
+CREATE INDEX certificates_lot ON certificates (organisation_id, lot_id);
+CREATE INDEX certificates_inspection_lot ON certificates (organisation_id, inspection_lot_id);

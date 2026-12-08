@@ -104,6 +104,18 @@ export const routes: RouteObject[] = [
             ...page(() => import('../routes/process.deliveries')),
           },
           { path: 'process/:side/lots', ...page(() => import('../routes/process.lots')) },
+          {
+            path: 'process/quality/inspection-lots',
+            ...page(() => import('../routes/process.quality.inspection-lots')),
+          },
+          {
+            path: 'process/quality/analysis',
+            ...page(() => import('../routes/process.quality.analysis')),
+          },
+          {
+            path: 'process/quality/certificates-of-analysis',
+            ...page(() => import('../routes/process.quality.certificates')),
+          },
           { path: 'laimon/drafts/:draftId', ...page(() => import('../routes/laimon.draft')) },
           { path: 'releases', ...page(() => import('../routes/releases')) },
           { path: '*', ...page(() => import('../routes/module-placeholder')) },

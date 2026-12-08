@@ -1,11 +1,14 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { ZodError } from 'zod';
+import analyses from '../api/analyses.js';
 import attachments from '../api/attachments.js';
 import books from '../api/books.js';
 import callOffs from '../api/call-offs.js';
+import certificates from '../api/certificates.js';
 import contracts from '../api/contracts.js';
 import deliveries from '../api/deliveries.js';
+import inspectionLots from '../api/inspection-lots.js';
 import lots from '../api/lots.js';
 import calendars from '../api/calendars.js';
 import companies from '../api/companies.js';
@@ -69,6 +72,9 @@ function apiApp(): Hono<AppEnv> {
   api.route('/call-offs', callOffs);
   api.route('/deliveries', deliveries);
   api.route('/lots', lots);
+  api.route('/inspection-lots', inspectionLots);
+  api.route('/analyses', analyses);
+  api.route('/certificates', certificates);
   api.route('/market-data', marketData);
   api.route('/laimon', laimon);
   api.route('/provenance', provenance);

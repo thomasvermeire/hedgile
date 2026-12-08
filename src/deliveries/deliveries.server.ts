@@ -1,3 +1,4 @@
+import { FieldInputError } from '../contracts/input-error.js';
 import { auditStatement } from '../db/audit.js';
 import { sql, type Statement } from '../db/client.js';
 import { newId } from '../db/ids.js';
@@ -20,12 +21,9 @@ import {
 } from './deliveries.js';
 
 /** A contract, call-off, delivery, item or location in the input is not this organisation's (or is closed). */
-export class DeliveryInputError extends Error {
-  constructor(
-    readonly field: string,
-    message: string
-  ) {
-    super(message);
+export class DeliveryInputError extends FieldInputError {
+  constructor(field: string, message: string) {
+    super(field, message);
     this.name = 'DeliveryInputError';
   }
 }
