@@ -195,6 +195,8 @@ import {
 import { draftMemo, getPipeline } from '../strategic/memo.server';
 import { listEligibleLots, StrategicInputError } from '../strategic/eligible.server';
 import { makeLot } from '../strategic/test-support';
+import { listAccess, setDisabled } from '../access/access.server';
+import { listRecentChanges } from '../access/changes.server';
 import { sql } from '../db/client';
 import { createTestDb, runSqlFile, type TestDb } from '../test/db';
 import { createTestR2 } from '../test/r2';
@@ -462,6 +464,33 @@ describe('AC6 organisation isolation', () => {
     await setTestMode(hedgile, true);
     await setTestMode(other, false);
     expect(await getTestMode(hedgile)).toBe(true);
+  });
+
+  it("AC6 another organisation cannot see Hedgile's people in Settings > Access", async () => {
+    const mine = await listAccess(hedgile, { configuredAdminEmail: undefined });
+    expect(mine.people.map((p) => p.email)).toEqual(['h@x.test']);
+    const theirs = await listAccess(other, { configuredAdminEmail: undefined });
+    expect(theirs.people.map((p) => p.email)).toEqual(['r@x.test']);
+    expect(theirs.pending).toEqual([]);
+  });
+
+  it("AC6 another organisation cannot change or disable Hedgile's people", async () => {
+    expect(await changeRole(other, 'mem_u_h', 'user')).toBe(false);
+    expect(await setDisabled(other, 'mem_u_h', true, { configuredAdminEmail: undefined })).toBe(
+      false
+    );
+    const row = await db.first<{ role: string; disabledAt: string | null }>(
+      `SELECT m.role, u.disabled_at AS "disabledAt" FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.id = 'mem_u_h'`
+    );
+    expect(row).toEqual({ role: 'admin', disabledAt: null });
+  });
+
+  it("AC6 another organisation cannot read Hedgile's recent changes", async () => {
+    await setTestMode(hedgile, true);
+    expect((await listRecentChanges(hedgile)).map((c) => c.action)).toEqual([
+      'organisation.test_mode_changed',
+    ]);
+    expect(await listRecentChanges(other)).toEqual([]);
   });
 
   it("AC6 another organisation cannot read or change Hedgile's parameters", async () => {

@@ -59,6 +59,11 @@ export const routes: RouteObject[] = [
               { path: 'connections', ...page(() => import('../routes/settings.connections')) },
               { path: 'ledgers', ...page(() => import('../routes/settings.ledgers')) },
               { path: 'valuation', ...page(() => import('../routes/settings.valuation')) },
+              { path: 'access', ...page(() => import('../routes/settings.access')) },
+              {
+                path: 'recent-changes',
+                ...page(() => import('../routes/settings.recent-changes')),
+              },
             ],
           },
           { path: 'account', ...page(() => import('../routes/account')) },

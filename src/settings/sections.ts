@@ -6,6 +6,8 @@ export interface SettingsSection {
   path: string;
   label: string;
   locked?: boolean;
+  /** Neither listed nor served to members (the API answers 403 too). */
+  adminOnly?: boolean;
 }
 
 export const settingsSections: SettingsSection[] = [
@@ -20,4 +22,6 @@ export const settingsSections: SettingsSection[] = [
   { path: 'connections', label: 'Connections', locked: true },
   { path: 'ledgers', label: 'Ledgers', locked: true },
   { path: 'valuation', label: 'Valuation & result recognition', locked: true },
+  { path: 'access', label: 'Access', adminOnly: true },
+  { path: 'recent-changes', label: 'Recent changes', adminOnly: true },
 ];

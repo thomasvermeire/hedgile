@@ -15,6 +15,7 @@ export async function getTestMode(tenant: Tenant): Promise<boolean> {
 /** Admin only; the change is written to the audit trail in the same batch. */
 export async function setTestMode(tenant: Tenant, testMode: boolean): Promise<void> {
   requireAdmin(tenant);
+  const previousTestMode = await getTestMode(tenant);
   await tenant.db.batch([
     sql('UPDATE organisations SET test_mode = $1 WHERE id = $2', testMode, tenant.organisationId),
     auditStatement({
@@ -23,7 +24,7 @@ export async function setTestMode(tenant: Tenant, testMode: boolean): Promise<vo
       action: 'organisation.test_mode_changed',
       objectType: 'organisation',
       objectId: tenant.organisationId,
-      details: { testMode },
+      details: { testMode, previousTestMode },
     }),
   ]);
 }

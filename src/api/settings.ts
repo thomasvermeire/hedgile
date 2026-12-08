@@ -4,6 +4,7 @@ import { notFound, badRequest } from '../server/http.js';
 import type { AppEnv } from '../server/types.js';
 import { parseJson } from '../server/validate.js';
 import {
+  AccessGuardError,
   changeRole,
   getOrganisation,
   inviteMember,
@@ -60,9 +61,14 @@ api.post('/members', async (c) => {
 api.patch('/members/:id', async (c) => {
   const { role } = await parseJson(c, roleInput);
   try {
-    if (!(await changeRole(c.var.tenant, c.req.param('id'), role))) throw notFound();
+    const configuredAdminEmail = c.var.config.BOOTSTRAP_ADMIN_EMAIL;
+    if (!(await changeRole(c.var.tenant, c.req.param('id'), role, { configuredAdminEmail }))) {
+      throw notFound();
+    }
   } catch (error) {
-    if (error instanceof LastAdminError) badRequest('role', error.message);
+    if (error instanceof LastAdminError || error instanceof AccessGuardError) {
+      badRequest('role', error.message);
+    }
     throw error;
   }
   return c.json({ ok: true });
@@ -71,9 +77,14 @@ api.patch('/members/:id', async (c) => {
 /** Admin only. Removes a member or withdraws an invitation; the last admin cannot be removed. */
 api.delete('/members/:id', async (c) => {
   try {
-    if (!(await removeMember(c.var.tenant, c.req.param('id')))) throw notFound();
+    const configuredAdminEmail = c.var.config.BOOTSTRAP_ADMIN_EMAIL;
+    if (!(await removeMember(c.var.tenant, c.req.param('id'), { configuredAdminEmail }))) {
+      throw notFound();
+    }
   } catch (error) {
-    if (error instanceof LastAdminError) badRequest('role', error.message);
+    if (error instanceof LastAdminError || error instanceof AccessGuardError) {
+      badRequest('role', error.message);
+    }
     throw error;
   }
   return c.json({ ok: true });

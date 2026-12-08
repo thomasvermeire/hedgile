@@ -1645,3 +1645,22 @@ a.topbar__user:hover {
   font-style: italic;
   border-bottom-style: dashed;
 }
+
+/* Settings > Access and Recent changes */
+.access-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+.access-table th,
+.access-table td {
+  padding: 6px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--border, #d8dee4);
+  vertical-align: top;
+}
+.access-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
