@@ -1915,3 +1915,90 @@ a.topbar__user:hover {
   padding: 0;
   font-size: 0.9rem;
 }
+
+/* Companies: full-width card with grouped fields. Values wrap at word boundaries only. */
+.company-card__head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.company-card__title {
+  flex: 1;
+  min-width: 0;
+}
+.company-card__title h2,
+.company-card__title p {
+  margin: 0;
+}
+.company-card__initials {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--brand);
+  color: #fff;
+  font-weight: 800;
+}
+.company-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 20px 32px;
+  margin-top: 16px;
+}
+.company-group__title {
+  margin: 0 0 8px;
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--brand-strong);
+}
+.company-group__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px 16px;
+  margin: 0;
+}
+.company-group__grid .detail {
+  display: block;
+  min-width: 0;
+}
+.company-group__grid .detail dt {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.company-group__grid .detail dd {
+  margin: 0;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.badge--fixed,
+.badge--default {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.icon-button--small {
+  width: 24px;
+  height: 24px;
+}
+@media (max-width: 600px) {
+  .company-groups,
+  .company-group__grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.company-address {
+  display: flex;
+  flex-direction: column;
+  font-style: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+}
