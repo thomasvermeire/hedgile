@@ -71,6 +71,14 @@ export const routes: RouteObject[] = [
             ...page(() => import('../routes/master-data.materials')),
           },
           {
+            path: 'master-data/vendors',
+            ...page(() => import('../routes/master-data.vendors')),
+          },
+          {
+            path: 'master-data/customers',
+            ...page(() => import('../routes/master-data.customers')),
+          },
+          {
             path: 'market-data/metals/:referenceId',
             ...page(() => import('../routes/market-data.metal')),
           },

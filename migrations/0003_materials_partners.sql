@@ -39,3 +39,26 @@ CREATE TABLE material_typical_analysis (
   UNIQUE (material_id, element)
 );
 CREATE INDEX material_typical_analysis_material ON material_typical_analysis (organisation_id, material_id, sort_order);
+
+-- Business partners: vendors and customers. `id` is stable and what contracts reference;
+-- `number` (V000001, C000001) is the readable number, unique per organisation and role.
+CREATE TABLE business_partners (
+  id TEXT PRIMARY KEY,
+  organisation_id TEXT NOT NULL REFERENCES organisations (id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('vendor', 'customer')),
+  number TEXT NOT NULL,
+  name TEXT NOT NULL,
+  address_line_1 TEXT,
+  address_line_2 TEXT,
+  city TEXT,
+  postal_code TEXT,
+  country TEXT, -- ISO 3166-1 alpha-2
+  contact_person TEXT,
+  contact_email TEXT,
+  contact_phone TEXT,
+  vat_number TEXT,
+  created_at TEXT NOT NULL DEFAULT now_iso(),
+  updated_at TEXT NOT NULL DEFAULT now_iso(),
+  UNIQUE (organisation_id, role, number)
+);
+CREATE INDEX business_partners_org ON business_partners (organisation_id, role, number);

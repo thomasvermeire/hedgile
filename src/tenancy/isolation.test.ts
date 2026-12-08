@@ -10,6 +10,14 @@ import {
   setBaseUnits,
   updatePeriod,
 } from '../books/books.server';
+import {
+  createPartner,
+  getPartner,
+  listPartners,
+  partnerInput,
+  pickPartner,
+  updatePartner,
+} from '../partners/partners.server';
 import { getAttachment, listAttachments } from '../master-data/attachments.server';
 import {
   createCompany,
@@ -182,17 +190,8 @@ describe('AC6 organisation isolation', () => {
   });
 
   it('AC6 another organisation cannot read the typical analysis of a material', async () => {
-    const id = await createMaterial(
-      hedgile,
-      materialInput.parse({
-        code: 'M-0001',
-        name: 'Intermediate',
-        metal: 'Nickel',
-        payableMetals: ['Ni', 'Co'],
-        typicalAnalysis: [{ element: 'Ni', percentage: '40', basis: 'NDW' }],
-      })
-    );
-    expect((await getMaterial(hedgile, id))?.typicalAnalysis).toHaveLength(1);
+    const id = 'mat_m0001';
+    expect((await getMaterial(hedgile, id))?.typicalAnalysis).toHaveLength(3);
     expect(await getMaterial(other, id)).toBeNull();
     expect(await defaultQualityFromTypicalAnalysis(other, id)).toBeNull();
     expect(await listTypicalAnalyses(other)).toEqual({});
@@ -204,7 +203,25 @@ describe('AC6 organisation isolation', () => {
         materialInput.parse({ code: 'M-0001', name: 'Taken', metal: 'Nickel' })
       )
     ).toBe(false);
-    expect((await getMaterial(hedgile, id))?.typicalAnalysis).toHaveLength(1);
+    expect((await getMaterial(hedgile, id))?.typicalAnalysis).toHaveLength(3);
+  });
+
+  it('AC6 another organisation cannot read, pick or change Hedgile vendors and customers', async () => {
+    expect(await listPartners(hedgile)).toHaveLength(2);
+    expect(await listPartners(other)).toEqual([]);
+    expect(await listPartners(other, { role: 'vendor' })).toEqual([]);
+    expect(await getPartner(other, 'bp_glencore')).toBeNull();
+    expect(await pickPartner(other, 'bp_glencore', 'vendor')).toBeNull();
+    expect(await updatePartner(other, 'bp_glencore', partnerInput.parse({ name: 'Taken' }))).toBe(
+      false
+    );
+    expect((await getPartner(hedgile, 'bp_glencore'))?.name).toBe('Glencore International AG');
+    const id = await createPartner(other, 'vendor', partnerInput.parse({ name: 'Rival vendor' }));
+    expect((await getPartner(other, id))?.number).toBe('V000001');
+    expect((await listPartners(hedgile, { role: 'vendor' })).map((p) => p.number)).toEqual([
+      'V000001',
+    ]);
+    expect(await getPartner(hedgile, id)).toBeNull();
   });
 
   it("AC6 another organisation cannot read or change Hedgile's test mode", async () => {
