@@ -186,3 +186,38 @@ describe('New certificate form on demand', () => {
     expect(screen.queryByRole('heading', { name: 'New certificate' })).toBeNull();
   });
 });
+
+describe('New certificate field order', () => {
+  function controls() {
+    renderAt(
+      <CertificatesPage certificates={[]} lots={[]} inspectionLots={[]} analyses={[]} />,
+      '/?new'
+    );
+    const form = screen.getByRole('heading', { name: 'New certificate' }).closest('form');
+    return Array.from(
+      form?.querySelectorAll<HTMLElement>('input:not([type="hidden"]), select, button') ?? []
+    );
+  }
+
+  it('AC1: Issuer comes directly after Kind', () => {
+    const names = controls().map((el) => el.getAttribute('name'));
+    expect(names.indexOf('issuer')).toBe(names.indexOf('kind') + 1);
+    expect(names.slice(0, 5)).toEqual(['kind', 'issuer', 'inspectionLotId', 'lotId', 'analysisId']);
+  });
+
+  it('AC2: tab order follows the visual order (DOM order, no positive tabIndex)', () => {
+    const els = controls();
+    expect(els.every((el) => el.tabIndex <= 0)).toBe(true);
+    expect(els.map((el) => el.getAttribute('name') ?? el.textContent)).toEqual([
+      'kind',
+      'issuer',
+      'inspectionLotId',
+      'lotId',
+      'analysisId',
+      'issuedDate',
+      'postingDate',
+      'Save certificate',
+      'Cancel',
+    ]);
+  });
+});

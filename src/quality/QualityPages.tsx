@@ -267,6 +267,7 @@ export function CertificatesPage({
             error={errors.kind}
             options={certificateKinds.map((k) => ({ value: k, label: certificateKindLabels[k] }))}
           />
+          <Field label="Issuer" name="issuer" error={errors.issuer} required />
           <Select
             label="Inspection lot"
             name="inspectionLotId"
@@ -283,7 +284,6 @@ export function CertificatesPage({
               label: `${a.lotNumber} · ${a.stageCode}`,
             }))}
           />
-          <Field label="Issuer" name="issuer" error={errors.issuer} required />
           <Field
             label="Issued"
             name="issuedDate"
