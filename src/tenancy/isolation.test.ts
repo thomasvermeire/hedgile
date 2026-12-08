@@ -86,6 +86,17 @@ import {
 import { buildDownload, uploadPrices } from '../prices/upload.server';
 import { addManualPrice, getPricePage, nextOpenDate, priceOn } from '../prices/prices.server';
 import { getProvenance, provenanceStatement } from '../provenance/provenance.server';
+import {
+  ContractInputError,
+  createContract,
+  getContract,
+  listContractItems,
+  listContracts,
+  listPricingConditions,
+  listPricingLines,
+  updateContract,
+} from '../contracts/contracts.server';
+import { sampleContract } from '../contracts/test-support';
 import { sql } from '../db/client';
 import { createTestDb, runSqlFile, type TestDb } from '../test/db';
 import { createTestR2 } from '../test/r2';
@@ -413,5 +424,21 @@ describe('AC6 organisation isolation', () => {
     await addQualityStage(other, newStageInput.parse({ code: 'TA', name: 'Their TA' }));
     expect((await listQualityStages(other)).map((s) => s.name)).toEqual(['Their TA']);
     expect(await listQualityStages(hedgile)).toHaveLength(8);
+  });
+  it('AC6 contracts: another organisation sees, changes and uses none of them', async () => {
+    const id = await createContract(hedgile, sampleContract(), '2026-12-08');
+    expect(await listContracts(hedgile)).toHaveLength(1);
+    expect((await listContractItems(hedgile, id))[0]?.pricing).toHaveLength(2);
+    expect(await listContracts(other)).toEqual([]);
+    expect(await getContract(other, id)).toBeNull();
+    expect(await listContractItems(other, id)).toEqual([]);
+    expect(await listPricingConditions(other, id)).toEqual([]);
+    expect(await listPricingLines(other, id)).toEqual([]);
+    expect(await updateContract(other, id, sampleContract())).toBe(false);
+    // Hedgile's partner, material and metal references cannot be used from the other organisation.
+    await expect(createContract(other, sampleContract(), '2026-12-08')).rejects.toBeInstanceOf(
+      ContractInputError
+    );
+    expect((await getContract(hedgile, id))?.items).toHaveLength(1);
   });
 });

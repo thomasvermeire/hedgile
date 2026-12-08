@@ -1,0 +1,126 @@
+-- F9: process objects. Item 1: purchase and sales contracts with items and pricing conditions,
+-- and the pricing lines created from them (what the hedging engine reads).
+-- Quantities and percentages are exact decimals (read with ::text); dates are ISO text.
+
+CREATE TABLE contracts (
+  id TEXT PRIMARY KEY,
+  organisation_id TEXT NOT NULL REFERENCES organisations (id) ON DELETE CASCADE,
+  direction TEXT NOT NULL CHECK (direction IN ('purchase', 'sales')),
+  number TEXT NOT NULL, -- PC000001 (purchase), SC000001 (sales)
+  partner_id TEXT NOT NULL REFERENCES business_partners (id), -- a vendor for purchase, a customer for sales
+  start_date TEXT NOT NULL,
+  end_date TEXT NOT NULL,
+  currency TEXT NOT NULL,
+  provisional_pct NUMERIC(9, 5) NOT NULL DEFAULT 90 CHECK (provisional_pct >= 0 AND provisional_pct <= 100),
+  fixed_costs NUMERIC(20, 5) CHECK (fixed_costs IS NULL OR fixed_costs >= 0), -- per contract, in `currency`
+  freight_reimbursement NUMERIC(20, 5) CHECK (freight_reimbursement IS NULL OR freight_reimbursement >= 0),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+  system_date TEXT NOT NULL DEFAULT now_iso(),
+  posting_date TEXT NOT NULL,
+  created_by TEXT REFERENCES users (id),
+  updated_at TEXT NOT NULL DEFAULT now_iso(),
+  UNIQUE (organisation_id, number),
+  CHECK (end_date >= start_date)
+);
+CREATE INDEX contracts_org ON contracts (organisation_id, direction, number);
+
+-- Charges per wet metric ton (WMT): S&H, TC, ... one line per code.
+CREATE TABLE contract_charges (
+  id TEXT PRIMARY KEY,
+  organisation_id TEXT NOT NULL REFERENCES organisations (id) ON DELETE CASCADE,
+  contract_id TEXT NOT NULL REFERENCES contracts (id) ON DELETE CASCADE,
+  code TEXT NOT NULL,
+  description TEXT,
+  amount_per_wmt NUMERIC(20, 5) NOT NULL CHECK (amount_per_wmt >= 0),
+  sort_order INTEGER NOT NULL,
+  UNIQUE (contract_id, code)
+);
+CREATE INDEX contract_charges_contract ON contract_charges (organisation_id, contract_id, sort_order);
+
+-- What one delivery may hold at most per container type (e.g. 80 for QNVU/RNOU, 90 for half height), in WMT.
+CREATE TABLE contract_container_limits (
+  id TEXT PRIMARY KEY,
+  organisation_id TEXT NOT NULL REFERENCES organisations (id) ON DELETE CASCADE,
+  contract_id TEXT NOT NULL REFERENCES contracts (id) ON DELETE CASCADE,
+  container_type TEXT NOT NULL,
+  max_wmt NUMERIC(20, 5) NOT NULL CHECK (max_wmt > 0),
+  sort_order INTEGER NOT NULL,
+  UNIQUE (contract_id, container_type)
+);
+CREATE INDEX contract_container_limits_contract ON contract_container_limits (organisation_id, contract_id, sort_order);
+
+CREATE TABLE contract_items (
+  id TEXT PRIMARY KEY,
+  organisation_id TEXT NOT NULL REFERENCES organisations (id) ON DELETE CASCADE,
+  contract_id TEXT NOT NULL REFERENCES contracts (id) ON DELETE CASCADE,
+  line_no INTEGER NOT NULL,
+  material_id TEXT NOT NULL REFERENCES materials (id),
+  quantity NUMERIC(20, 5) NOT NULL CHECK (quantity > 0),
+  unit TEXT NOT NULL,
+  tolerance_pct NUMERIC(9, 5) NOT NULL DEFAULT 0 CHECK (tolerance_pct >= 0 AND tolerance_pct <= 100), -- +/- of the quantity
+  quality_spec TEXT, -- free text, e.g. "Ni min 98.5%"
+  UNIQUE (contract_id, line_no)
+);
+CREATE INDEX contract_items_contract ON contract_items (organisation_id, contract_id, line_no);
+
+-- The quality the item is bought or sold on, one line per element (starts as the material's typical analysis).
+CREATE TABLE contract_item_quality (
+  id TEXT PRIMARY KEY,
+  organisation_id TEXT NOT NULL REFERENCES organisations (id) ON DELETE CASCADE,
+  item_id TEXT NOT NULL REFERENCES contract_items (id) ON DELETE CASCADE,
+  element TEXT NOT NULL,
+  percentage NUMERIC(9, 5) NOT NULL CHECK (percentage >= 0 AND percentage <= 100),
+  basis TEXT NOT NULL CHECK (basis IN ('NWW', 'NDW')),
+  sort_order INTEGER NOT NULL,
+  UNIQUE (item_id, element)
+);
+CREATE INDEX contract_item_quality_item ON contract_item_quality (organisation_id, item_id, sort_order);
+
+-- Pricing conditions: per metal of an item, which reference prices it, how much is payable and the
+-- quotational period (QP) rule. qp_rule: spot | first_n_business_days | month_average | fixed_month.
+--   spot                    the price on the pricing date
+--   first_n_business_days   the average of the first qp_n business days of the QP month
+--   month_average           the average of the whole QP month
+--   fixed_month             the QP month is qp_month (YYYY-MM)
+-- For every rule but spot and fixed_month the QP month is the delivery month plus qp_offset months
+-- (M = 0, M+1 = 1, ...). `quantity` and `unit` are what is priced under this condition.
+CREATE TABLE contract_pricing_conditions (
+  id TEXT PRIMARY KEY,
+  organisation_id TEXT NOT NULL REFERENCES organisations (id) ON DELETE CASCADE,
+  item_id TEXT NOT NULL REFERENCES contract_items (id) ON DELETE CASCADE,
+  metal_reference_id TEXT NOT NULL REFERENCES metal_references (id),
+  metal TEXT NOT NULL, -- the reference's metal (e.g. Nickel), copied so a line reads on its own
+  payable_pct NUMERIC(9, 5) NOT NULL CHECK (payable_pct >= 0 AND payable_pct <= 100),
+  qp_rule TEXT NOT NULL CHECK (qp_rule IN ('spot', 'first_n_business_days', 'month_average', 'fixed_month')),
+  qp_n INTEGER CHECK (qp_n IS NULL OR qp_n > 0),
+  qp_offset INTEGER CHECK (qp_offset IS NULL OR qp_offset >= 0),
+  qp_month TEXT,
+  quantity NUMERIC(20, 5) NOT NULL CHECK (quantity > 0),
+  unit TEXT NOT NULL,
+  sort_order INTEGER NOT NULL,
+  UNIQUE (item_id, metal_reference_id)
+);
+CREATE INDEX contract_pricing_conditions_item ON contract_pricing_conditions (organisation_id, item_id, sort_order);
+
+-- Pricing lines: one per pricing condition, created and kept in step when the contract is saved.
+-- This is what the hedging engine (F6) reads. A line keeps its id while its condition exists.
+CREATE TABLE pricing_lines (
+  id TEXT PRIMARY KEY,
+  organisation_id TEXT NOT NULL REFERENCES organisations (id) ON DELETE CASCADE,
+  contract_id TEXT NOT NULL REFERENCES contracts (id) ON DELETE CASCADE,
+  item_id TEXT NOT NULL REFERENCES contract_items (id) ON DELETE CASCADE,
+  metal_reference_id TEXT NOT NULL REFERENCES metal_references (id),
+  metal TEXT NOT NULL,
+  payable_pct NUMERIC(9, 5) NOT NULL,
+  qp_rule TEXT NOT NULL,
+  qp_n INTEGER,
+  qp_offset INTEGER,
+  qp_month TEXT,
+  quantity NUMERIC(20, 5) NOT NULL,
+  unit TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'priced')),
+  system_date TEXT NOT NULL DEFAULT now_iso(),
+  posting_date TEXT NOT NULL,
+  UNIQUE (item_id, metal_reference_id)
+);
+CREATE INDEX pricing_lines_contract ON pricing_lines (organisation_id, contract_id);

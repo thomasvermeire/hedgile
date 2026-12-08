@@ -86,6 +86,14 @@ export const routes: RouteObject[] = [
             path: 'market-data/metals/:referenceId',
             ...page(() => import('../routes/market-data.metal')),
           },
+          {
+            path: 'process/purchasing/contracts',
+            ...page(() => import('../routes/process.purchasing.contracts')),
+          },
+          {
+            path: 'process/sales/contracts',
+            ...page(() => import('../routes/process.sales.contracts')),
+          },
           { path: 'laimon/drafts/:draftId', ...page(() => import('../routes/laimon.draft')) },
           { path: 'releases', ...page(() => import('../routes/releases')) },
           { path: '*', ...page(() => import('../routes/module-placeholder')) },

@@ -3,6 +3,7 @@ import { HTTPException } from 'hono/http-exception';
 import { ZodError } from 'zod';
 import attachments from '../api/attachments.js';
 import books from '../api/books.js';
+import contracts from '../api/contracts.js';
 import calendars from '../api/calendars.js';
 import companies from '../api/companies.js';
 import plants from '../api/plants.js';
@@ -61,6 +62,7 @@ function apiApp(): Hono<AppEnv> {
   api.route('/materials', materials);
   api.route('/plants', plants);
   api.route('/partners', partners);
+  api.route('/contracts', contracts);
   api.route('/market-data', marketData);
   api.route('/laimon', laimon);
   api.route('/provenance', provenance);
