@@ -4,6 +4,7 @@ import {
   useSubmit,
   useLoaderData,
   useNavigation,
+  useOutletContext,
   type ActionFunctionArgs,
   type LoaderFunctionArgs,
 } from 'react-router';
@@ -15,6 +16,7 @@ import { RunValuationOffer } from '../prices/RunValuationOffer';
 import { PriceSourceInfo } from '../prices/PriceSourceInfo';
 import { PriceTable } from '../prices/PriceTable';
 import type { PricePage, UploadReport } from '../prices/types';
+import type { SessionInfo } from '../navigation/session';
 import { api } from '../web/api';
 
 const ENTRY_FORM = 'price-entry';
@@ -82,6 +84,7 @@ export default function MetalReference() {
   const actionData = useActionData<typeof action>();
   const navigation = useNavigation();
   const submit = useSubmit();
+  const laimonEnabled = useOutletContext<SessionInfo | undefined>()?.laimonEnabled ?? true;
   const { reference } = page;
   const reviewing =
     navigation.state === 'submitting' ? String(navigation.formData?.get('priceId') ?? '') : null;
@@ -112,6 +115,7 @@ export default function MetalReference() {
           onCorrect: (priceId, value) =>
             submit({ intent: 'correct', priceId, value }, { method: 'post' }),
           onExplain: (priceId) => submit({ intent: 'explain', priceId }, { method: 'post' }),
+          laimonEnabled,
           errors:
             actionData?.kind === 'review' && actionData.priceId
               ? { [actionData.priceId]: Object.values(actionData.errors).join(' ') }

@@ -94,6 +94,20 @@ describe('flagged prices in the price table', () => {
     expect(a.onExplain).toHaveBeenCalledWith('p_2019-01-02');
   });
 
+  it('AC3: without Laimon the Ask Laimon button is hidden, the rule-based text and Accept stay', () => {
+    const review = flagged.review as NonNullable<PriceRow['review']>;
+    render(
+      <PriceTable
+        prices={[{ ...flagged, review: { ...review, explanationSource: 'rules' } }]}
+        unitLabel="USD/t"
+        review={{ ...actions(), laimonEnabled: false }}
+      />
+    );
+    expect(screen.queryByRole('button', { name: 'Ask Laimon again' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Accept 13000.00 USD/t' })).toBeInTheDocument();
+    expect(screen.getByRole('group')).toHaveTextContent('Hedgile:');
+  });
+
   it('AC2: accepted and corrected prices carry a badge and no actions', () => {
     const accepted = row('2019-01-02', '13000.00', {
       ...(flagged.review as NonNullable<PriceRow['review']>),

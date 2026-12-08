@@ -58,7 +58,7 @@ describe('/api/laimon', () => {
     expect((await call(app, env, 'POST', '/api/laimon/chat', { body: {} })).status).toBe(401);
   });
 
-  it('chat answers through the injected fetch', async () => {
+  it('AC2: with the key configured, the chat API answers a question through the (fake) Claude', async () => {
     const urls: string[] = [];
     const { app, env, cookie } = await setup({ fetch: fakeClaude('Hello from Laimon', urls) });
     const res = await call(app, env, 'POST', '/api/laimon/chat', {
@@ -80,13 +80,18 @@ describe('/api/laimon', () => {
     expect(((await res.json()) as { error: string }).error).toBe('invalid');
   });
 
-  it('is 503 when Laimon is off', async () => {
+  it('AC3: is 503 with a user-facing message when Laimon is off', async () => {
     const { app, env, cookie } = await setup({ key: null });
     const chat = await call(app, env, 'POST', '/api/laimon/chat', {
       cookie,
       body: { messages: [{ role: 'user', content: 'Hi' }] },
     });
     expect(chat.status).toBe(503);
+    const { error } = (await chat.clone().json()) as { error: string };
+    expect(error).toBe(
+      "Laimon isn't available yet. You can use Hedgile from Claude instead: see the Claude page."
+    );
+    expect(error).not.toContain('ANTHROPIC_API_KEY');
     const extract = await call(app, env, 'POST', '/api/laimon/extract', {
       cookie,
       body: pdfForm(),
