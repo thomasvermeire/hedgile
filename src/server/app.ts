@@ -47,6 +47,7 @@ import { createLogger } from '../utils/logger.js';
 import mcp, { wellKnown } from '../mcp/mcp.routes.js';
 import health from './health.js';
 import { requireTenant } from './tenant.js';
+import { createLoggingMailer } from '../mail/mailer.js';
 import type { AppEnv, Deps } from './types.js';
 
 /** Zod issues as `{ field: message }` (the first message per field), the shape forms show. */
@@ -63,6 +64,7 @@ const defaultDeps: Deps = {
   db: (env) => neonDb(env.DATABASE_URL),
   fetch: globalThis.fetch.bind(globalThis),
   now: () => new Date(),
+  mailer: createLoggingMailer(),
 };
 
 /** All signed-in JSON APIs, each behind `requireTenant`. */

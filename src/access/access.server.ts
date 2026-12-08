@@ -5,6 +5,7 @@ import {
   AccessGuardError,
   CONFIGURED_ADMIN_MESSAGE,
   ensureAnotherAdmin,
+  removeMember,
 } from '../settings/members.server.js';
 import { requireAdmin, type Tenant } from '../tenancy/tenant.js';
 import type {
@@ -29,6 +30,8 @@ interface Row {
   lastSeenAt: string | null;
   lastSignInAt: string | null;
   disabledAt: string | null;
+  firstName: string | null;
+  lastName: string | null;
 }
 
 function sourceOf(row: Row, organisationId: string, configured: string | undefined): AccessSource {
@@ -56,7 +59,8 @@ export async function listAccess(
     `SELECT m.id AS "membershipId", m.user_id AS "userId", m.email, u.name, m.role,
             m.access_source AS "accessSource", m.created_at AS "createdAt",
             u.last_seen_at AS "lastSeenAt", u.last_sign_in_at AS "lastSignInAt",
-            u.disabled_at AS "disabledAt"
+            u.disabled_at AS "disabledAt",
+            m.invited_first_name AS "firstName", m.invited_last_name AS "lastName"
      FROM memberships m LEFT JOIN users u ON u.id = m.user_id
      WHERE m.organisation_id = $1
      ORDER BY m.email`,
@@ -73,6 +77,8 @@ export async function listAccess(
         role: row.role,
         source,
         invitedAt: row.createdAt,
+        firstName: row.firstName,
+        lastName: row.lastName,
       });
     } else {
       people.push({
@@ -178,4 +184,29 @@ export async function setDisabled(
     ),
   ]);
   return true;
+}
+
+/** The refused-because-it-is-claimed case of `revokeInvitation`. */
+export class InvitationClaimedError extends Error {
+  constructor() {
+    super('This person has already signed in; disable them instead of revoking the invitation');
+    this.name = 'InvitationClaimedError';
+  }
+}
+
+/**
+ * Revoke a pending invitation (admin only): the membership with no user behind it is deleted and
+ * `membership.invitation_withdrawn` is audited in the same batch, so that email can no longer
+ * sign in. A membership somebody already claimed is refused. False when it is not in this
+ * organisation.
+ */
+export async function revokeInvitation(tenant: Tenant, membershipId: string): Promise<boolean> {
+  requireAdmin(tenant);
+  const target = await tenant.db.first<{ userId: string | null }>(
+    'SELECT user_id AS "userId" FROM memberships WHERE organisation_id = $1 AND id = $2',
+    [tenant.organisationId, membershipId]
+  );
+  if (!target) return false;
+  if (target.userId !== null) throw new InvitationClaimedError();
+  return removeMember(tenant, membershipId);
 }

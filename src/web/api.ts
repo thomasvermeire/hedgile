@@ -2,7 +2,7 @@
  * The browser's way to the Hono API under /api. Client loaders and actions use it:
  * - 401: full-page navigation to LaimonID sign-in, coming back to this page (once, however many
  *   calls are answered 401 together).
- * - 400 `{ error: 'invalid', issues }`: `send` returns `{ ok: false, errors }` for the form to show.
+ * - 400 `{ error: 'invalid', issues }` (or a 409 that carries `issues`): `send` returns `{ ok: false, errors }` for the form to show.
  * - any other failure: throws react-router `data(...)` with the status, for the route ErrorBoundary.
  */
 import { data } from 'react-router';
@@ -44,7 +44,10 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<Ap
   const parsed: unknown = text ? JSON.parse(text) : null;
   if (response.ok) return { ok: true, data: parsed as T };
   const err = (parsed ?? {}) as ErrorBody;
-  if (response.status === 400 && err.error === 'invalid') {
+  const isFieldError =
+    (response.status === 400 && err.error === 'invalid') ||
+    (response.status === 409 && err.issues !== undefined);
+  if (isFieldError) {
     return { ok: false, errors: err.issues ?? {} };
   }
   throw data(err.message ?? err.error ?? response.statusText, { status: response.status });
