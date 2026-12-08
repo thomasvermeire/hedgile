@@ -54,6 +54,11 @@ export async function mcpHarness(
     env: { ...provider.settings, LAIMON_ID_AUDIENCE: provider.clientId, ...opts.env },
     ...(opts.now ? { now: opts.now } : {}),
   });
+  return harnessOn(t, provider);
+}
+
+/** The harness on an app that already exists (e.g. one that `setupAppWith({ fetch: provider.fetch, env: provider.settings })` built). */
+export function harnessOn(t: TestApp, provider: FakeLaimonId): McpHarness {
   const db: TestDb = t.db;
   const users = new Map<string, string>();
 
