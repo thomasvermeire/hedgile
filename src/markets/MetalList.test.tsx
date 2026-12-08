@@ -20,6 +20,7 @@ const metals: MetalView[] = [
         name: 'LME Nickel Cash Settlement',
         source: 'LME',
         sourceType: 'upload',
+        priceUnit: 'mt',
         active: true,
       },
     ],

@@ -72,6 +72,8 @@ import {
   stageInput,
   updateQualityStage,
 } from '../quality/stages.server';
+import { buildDownload, uploadPrices } from '../prices/upload.server';
+import { addManualPrice, getPricePage, nextOpenDate, priceOn } from '../prices/prices.server';
 import { getProvenance, provenanceStatement } from '../provenance/provenance.server';
 import { sql } from '../db/client';
 import { createTestDb, runSqlFile, type TestDb } from '../test/db';
@@ -124,6 +126,9 @@ describe('AC6 organisation isolation', () => {
         "INSERT INTO attachments (id, organisation_id, object_type, object_id, r2_key, filename, content_type, size) VALUES ('att_h', 'org_hedgile', 'company', 'co_hedgile_limited', 'k', 'a.pdf', 'application/pdf', 1)"
       ),
       sql(
+        "INSERT INTO prices (id, organisation_id, metal_reference_id, price_date, value, source_type, posting_date) VALUES ('prc_h', 'org_hedgile', 'ref_lme_ni_cash', '2019-01-02', 11.5, 'manual', '2026-12-08')"
+      ),
+      sql(
         "INSERT INTO extraction_drafts (id, organisation_id, user_id, kind, status, r2_key, filename, content_type, size, fields) VALUES ('drf_h', 'org_hedgile', 'u_h', 'company', 'draft', 'k2', 'b.pdf', 'application/pdf', 1, '{}')"
       ),
       provenanceStatement(hedgile, {
@@ -150,6 +155,13 @@ describe('AC6 organisation isolation', () => {
     expect(await getAttachment(hedgile, 'att_h')).not.toBeNull();
     expect(await getDraft(hedgile, 'drf_h')).not.toBeNull();
     expect((await getProvenance(hedgile, 'line', 'l1', 'amount'))?.latest.value).toBe('61500');
+    expect((await getPricePage(hedgile, 'ref_lme_ni_cash'))?.prices.map((p) => p.date)).toContain(
+      '2019-01-02'
+    );
+    expect(await priceOn(hedgile, 'ref_lme_ni_cash', '2019-01-03')).toMatchObject({
+      status: 'LAST_KNOWN',
+      date: '2019-01-02',
+    });
   });
 
   it('AC6 another organisation lists none of it', async () => {
@@ -173,6 +185,9 @@ describe('AC6 organisation isolation', () => {
     expect(await getAttachment(other, 'att_h')).toBeNull();
     expect(await getDraft(other, 'drf_h')).toBeNull();
     expect(await getProvenance(other, 'line', 'l1', 'amount')).toBeNull();
+    expect(await getPricePage(other, 'ref_lme_ni_cash')).toBeNull();
+    expect(await priceOn(other, 'ref_lme_ni_cash', '2018-12-31')).toBeNull();
+    expect(await nextOpenDate(other, 'ref_lme_ni_cash')).toBeNull();
   });
 
   it('AC6 another organisation cannot change it', async () => {
@@ -205,6 +220,35 @@ describe('AC6 organisation isolation', () => {
     expect((await getCompany(hedgile, 'co_hedgile_limited'))?.name).toBe('Hedgile Limited');
     expect((await getMaterial(hedgile, 'mat_ni_cathode'))?.name).toBe('Nickel cathodes');
     expect((await getDraft(hedgile, 'drf_h'))?.status).toBe('draft');
+  });
+
+  it('AC6 another organisation cannot enter a price on a Hedgile reference', async () => {
+    expect(
+      await addManualPrice(other, 'ref_lme_ni_cash', { date: '2019-01-03', value: '11500.25' })
+    ).toBeNull();
+    expect((await getPricePage(hedgile, 'ref_lme_ni_cash'))?.prices.map((p) => p.date)).toContain(
+      '2019-01-02'
+    );
+    expect(await getPricePage(other, 'ref_lme_ni_cash')).toBeNull();
+  });
+
+  it('AC6 another organisation cannot upload or download prices of a Hedgile reference', async () => {
+    const before = (await getPricePage(hedgile, 'ref_lme_ni_cash'))?.prices.length;
+    expect(await buildDownload(other, 'ref_lme_ni_cash')).toBeNull();
+    const csv = 'Date,LME Nickel Cash Settlement (USD/t)\n2019-01-03,11500\n';
+    const bytes = new TextEncoder().encode(csv).buffer as ArrayBuffer;
+    const upload = (t: Tenant, referenceId: string | null) =>
+      uploadPrices(t, createTestR2(), {
+        fileName: 'q.csv',
+        contentType: 'text/csv',
+        bytes,
+        referenceId,
+      });
+    expect(await upload(other, 'ref_lme_ni_cash')).toBeNull();
+    // Without a reference the file's columns are matched among the caller's own references: none.
+    await expect(upload(other, null)).rejects.toThrow('No column of the file matches');
+    expect((await buildDownload(other, null))?.text).toBe('Date\r\n');
+    expect((await getPricePage(hedgile, 'ref_lme_ni_cash'))?.prices.length).toBe(before);
   });
 
   it("AC6 another organisation cannot read or change Hedgile's test mode", async () => {

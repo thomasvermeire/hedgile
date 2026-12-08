@@ -50,7 +50,15 @@ describe('db/reset-demo.sql', () => {
       )?.value
     ).toBe('5');
     expect(await count(db, 'extraction_drafts')).toBe(0);
-    expect(await count(db, 'value_provenance')).toBe(0);
+    // Only the seeded prices have provenance: what the user made during the demo is gone.
+    expect(
+      (
+        await db.first<{ n: number }>(
+          "SELECT COUNT(*)::int AS n FROM value_provenance WHERE organisation_id = 'org_hedgile' AND object_type <> 'price'"
+        )
+      )?.n
+    ).toBe(0);
+    expect(await count(db, 'prices')).toBe(58); // Excel prices 01/11/2018 to 31/12/2018
     expect(await count(db, 'memberships')).toBe(1);
     expect(
       (await db.first<{ name: string }>("SELECT name FROM companies WHERE id = 'c_rival'"))?.name
