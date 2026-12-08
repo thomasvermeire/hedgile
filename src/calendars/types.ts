@@ -14,3 +14,14 @@ export interface ReferenceCalendar extends PublicationCalendar {
   /** The holidays with their names, ascending by date. */
   holidayList: Holiday[];
 }
+
+/** One calendar change from the audit trail (who, when, old and new value in `details`). */
+export interface CalendarChange {
+  id: string;
+  referenceId: string;
+  action: string;
+  at: string;
+  userName: string | null;
+  userEmail: string | null;
+  details: Record<string, unknown> | null;
+}

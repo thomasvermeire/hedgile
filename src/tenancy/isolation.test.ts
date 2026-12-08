@@ -62,6 +62,7 @@ import {
   addHoliday,
   getCalendar,
   holidayInput,
+  listCalendarChanges,
   listCalendars,
   removeHoliday,
   setWeekdays,
@@ -536,6 +537,14 @@ describe('AC6 organisation isolation', () => {
       await addHoliday(other, 'ref_lme_ni_cash', holidayInput.parse({ date: '2019-06-03' }))
     ).toBe(false);
     expect(await removeHoliday(other, 'ref_lme_ni_cash', '2019-01-01')).toBe(false);
+    // Hedgile's change history is its own.
+    await setWeekdays(
+      hedgile,
+      'ref_lme_ni_cash',
+      weekdaysInput.parse({ weekdays: [1, 2, 3, 4, 5] })
+    );
+    expect(await listCalendarChanges(hedgile)).toHaveLength(1);
+    expect(await listCalendarChanges(other)).toEqual([]);
     const lme = await getCalendar(hedgile, 'ref_lme_ni_cash');
     expect(lme?.weekdays).toEqual([1, 2, 3, 4, 5]);
     expect(lme?.holidays).toHaveLength(8);

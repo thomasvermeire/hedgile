@@ -2,14 +2,15 @@ import type { z } from 'zod';
 import { auditStatement } from '../db/audit.js';
 import { sql, type Statement } from '../db/client.js';
 import { newId } from '../db/ids.js';
+import { provenanceStatement } from '../provenance/provenance.server.js';
 import { requireAdmin, type Tenant } from '../tenancy/tenant.js';
 import { weekdaysInput, type HolidayInput } from './inputs.js';
-import type { Holiday, ReferenceCalendar } from './types.js';
-import { parseWeekdays } from './publication-days.js';
+import type { CalendarChange, Holiday, ReferenceCalendar } from './types.js';
+import { parseWeekdays, WEEKDAY_LABELS } from './publication-days.js';
 
 export { holidayInput, weekdaysInput } from './inputs.js';
 export type { HolidayInput } from './inputs.js';
-export type { Holiday, ReferenceCalendar };
+export type { CalendarChange, Holiday, ReferenceCalendar };
 
 export class HolidayExistsError extends Error {
   constructor() {
@@ -79,14 +80,6 @@ export async function getCalendar(
   return calendar ?? null;
 }
 
-async function referenceExists(tenant: Tenant, referenceId: string): Promise<boolean> {
-  const row = await tenant.db.first(
-    'SELECT 1 FROM metal_references WHERE organisation_id = $1 AND id = $2',
-    [tenant.organisationId, referenceId]
-  );
-  return row !== null;
-}
-
 /** Creates the reference's calendar row if it has none yet (inside a batch). */
 function ensureCalendar(tenant: Tenant, referenceId: string): Statement {
   return sql(
@@ -106,7 +99,8 @@ export async function setWeekdays(
   input: z.infer<typeof weekdaysInput>
 ): Promise<boolean> {
   requireAdmin(tenant);
-  if (!(await referenceExists(tenant, referenceId))) return false;
+  const before = await getCalendar(tenant, referenceId);
+  if (!before) return false;
   const weekdays = input.weekdays.join(',');
   await tenant.db.batch([
     ensureCalendar(tenant, referenceId),
@@ -116,16 +110,37 @@ export async function setWeekdays(
       tenant.organisationId,
       referenceId
     ),
+    provenanceStatement(tenant, {
+      objectType: 'metal_reference',
+      objectId: referenceId,
+      field: 'publication_days',
+      value: input.weekdays.map((d) => WEEKDAY_LABELS[d - 1]).join(', '),
+      trigger: 'manual',
+      mode: 'manual',
+    }),
     auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
       action: 'calendar.weekdays_changed',
       objectType: 'metal_reference',
       objectId: referenceId,
-      details: { weekdays: input.weekdays },
+      details: { weekdays: input.weekdays, oldWeekdays: before.weekdays },
     }),
   ]);
   return true;
+}
+
+/** The latest calendar changes of the organisation, newest first (who, when, old and new value). */
+export async function listCalendarChanges(tenant: Tenant, limit = 100): Promise<CalendarChange[]> {
+  return tenant.db.query<CalendarChange>(
+    `SELECT a.id, a.object_id AS "referenceId", a.action, a.created_at AS at,
+            u.name AS "userName", u.email AS "userEmail", a.details
+       FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
+      WHERE a.organisation_id = $1 AND a.object_type = 'metal_reference'
+        AND a.action LIKE 'calendar.%'
+      ORDER BY a.seq DESC LIMIT $2`,
+    [tenant.organisationId, limit]
+  );
 }
 
 /**

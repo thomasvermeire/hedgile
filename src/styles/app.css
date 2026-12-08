@@ -1803,3 +1803,83 @@ a.topbar__user:hover {
   margin: 0;
   font-size: 0.9rem;
 }
+
+/* Calendars: one card per source */
+.calendars {
+  grid-template-columns: 1fr;
+}
+.calendar-card__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.calendar-card__head h2,
+.calendar-card__head p {
+  margin: 0;
+}
+.badge--summary {
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+  font-weight: 600;
+}
+.calendar-card__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+  margin-top: 12px;
+}
+@media (max-width: 700px) {
+  .calendar-card__body {
+    grid-template-columns: 1fr;
+  }
+}
+.calendar-card h3 {
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 12px 0 6px;
+}
+.day-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.day-toggle {
+  font: inherit;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+}
+.day-toggle[aria-pressed='true'] {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+  font-weight: 600;
+}
+.day-toggle:disabled {
+  cursor: default;
+}
+.calendar-card__changes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 0.9rem;
+}
+.calendar__add-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.calendar__add-row .field {
+  margin-bottom: 0;
+}
+.calendar__add-row .button {
+  margin-bottom: 0;
+}
