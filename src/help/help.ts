@@ -94,6 +94,9 @@ const topics: HelpTopic[] = [
     ],
     bullets: [
       'Ask for lists: contracts, deliveries, lots, prices, hedging lines and valuation runs.',
+      'Give Claude a document, the upload-once way: open Claude > New document and drop the PDF in Hedgile; then ask Claude, with the Hedgile connector on, to read document <reference> and draft it. Claude fetches the PDF itself, so you upload it only once.',
+      'Or attach the PDF in the claude.ai chat and ask Claude to put it in Hedgile: Claude drafts it, and you attach the PDF on the draft page before you confirm (claude.ai cannot hand the file to Hedgile).',
+      'Either way Claude only creates a draft: you check the values, Hedgile proposes the contract or delivery, and the contract, invoice or certificate is created when you confirm.',
       'Ask Claude to add a manual price, then open the price in Hedgile: its provenance shows your own name.',
       'Ask "how does Hedgile ..." questions: Claude answers from this help text (the get_help tool).',
     ],
@@ -164,7 +167,7 @@ const topics: HelpTopic[] = [
       'Contract overview: items, figures with provenance, and the checks (spec, goods receipt, three-way match).',
       'Deliveries create lots; the active quality of a lot is its final analysis, else PA, else TA.',
       'Documents (PDF) are attached to the object they belong to.',
-      'Laimon can read a document into a draft; nothing is created until you confirm it.',
+      'Laimon or Claude can read a document into a draft (for Claude, upload it at Claude > New document first); nothing is created until you confirm it.',
     ],
   },
   {
