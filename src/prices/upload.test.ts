@@ -82,9 +82,11 @@ describe('upload and download of prices', () => {
 
   it('AC1: what is downloaded uploads again, per reference and for all references in one file', async () => {
     const all = (await buildDownload(tenant, null))?.text ?? '';
-    const before = await db.query(
-      'SELECT metal_reference_id, price_date, value::text FROM prices ORDER BY 1, 2'
-    );
+    const before = await db.query<{
+      metal_reference_id: string;
+      price_date: string;
+      value: string;
+    }>('SELECT metal_reference_id, price_date, value::text FROM prices ORDER BY 1, 2');
     await db.execute('DELETE FROM prices');
     const report = await upload(all);
     expect(report?.skipped).toEqual([]);
