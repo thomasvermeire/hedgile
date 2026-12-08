@@ -25,4 +25,5 @@ export const settingsSections: SettingsSection[] = [
   { path: 'valuation', label: 'Valuation & result recognition', locked: true },
   { path: 'access', label: 'Access', adminOnly: true },
   { path: 'recent-changes', label: 'Recent changes', adminOnly: true },
+  { path: 'integrations', label: 'Integrations', adminOnly: true },
 ];
