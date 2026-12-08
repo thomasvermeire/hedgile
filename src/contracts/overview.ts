@@ -2,6 +2,8 @@
 import type { CallOff, Delivery, Lot, Totals } from '../deliveries/deliveries.js';
 import type { Invoice } from '../invoices/invoices.js';
 import type { ActiveQuality, Analysis, Certificate, InspectionLot } from '../quality/analysis.js';
+import type { MetalPricingLine } from '../hedging/lines.js';
+import type { HedgingLineRow } from '../hedging/views.js';
 import type { ContractDetail, PricingLine } from './contracts.js';
 import type { DocumentInfo } from './documents.js';
 
@@ -33,6 +35,10 @@ export interface ContractOverview {
   /** Invoices in full, read from the contract (the Invoices menu entries are locked). */
   invoices: Invoice[];
   pricingLines: PricingLine[];
+  /** The pricing lines as the hedging engine completes them (QP dates, contained metal, price). */
+  metalPricingLines: MetalPricingLine[];
+  /** The contract's hedging lines: originals, reversals and replacements. */
+  hedgingLines: HedgingLineRow[];
   /** Documents on the contract and on its deliveries, analyses and invoices. */
   documents: DocumentInfo[];
 }
@@ -88,6 +94,14 @@ export function overviewFigures(o: ContractOverview): Figure[] {
     on('invoice', inv.id, 'nwwKg', 'ndwKg', ...inv.lines.map((l) => `amount:${l.element}`));
     on('invoice', inv.id, 'total', 'amountDue');
   }
-  for (const line of o.pricingLines) on('pricing_line', line.id, 'quantity', 'payablePct');
+  for (const line of o.metalPricingLines) {
+    on('pricing_line', line.id, 'payablePct');
+    if (line.quantityKg !== null) on('pricing_line', line.id, 'quantityKg');
+    if (line.price !== null) on('pricing_line', line.id, 'price');
+  }
+  for (const line of o.hedgingLines) {
+    on('metal_hedging_line', line.id, 'quantity');
+    if (line.price !== null && !line.isReversal) on('metal_hedging_line', line.id, 'price');
+  }
   return figures;
 }

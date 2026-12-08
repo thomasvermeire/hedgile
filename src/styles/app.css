@@ -1545,3 +1545,32 @@ a.topbar__user:hover {
 .check-explanation {
   margin: 4px 0 12px;
 }
+/* Hedging lines: filters, totals and the badges of the line tables */
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.85rem;
+}
+.hedging-totals {
+  font-weight: 600;
+}
+.badge--unpriced {
+  background: #eceff3;
+  color: #4a5568;
+}
+.badge--backtrading {
+  margin-left: 6px;
+  background: #fbdada;
+  color: #9b2c2c;
+}
+.row--reversal td {
+  font-style: italic;
+  border-bottom-style: dashed;
+}
