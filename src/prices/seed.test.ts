@@ -40,7 +40,7 @@ describe('AC3 seed: Excel prices from 01/11/2018 to 31/12/2018 only', () => {
   it('AC3: the migrations load every publication day of both references, 01/11/2018 to 31/12/2018, and nothing later', async () => {
     const db = await createTestDb();
     const { tenant, range } = await checkSeed(db);
-    expect(range).toEqual({ first: '2018-11-01', last: '2018-12-31', n: 41 + 17 });
+    expect(range).toEqual({ first: '2018-11-01', last: '2018-12-31', n: 41 + 16 });
     // January 2019 is left to be typed or uploaded live.
     expect(
       await db.first(
@@ -50,6 +50,26 @@ describe('AC3 seed: Excel prices from 01/11/2018 to 31/12/2018 only', () => {
     const page = await getPricePage(tenant, LME, new Date('2026-12-08T10:00:00Z'));
     expect(page?.prices[0]?.date).toBe('2018-12-31');
     expect(page?.entry.nextDate).toBe('2019-01-02'); // the first date to add live
+    await db.close();
+  });
+
+  it('AC3: the seed holds the Excel Metal Quote Table values (USD/kg), including the MB holiday on 26/12/2018', async () => {
+    const db = await createTestDb();
+    await checkSeed(db);
+    const kg = async (ref: string, date: string) =>
+      (
+        await db.first<{ v: string }>(
+          'SELECT value::float8::text AS v FROM prices WHERE metal_reference_id = $1 AND price_date = $2',
+          [ref, date]
+        )
+      )?.v ?? null;
+    expect(await kg(LME, '2018-11-01')).toBe('11.555');
+    expect(await kg(LME, '2018-11-02')).toBe('11.98');
+    expect(await kg(LME, '2018-11-05')).toBe('11.68');
+    expect(await kg(MB, '2018-11-02')).toBe('44.5');
+    expect(await kg(MB, '2018-11-07')).toBe('42');
+    expect(await kg(MB, '2018-11-28')).toBe('34');
+    expect(await kg(MB, '2018-12-26')).toBeNull(); // the Excel marks it a bank holiday for MB
     await db.close();
   });
 
@@ -63,7 +83,7 @@ describe('AC3 seed: Excel prices from 01/11/2018 to 31/12/2018 only', () => {
     await runSqlFile(db, 'db/reset-demo.sql');
     await runSqlFile(db, 'db/reset-demo.sql'); // can run again
     const { range } = await checkSeed(db);
-    expect(range).toEqual({ first: '2018-11-01', last: '2018-12-31', n: 41 + 17 });
+    expect(range).toEqual({ first: '2018-11-01', last: '2018-12-31', n: 41 + 16 });
     expect(await db.first("SELECT 1 FROM prices WHERE id = 'prc_live'")).toBeNull();
     await db.close();
   });
@@ -87,7 +107,7 @@ describe('AC3 seed: Excel prices from 01/11/2018 to 31/12/2018 only', () => {
           "SELECT COUNT(*)::int AS n FROM value_provenance WHERE object_type = 'price'"
         )
       )?.n
-    ).toBe(58);
+    ).toBe(57);
     const cobalt = await db.first<{ unit: string }>(
       "SELECT price_unit AS unit FROM metal_references WHERE id = 'ref_mb_co_mbll'"
     );

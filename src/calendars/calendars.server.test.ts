@@ -45,7 +45,7 @@ describe('seeded calendars', () => {
     expect(lme?.holidays).toHaveLength(8);
     expect(lme?.holidayList[0]).toEqual({ date: '2018-12-25', name: 'Christmas Day' });
     expect(mb?.weekdays).toEqual([3, 5]);
-    expect(mb?.holidays).toEqual(['2019-04-19']);
+    expect(mb?.holidays).toEqual(['2018-12-26', '2019-04-19']);
   });
 
   it('gives the acceptance numbers from the seeded database', async () => {
@@ -142,7 +142,7 @@ describe('editing calendars', () => {
     ).rejects.toBeInstanceOf(ForbiddenError);
     await expect(removeHoliday(user, MB, '2019-04-19')).rejects.toBeInstanceOf(ForbiddenError);
     expect((await getCalendar(user, MB))?.weekdays).toEqual([3, 5]);
-    expect((await getCalendar(user, MB))?.holidays).toEqual(['2019-04-19']);
+    expect((await getCalendar(user, MB))?.holidays).toEqual(['2018-12-26', '2019-04-19']);
   });
 });
 

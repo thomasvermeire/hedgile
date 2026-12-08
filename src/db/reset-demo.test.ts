@@ -41,7 +41,7 @@ describe('db/reset-demo.sql', () => {
     expect(await count(db, 'book_metals')).toBe(2);
     expect(await count(db, 'book_metal_periods')).toBe(2);
     expect(await count(db, 'publication_calendars')).toBe(2);
-    expect(await count(db, 'publication_holidays')).toBe(9);
+    expect(await count(db, 'publication_holidays')).toBe(10);
     expect(await count(db, 'quality_stages')).toBe(8);
     expect(
       (
@@ -59,7 +59,7 @@ describe('db/reset-demo.sql', () => {
         )
       )?.n
     ).toBe(0);
-    expect(await count(db, 'prices')).toBe(58); // Excel prices 01/11/2018 to 31/12/2018
+    expect(await count(db, 'prices')).toBe(57); // Excel prices 01/11/2018 to 31/12/2018
     expect(await count(db, 'memberships')).toBe(1);
     expect(
       (await db.first<{ name: string }>("SELECT name FROM companies WHERE id = 'c_rival'"))?.name

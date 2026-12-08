@@ -2,6 +2,11 @@
  * The five hackathon specimen documents and the reference figures extraction must reproduce.
  * `fixtures` are what Claude returns for each specimen (the model is faked in tests); a wrong
  * reference figure here or a wrong figure from the extractor fails `specimens.test.ts`, which CI runs.
+ *
+ * The contract fields come from the owner's workbook (sheet PO). The invoice and certificate figures
+ * are the ones on the specimen PDFs, as the story's acceptance criteria state them; the workbook's
+ * own totals differ slightly (provisional total 2,185,755.55, final total 3,084,961.81, NDW 946,830.88).
+ * The per-lot impurities (Fe, Cu, Zn) are not in the workbook.
  */
 import type { DraftFields, ExtractedField } from './kinds.js';
 
@@ -21,7 +26,17 @@ export const specimens: Specimen[] = [
   {
     id: 'Contract P118317',
     kindId: 'purchase_contract',
-    reference: { contractNumber: 'P118317', vendor: 'Glencore International AG' },
+    reference: {
+      contractNumber: 'P118317',
+      vendor: 'Glencore International AG',
+      // From the workbook, sheet PO, the "Contract Creation" line of P118317.
+      contractDate: '2018-11-18',
+      material: 'Intermediate Product of Nickel Metallurgy',
+      quantity: '1,643,518.52 kg',
+      currency: 'USD',
+      pricingPeriod: '2018-12-03 to 2018-12-14',
+      deliveryPeriod: '2018-12-13',
+    },
   },
   {
     id: 'GLN-PI-2018-0412',
@@ -73,18 +88,22 @@ export const specimens: Specimen[] = [
 export const fixtures: Record<string, Record<string, string | null>> = {
   purchase_contract: {
     contractNumber: 'P118317',
-    contractDate: null,
+    // Sheet PO of the owner's workbook, contract P118317 (Contract Creation line, material M-0001
+    // in sheet Materials). The workbook has no buyer, payment terms or incoterm: those stay empty.
+    // The vendor address is not in the workbook (it is the vendor's address as printed on the contract).
+    contractDate: '2018-11-18',
     vendor: 'Glencore International AG',
     vendorAddress: 'Baarermattstrasse 3, CH-6340 Baar',
     buyer: null,
-    material: null,
-    quantity: null,
-    priceBasis: null,
-    pricingPeriod: null,
-    currency: null,
+    material: 'Intermediate Product of Nickel Metallurgy',
+    quantity: '1,643,518.52 kg',
+    priceBasis:
+      'Nickel: LME Daily Cash Settlement, average; Cobalt: Metal Bulletin Low Grade Low (MBLL), average',
+    pricingPeriod: '2018-12-03 to 2018-12-14',
+    currency: 'USD',
     paymentTerms: null,
     incoterm: null,
-    deliveryPeriod: null,
+    deliveryPeriod: '2018-12-13',
   },
   proforma_invoice: {
     invoiceNumber: 'GLN-PI-2018-0412',

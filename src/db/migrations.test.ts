@@ -85,7 +85,7 @@ describe('the schema', () => {
     expect(await count('SELECT COUNT(*) AS n FROM metals')).toBe(2);
     expect(await count('SELECT COUNT(*) AS n FROM book_metal_periods')).toBe(2);
     expect(await count('SELECT COUNT(*) AS n FROM metal_references WHERE active')).toBe(2);
-    expect(await count('SELECT COUNT(*) AS n FROM publication_holidays')).toBe(9);
+    expect(await count('SELECT COUNT(*) AS n FROM publication_holidays')).toBe(10);
     expect(await count('SELECT COUNT(*) AS n FROM quality_stages')).toBe(8);
     expect(await count('SELECT COUNT(*) AS n FROM organisation_parameters')).toBe(1);
   });

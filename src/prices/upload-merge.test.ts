@@ -8,6 +8,7 @@ import { createTestDb, type TestDb } from '../test/db';
 import { createTestR2 } from '../test/r2';
 import { averageIn, monthlyAverages } from './averages';
 import { addManualPrice, getPricePage } from './prices.server';
+import { LME_NICKEL_JANUARY_2019 } from './metal-quote-table-2019-01';
 import { priceToKg } from './price-units';
 import { tenantOf } from './test-support';
 import { uploadPrices } from './upload.server';
@@ -16,19 +17,10 @@ const NOW = new Date('2026-12-08T10:00:00Z');
 const LME = 'ref_lme_ni_cash';
 const NI = 'LME Nickel Cash Settlement (USD/t)';
 
-/**
- * January 2019 for LME nickel: 22 publishing days whose prices average exactly 11,454.55 USD/t
- * (eleven pairs 11,454.55 +/- n x 10.25).
- */
+/** January 2019 for LME nickel: the 22 Quote Day prices of the owner's workbook (USD/t). */
 function januaryPrices(days: string[]): Map<string, string> {
-  expect(days).toHaveLength(22);
-  return new Map(
-    days.map((day, k) => {
-      const step = (Math.floor(k / 2) + 1) * 1025; // cents
-      const cents = 1145455 + (k % 2 === 0 ? step : -step);
-      return [day, (cents / 100).toFixed(2)];
-    })
-  );
+  expect(LME_NICKEL_JANUARY_2019.map(([d]) => d)).toEqual(days); // the calendar matches the workbook
+  return new Map(LME_NICKEL_JANUARY_2019);
 }
 
 describe('price upload keeps matching manual entries', () => {
@@ -163,7 +155,7 @@ describe('price upload keeps matching manual entries', () => {
     ]);
   });
 
-  it('AC3: January Ni average shows 11,454.55 USD/t, whether the prices were typed or uploaded', async () => {
+  it('AC3: January Ni average, from the workbook prices, shows 11,454.55 USD/t, whether the prices were typed or uploaded', async () => {
     await typeInThree();
     await upload(fileText());
     const page = await getPricePage(tenant, LME, NOW);
