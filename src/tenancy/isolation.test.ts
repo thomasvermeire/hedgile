@@ -184,6 +184,8 @@ import { threeWayMatch } from '../checks/three-way.server';
 import { checkReceipt } from '../checks/receipt.server';
 import { getContractChecks } from '../checks/contract-checks.server';
 import { checkContractSpec } from '../checks/spec.server';
+import { listEligibleLots, StrategicInputError } from '../strategic/eligible.server';
+import { makeLot } from '../strategic/test-support';
 import { sql } from '../db/client';
 import { createTestDb, runSqlFile, type TestDb } from '../test/db';
 import { createTestR2 } from '../test/r2';
@@ -900,5 +902,14 @@ describe('AC6 organisation isolation', () => {
     const otherDone = await processRun(other, mine.id);
     expect(otherDone).toMatchObject({ status: 'done', progressTotal: 0 });
     expect(await getRunLines(other, mine.id)).toEqual([]);
+  });
+  it("AC6 strategic inventory lots: another organisation lists none of Hedgile's lots", async () => {
+    const mine = await makeLot(hedgile, { deliveryDate: '2018-11-05', nickelOnly: true });
+    const listed = await listEligibleLots(hedgile, 'co_hedgile_limited', 'Nickel');
+    expect(listed.map((l) => l.lotId)).toEqual([mine.lotId]);
+    // the company and the metal are Hedgile's: for another organisation both are refused
+    await expect(listEligibleLots(other, 'co_hedgile_limited', 'Nickel')).rejects.toBeInstanceOf(
+      StrategicInputError
+    );
   });
 });
