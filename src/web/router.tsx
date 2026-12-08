@@ -67,6 +67,10 @@ export const routes: RouteObject[] = [
             ...page(() => import('../routes/master-data.companies')),
           },
           {
+            path: 'master-data/plants',
+            ...page(() => import('../routes/master-data.plants')),
+          },
+          {
             path: 'master-data/materials',
             ...page(() => import('../routes/master-data.materials')),
           },

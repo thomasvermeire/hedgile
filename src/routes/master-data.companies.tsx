@@ -61,6 +61,9 @@ export default function Companies() {
     <>
       <p className="breadcrumb">Master Data</p>
       <h1>Companies</h1>
+      <p>
+        <Link to="/master-data/plants">Plants and storage locations</Link>
+      </p>
       <div className={showForm ? 'split' : undefined}>
         <CardList
           title="Companies"

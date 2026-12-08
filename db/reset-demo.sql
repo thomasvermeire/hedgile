@@ -7,6 +7,8 @@
 DELETE FROM extraction_drafts WHERE organisation_id = 'org_hedgile';
 DELETE FROM value_provenance WHERE organisation_id = 'org_hedgile';
 DELETE FROM attachments WHERE organisation_id = 'org_hedgile';
+DELETE FROM storage_locations WHERE organisation_id = 'org_hedgile';
+DELETE FROM plants WHERE organisation_id = 'org_hedgile';
 DELETE FROM companies WHERE organisation_id = 'org_hedgile';
 DELETE FROM materials WHERE organisation_id = 'org_hedgile';
 DELETE FROM publication_holidays WHERE organisation_id = 'org_hedgile';
@@ -27,6 +29,12 @@ INSERT INTO companies (id, organisation_id, name, legal_name, commercial_name, c
   ('co_hedgile_limited', 'org_hedgile', 'Hedgile Limited', 'Hedgile Limited', 'Hedgile Limited', 'HK',
    'Suite 2108, 21/F', 'Two Exchange Square, 8 Connaught Place', 'Central', 'Hong Kong', 'Ingrid Ingot',
    'WAVG', 'USD', NULL, 'Suite 2108, 21/F, Two Exchange Square, 8 Connaught Place, Central, Hong Kong');
+
+INSERT INTO plants (id, organisation_id, company_id, internal_number, code, description, address) VALUES
+  ('plt_hedgile_hk', 'org_hedgile', 'co_hedgile_limited', 1, 'HK01', 'Hong Kong trading plant',
+   'Suite 2108, 21/F, Two Exchange Square, 8 Connaught Place, Central, Hong Kong');
+INSERT INTO storage_locations (id, organisation_id, plant_id, code, description) VALUES
+  ('sloc_hedgile_hk_main', 'org_hedgile', 'plt_hedgile_hk', 'MAIN', 'Main storage location');
 
 INSERT INTO materials (id, organisation_id, code, name, metal) VALUES
   ('mat_ni_cathode', 'org_hedgile', 'NI-CATH', 'Nickel cathodes', 'Nickel'),

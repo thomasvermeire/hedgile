@@ -19,6 +19,16 @@ import {
   companyInput,
 } from '../master-data/companies.server';
 import {
+  createPlant,
+  createStorageLocation,
+  getPlant,
+  getStorageLocation,
+  listPlants,
+  listStorageLocationOptions,
+  updatePlant,
+  updateStorageLocation,
+} from '../master-data/plants.server';
+import {
   createMaterial,
   getMaterial,
   listMaterials,
@@ -145,6 +155,9 @@ describe('AC6 organisation isolation', () => {
   it('AC6 another organisation lists none of it', async () => {
     expect(await listCompanies(other)).toEqual([]);
     expect(await listMaterials(other)).toEqual([]);
+    expect(await listPlants(other)).toEqual([]);
+    expect(await listPlants(other, 'co_hedgile_limited')).toEqual([]);
+    expect(await listStorageLocationOptions(other)).toEqual([]);
     expect(await listActiveReferences(other)).toEqual([]);
     expect(await listBookMetals(other)).toEqual([]);
     expect(await listAttachments(other, 'company')).toEqual([]);
@@ -154,6 +167,8 @@ describe('AC6 organisation isolation', () => {
   it('AC6 another organisation cannot open it by id', async () => {
     expect(await getCompany(other, 'co_hedgile_limited')).toBeNull();
     expect(await getMaterial(other, 'mat_ni_cathode')).toBeNull();
+    expect(await getPlant(other, 'plt_hedgile_hk')).toBeNull();
+    expect(await getStorageLocation(other, 'sloc_hedgile_hk_main')).toBeNull();
     expect(await getReference(other, 'ref_lme_ni_cash')).toBeNull();
     expect(await getAttachment(other, 'att_h')).toBeNull();
     expect(await getDraft(other, 'drf_h')).toBeNull();
@@ -167,6 +182,24 @@ describe('AC6 organisation isolation', () => {
     expect(
       await updateMaterial(other, 'mat_ni_cathode', { code: 'X', name: 'Taken', metal: 'Zinc' })
     ).toBe(false);
+    expect(await updatePlant(other, 'plt_hedgile_hk', { code: 'X', description: 'Taken' })).toBe(
+      false
+    );
+    expect(
+      await updateStorageLocation(other, 'sloc_hedgile_hk_main', {
+        code: 'X',
+        description: 'Taken',
+      })
+    ).toBe(false);
+    expect(
+      await createPlant(other, { companyId: 'co_hedgile_limited', code: 'X', description: 'Taken' })
+    ).toBeNull();
+    expect(
+      await createStorageLocation(other, 'plt_hedgile_hk', { code: 'X', description: 'Taken' })
+    ).toBeNull();
+    expect((await getPlant(hedgile, 'plt_hedgile_hk'))?.description).toBe(
+      'Hong Kong trading plant'
+    );
     expect(await changeRole(other, 'mem_u_h', 'user')).toBe(false);
     expect(await discardDraft(other, createTestR2(), 'drf_h')).toBe(false);
     expect((await getCompany(hedgile, 'co_hedgile_limited'))?.name).toBe('Hedgile Limited');

@@ -73,6 +73,7 @@ CI (`.github/workflows/ci.yml`) runs these on every push and pull request. Run t
   - `src/currencies/` — the ISO currency list (`currencies.ts`, browser-safe), the reporting-currency write (`currencies.server.ts`) and the Settings > Currencies cards.
   - `src/quality/` — quality stages (Settings > Quality stages): data access, `activeQualityStages(tenant)` for later quality modules, status badge.
   - `src/master-data/`, `src/settings/` — the first screens' data access.
+  - `src/master-data/plants*.ts` + `src/api/plants.ts` + `src/routes/master-data.plants.tsx` — plants and storage locations per company (tenant-scoped, audited; `listStorageLocationOptions` is what goods receipts select from; the page is linked from the Companies page, not the menu).
   - `src/books/` — Settings > Books: book metals and their periods (`books.server.ts`), pure period rules (`periods.ts`), the periodic table data (`elements.ts`) and picker, UoM/currency lists (`lists.ts`).
   - `src/posting/` — system date / posting date rules (`postingDateSchema`, `isBackdated`, `today`) and the organisation's test mode.
   - `src/provenance/` — why a value is what it is: `provenanceStatement` (record in the write's batch), `getProvenance`, Zod entry, `renderCalculation`; API at `src/api/provenance.ts`.
