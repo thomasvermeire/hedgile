@@ -107,3 +107,104 @@ describe('strategic inventory API', () => {
     expect((await get('/api/strategic-inventory/builds/sb_nope')).status).toBe(404);
   });
 });
+
+/** A fake Claude API: answers every message request with the given text. */
+function fakeClaude(text: string, bodies: string[]): typeof fetch {
+  return async (_input, init) => {
+    bodies.push(String(init?.body ?? ''));
+    return new Response(
+      JSON.stringify({
+        id: 'msg_1',
+        type: 'message',
+        role: 'assistant',
+        model: 'claude-opus-5-5',
+        content: [{ type: 'text', text }],
+        stop_reason: 'end_turn',
+        stop_sequence: null,
+        usage: { input_tokens: 1, output_tokens: 1 },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  };
+}
+
+describe('strategic inventory memo API', () => {
+  let db: TestDb;
+  afterEach(async () => {
+    await db.close();
+  });
+
+  async function setup(opts: { claude: boolean; bodies?: string[] }) {
+    const t = await testApp({
+      now: () => new Date('2026-12-08T10:00:00.000Z'),
+      ...(opts.claude
+        ? {
+            fetch: fakeClaude('Memo from Laimon.', opts.bodies ?? []),
+            env: { ANTHROPIC_API_KEY: 'sk-test' },
+          }
+        : {}),
+    });
+    db = t.db as TestDb;
+    const tenant = await hedgileWithQuoteTable(db);
+    const lot = await makeLot(tenant, { deliveryDate: '2018-11-05', nickelOnly: true });
+    const cookie = await signedInCookie(t.env, 'u_hedge', 'org_hedgile');
+    const body = { companyId: COMPANY, metal: 'Nickel', lotIds: [lot.lotId] };
+    return { t, cookie, body };
+  }
+
+  it('AC1: Laimon drafts the memo from the pipeline figures; the user edits it and books it with the build-up (AC2)', async () => {
+    const bodies: string[] = [];
+    const { t, cookie, body } = await setup({ claude: true, bodies });
+    const res = await call(t.app, t.env, 'POST', '/api/strategic-inventory/memo', { cookie, body });
+    expect(res.status).toBe(200);
+    const draft = (await res.json()) as {
+      memo: string;
+      source: string;
+      pipeline: { stockKg: string };
+    };
+    expect(draft).toMatchObject({ memo: 'Memo from Laimon.', source: 'laimon' });
+    expect(draft.pipeline.stockKg).toBe('129600.00000');
+    expect(bodies[0]).toContain('Purchases: 1 contract(s)');
+
+    const booked = await call(t.app, t.env, 'POST', '/api/strategic-inventory/builds', {
+      cookie,
+      body: {
+        ...body,
+        auditorNoticeAcknowledged: true,
+        memo: `${draft.memo} Edited by the trader.`,
+        memoSource: 'user',
+      },
+    });
+    expect(booked.status).toBe(201);
+    const { id } = (await booked.json()) as { id: string };
+    const put = await call(t.app, t.env, 'PUT', `/api/strategic-inventory/builds/${id}/memo`, {
+      cookie,
+      body: { memo: 'Final wording.' },
+    });
+    expect(put.status).toBe(200);
+    expect(await put.json()).toMatchObject({ memo: 'Final wording.', memoSource: 'user' });
+    const empty = await call(t.app, t.env, 'PUT', `/api/strategic-inventory/builds/${id}/memo`, {
+      cookie,
+      body: { memo: '  ' },
+    });
+    expect(empty.status).toBe(400);
+    const missing = await call(
+      t.app,
+      t.env,
+      'PUT',
+      '/api/strategic-inventory/builds/sb_nope/memo',
+      {
+        cookie,
+        body: { memo: 'x' },
+      }
+    );
+    expect(missing.status).toBe(404);
+  });
+
+  it('AC1: with Laimon switched off the memo is Hedgile’s own template', async () => {
+    const { t, cookie, body } = await setup({ claude: false });
+    const res = await call(t.app, t.env, 'POST', '/api/strategic-inventory/memo', { cookie, body });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ source: 'rules' });
+  });
+});

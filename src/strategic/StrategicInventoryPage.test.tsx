@@ -110,4 +110,44 @@ describe('Strategic Inventory page', () => {
       expect.objectContaining({ auditorNoticeAcknowledged: true, lotIds: ['lot_1'] })
     );
   });
+
+  it('AC2 (memo) Laimon drafts the memo, the user edits it and it is sent with the booking as the user’s own', async () => {
+    get.mockResolvedValueOnce({ lots: [lot('1', '8')] });
+    post.mockResolvedValueOnce({ ok: true, data: preview });
+    render(
+      <StrategicInventoryPage
+        companies={[{ id: 'co_1', name: 'Hedgile Limited' }]}
+        metals={['Nickel']}
+        builds={[]}
+        testMode={false}
+      />
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Show eligible lots' }));
+    await userEvent.click(await screen.findByLabelText(/Select lot/));
+    await screen.findByRole('form', { name: 'Confirm the build-up' });
+
+    post.mockResolvedValueOnce({
+      ok: true,
+      data: { memo: 'Laimon says so.', source: 'laimon', pipeline: {} },
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Draft the memo with Laimon' }));
+    const box = await screen.findByLabelText('Memo for the auditor');
+    await waitFor(() => expect(box).toHaveValue('Laimon says so.'));
+    expect(post).toHaveBeenLastCalledWith('/strategic-inventory/memo', {
+      companyId: 'co_1',
+      metal: 'Nickel',
+      lotIds: ['lot_1'],
+    });
+
+    await userEvent.type(box, ' And more.');
+    post.mockResolvedValueOnce({ ok: true, data: { build } });
+    await userEvent.click(screen.getByLabelText(/auditor must approve this build-up/));
+    await userEvent.click(screen.getByRole('button', { name: 'Book the build-up' }));
+    await waitFor(() =>
+      expect(post).toHaveBeenLastCalledWith(
+        '/strategic-inventory/builds',
+        expect.objectContaining({ memo: 'Laimon says so. And more.', memoSource: 'user' })
+      )
+    );
+  });
 });

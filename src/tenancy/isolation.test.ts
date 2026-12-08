@@ -191,6 +191,7 @@ import {
   strategicBuildUp,
   updateBuildMemo,
 } from '../strategic/build.server';
+import { draftMemo, getPipeline } from '../strategic/memo.server';
 import { listEligibleLots, StrategicInputError } from '../strategic/eligible.server';
 import { makeLot } from '../strategic/test-support';
 import { sql } from '../db/client';
@@ -949,6 +950,22 @@ describe('AC6 organisation isolation', () => {
           auditorNoticeAcknowledged: true,
         },
         '2026-12-08'
+      )
+    ).rejects.toBeInstanceOf(StrategicInputError);
+  });
+  it("AC6 strategic memo: another organisation drafts none and sees none of Hedgile's pipeline", async () => {
+    const mine = await makeLot(hedgile, { deliveryDate: '2018-11-05', nickelOnly: true });
+    const pipeline = await getPipeline(hedgile, 'co_hedgile_limited', 'Nickel', '2019-01-31');
+    expect(pipeline.purchases.contracts).toBe(1);
+    await expect(
+      getPipeline(other, 'co_hedgile_limited', 'Nickel', '2019-01-31')
+    ).rejects.toBeInstanceOf(StrategicInputError);
+    await expect(
+      draftMemo(
+        other,
+        async () => 'text',
+        { companyId: 'co_hedgile_limited', metal: 'Nickel', lotIds: [mine.lotId] },
+        '2019-01-31'
       )
     ).rejects.toBeInstanceOf(StrategicInputError);
   });

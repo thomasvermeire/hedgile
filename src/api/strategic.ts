@@ -3,9 +3,16 @@ import { guardedWrite, postingDateOf, readBody } from '../deliveries/api-support
 import { notFound } from '../server/http.js';
 import { parseJson, parseQuery } from '../server/validate.js';
 import type { AppEnv } from '../server/types.js';
-import { bookBuild, getBuild, listBuilds, previewBuild } from '../strategic/build.server.js';
+import {
+  bookBuild,
+  getBuild,
+  listBuilds,
+  previewBuild,
+  updateBuildMemo,
+} from '../strategic/build.server.js';
 import { listEligibleLots } from '../strategic/eligible.server.js';
-import { eligibleQuery, lotSelection } from '../strategic/strategic.js';
+import { draftMemo, laimonMemoAsk } from '../strategic/memo.server.js';
+import { eligibleQuery, lotSelection, memoInput } from '../strategic/strategic.js';
 
 /**
  * Strategic inventory: the eligible lots, the preview with totals and the auditor notice, Laimon's memo draft,
@@ -27,6 +34,17 @@ api.post('/preview', async (c) => {
   return c.json(await guardedWrite(() => previewBuild(c.var.tenant, selection)));
 });
 
+/** Laimon drafts the auditor memo; nothing is stored until the build-up is booked. */
+api.post('/memo', async (c) => {
+  const selection = await parseJson(c, lotSelection);
+  const ask = laimonMemoAsk(
+    { config: c.var.config, fetch: c.var.deps.fetch },
+    c.var.tenant.organisationName
+  );
+  const asOf = c.var.deps.now().toISOString().slice(0, 10);
+  return c.json(await guardedWrite(() => draftMemo(c.var.tenant, ask, selection, asOf)));
+});
+
 api.get('/builds', async (c) => c.json({ builds: await listBuilds(c.var.tenant) }));
 
 api.get('/builds/:id', async (c) => {
@@ -41,6 +59,14 @@ api.post('/builds', async (c) => {
   const postingDate = await postingDateOf(c.var.tenant, body);
   const id = await guardedWrite(() => bookBuild(c.var.tenant, body, postingDate));
   return c.json({ id, build: await getBuild(c.var.tenant, id) }, 201);
+});
+
+/** The user's edit of the memo stored with a booked build-up. */
+api.put('/builds/:id/memo', async (c) => {
+  const { memo } = await parseJson(c, memoInput);
+  const build = await updateBuildMemo(c.var.tenant, c.req.param('id'), memo);
+  if (!build) throw notFound();
+  return c.json(build);
 });
 
 export default api;

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { PostingDateField } from '../ui/PostingDateField';
 import { api, type FieldErrors } from '../web/api';
-import type { BuildPreview, EligibleLot, StrategicBuild } from './strategic';
+import type { BuildPreview, EligibleLot, MemoDraft, MemoSource, StrategicBuild } from './strategic';
 
 interface Props {
   companies: Array<{ id: string; name: string }>;
@@ -21,6 +21,30 @@ export function StrategicInventoryPage({ companies, metals, builds: initial, tes
   const [acknowledged, setAcknowledged] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [booked, setBooked] = useState<string | null>(null);
+  const [memo, setMemo] = useState('');
+  const [drafted, setDrafted] = useState<MemoDraft | null>(null);
+  const [drafting, setDrafting] = useState(false);
+
+  /** laimon / rules while the text is the draft as written; user once it is edited; none when empty. */
+  const memoSource: MemoSource =
+    memo.trim() === '' ? 'none' : drafted && memo === drafted.memo ? drafted.source : 'user';
+
+  async function draftMemo() {
+    setDrafting(true);
+    setErrors({});
+    const result = await api.post<MemoDraft>('/strategic-inventory/memo', {
+      companyId,
+      metal,
+      lotIds: selected,
+    });
+    setDrafting(false);
+    if (!result.ok) {
+      setErrors(result.errors);
+      return;
+    }
+    setDrafted(result.data);
+    setMemo(result.data.memo);
+  }
 
   const error = (name: string) =>
     errors[name] ? (
@@ -48,6 +72,8 @@ export function StrategicInventoryPage({ companies, metals, builds: initial, tes
     setSelected(ids);
     setAcknowledged(false);
     setPreview(null);
+    setDrafted(null);
+    setMemo('');
     if (ids.length === 0) return;
     const result = await api.post<BuildPreview>('/strategic-inventory/preview', {
       companyId,
@@ -71,6 +97,8 @@ export function StrategicInventoryPage({ companies, metals, builds: initial, tes
       metal,
       lotIds: selected,
       auditorNoticeAcknowledged: acknowledged,
+      memo,
+      memoSource,
       ...(typeof postingDate === 'string' && postingDate ? { postingDate } : {}),
     });
     if (!result.ok) {
@@ -84,6 +112,8 @@ export function StrategicInventoryPage({ companies, metals, builds: initial, tes
     setSelected([]);
     setPreview(null);
     setAcknowledged(false);
+    setDrafted(null);
+    setMemo('');
   }
 
   return (
@@ -183,6 +213,34 @@ export function StrategicInventoryPage({ companies, metals, builds: initial, tes
           <p role="note" className="notice">
             {preview.auditorNotice}
           </p>
+          <div className="field">
+            <label htmlFor="si-memo">Memo for the auditor</label>
+            <textarea
+              id="si-memo"
+              rows={8}
+              value={memo}
+              onChange={(e) => setMemo(e.target.value)}
+              placeholder="Justify the increase, or let Laimon draft it from the pipeline of this metal."
+            />
+            <p className="muted">
+              {drafted
+                ? memoSource === 'user'
+                  ? 'Edited by you.'
+                  : drafted.source === 'laimon'
+                    ? 'Drafted by Laimon from the figures above: read it and edit it before booking.'
+                    : 'Drafted from the figures (Laimon was not available): read it and edit it before booking.'
+                : 'Stored with the build-up.'}
+            </p>
+            <button
+              type="button"
+              className="button"
+              onClick={() => void draftMemo()}
+              disabled={drafting}
+            >
+              {drafting ? 'Drafting…' : 'Draft the memo with Laimon'}
+            </button>
+            {error('memo')}
+          </div>
           <PostingDateField testMode={testMode} />
           <div className="field field--check">
             <label>
