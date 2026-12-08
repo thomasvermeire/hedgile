@@ -1,5 +1,8 @@
+import { useState } from 'react';
 import { formatDecimal } from '../units/format';
 import { ProvenanceValue } from '../ui/ProvenanceValue';
+import { rowName } from './drill';
+import { MetalReportDrill } from './MetalReportDrill';
 import { MetalReportGraph } from './MetalReportGraph';
 import type { MetalReport } from './report';
 
@@ -12,6 +15,7 @@ const kgText = (value: string | null) => (value === null ? '' : formatDecimal(va
 
 /** The Metal Report of one metal: volume (kg metal), total value (USD) and unit price (USD/kg metal). */
 export function MetalReportTable({ runId, report }: Props) {
+  const [open, setOpen] = useState<string | null>(null);
   const figure = (text: string | null, field: string) =>
     text === null ? null : (
       <ProvenanceValue objectType="valuation_run" objectId={runId} field={field}>
@@ -41,6 +45,9 @@ export function MetalReportTable({ runId, report }: Props) {
               <th scope="col" className="num">
                 Unit price (USD/kg metal)
               </th>
+              <th scope="col">
+                <span className="visually-hidden">Lines</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -52,12 +59,34 @@ export function MetalReportTable({ runId, report }: Props) {
                   <td className="num">{figure(row.kg, field) ?? kgText(row.kg)}</td>
                   <td className="num">{figure(row.valueUsd, field)}</td>
                   <td className="num">{figure(row.unitPrice, field)}</td>
+                  <td>
+                    {row.drill ? (
+                      <button
+                        type="button"
+                        className="button button--small"
+                        aria-label={`Show the lines behind ${report.metal} ${rowName(row)}`}
+                        aria-expanded={open === row.key}
+                        onClick={() => setOpen(open === row.key ? null : row.key)}
+                      >
+                        Lines
+                      </button>
+                    ) : null}
+                  </td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
+      {open ? (
+        <MetalReportDrill
+          key={open}
+          runId={runId}
+          metal={report.metal}
+          rowKey={open}
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
     </section>
   );
 }

@@ -157,6 +157,7 @@ import {
   refreshPrices,
 } from '../hedging/hedging.server';
 import { syncHedgingLines } from '../hedging/contract-sync.server';
+import { drillDown, getMetalReports } from '../valuation/report.server';
 import {
   getRun,
   getRunLines,
@@ -754,6 +755,9 @@ describe('AC6 organisation isolation', () => {
     expect(await getRun(other, run.id)).toBeNull();
     expect(await getRunLines(other, run.id)).toEqual([]);
     expect(await getRunMetals(other, run.id)).toEqual([]);
+    expect((await getMetalReports(hedgile, run.id))?.reports).not.toEqual([]);
+    expect(await getMetalReports(other, run.id)).toBeNull();
+    expect(await drillDown(other, run.id, 'Nickel', 'purchases.total')).toBeNull();
     await expect(processRun(other, run.id)).rejects.toBeInstanceOf(RunNotFoundError);
     await expect(
       startRun(other, { runDate: '2019-05-05', scope: { contractId } })

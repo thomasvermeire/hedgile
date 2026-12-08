@@ -57,6 +57,8 @@ export interface ReportRow {
   valueUsd: string | null;
   /** USD per kg of metal; null on rows that only have a volume. */
   unitPrice: string | null;
+  /** The unit price to 12 decimals: what a drill-down values the lines of a weighted-average row at. */
+  unitPriceExact: string | null;
   /** The formula as plain text (the figure's provenance). */
   formula: string;
   /** Null: the row is an entered input (opening inventory, strategic movements) or a check. */
@@ -686,6 +688,7 @@ export function buildMetalReport(source: ReportSource): MetalReport {
       kg: kgText(roundQuantity(figure.kg)),
       valueUsd: def.volumeOnly ? null : usdText(figure.value),
       unitPrice: def.volumeOnly ? null : unitText(unitOf[def.key] ?? ZERO),
+      unitPriceExact: def.volumeOnly ? null : toDecimalString(unitOf[def.key] ?? ZERO, 12),
       formula: def.formula,
       drill: def.drill,
     };

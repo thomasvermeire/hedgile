@@ -9,12 +9,11 @@ import {
   buildMetalReport,
   drillLines,
   sumDrill,
-  type DrillLine,
-  type DrillSpec,
   type MetalReport,
   type ReportRow,
 } from './report.js';
 import { getRun, getRunLines, getRunMetals } from './runs.server.js';
+import type { DrillDown, DrillEntry, DrillGroup } from './drill.js';
 import { contractUrl, lotUrl, pricingLineUrl, type ValuationRun } from './runs.js';
 
 export class RunNotReadyError extends Error {
@@ -67,36 +66,6 @@ export async function getMetalReports(tenant: Tenant, runId: string): Promise<Me
   return { run, reports: metals.map((m) => reportOf(m, lines)) };
 }
 
-export interface DrillEntry extends DrillLine {
-  contractUrl: string;
-  lotUrl: string | null;
-  pricingLineUrl: string;
-}
-
-export interface DrillGroup {
-  contractId: string;
-  contractNumber: string;
-  side: 'buy' | 'sell';
-  contractUrl: string;
-  /** What this contract's lines add up to (kg and USD, signed). */
-  kg: string;
-  valueUsd: string;
-  entries: DrillEntry[];
-}
-
-export interface DrillDown {
-  run: Pick<ValuationRun, 'id' | 'number' | 'runDate'>;
-  metal: string;
-  row: ReportRow;
-  basis: DrillSpec['basis'];
-  /** The rows a derived figure is worked out from, as the report shows them. */
-  derivedFrom: ReportRow[];
-  groups: DrillGroup[];
-  /** What the listed lines add up to; equal to the figure unless the row is derived. */
-  sum: { kg: string; valueUsd: string };
-  addsUp: boolean;
-}
-
 /** The contracts, lots and hedging lines behind one row of the Metal Report. */
 export async function drillDown(
   tenant: Tenant,
@@ -115,12 +84,14 @@ export async function drillDown(
   const row = report.rows.find((r) => r.key === rowKey);
   if (!row) throw new ReportRowNotFoundError(metal.metal, rowKey);
   const spec = row.drill ?? { parts: [], basis: 'derived' as const };
-  const entries: DrillEntry[] = drillLines(lines, spec, row.unitPrice ?? undefined).map((e) => ({
-    ...e,
-    contractUrl: contractUrl(e.line.side, e.line.contractId),
-    lotUrl: e.line.lotId ? lotUrl(e.line.side, e.line.lotId) : null,
-    pricingLineUrl: pricingLineUrl(e.line.side, e.line.contractId, e.line.pricingLineId),
-  }));
+  const entries: DrillEntry[] = drillLines(lines, spec, row.unitPriceExact ?? undefined).map(
+    (e) => ({
+      ...e,
+      contractUrl: contractUrl(e.line.side, e.line.contractId),
+      lotUrl: e.line.lotId ? lotUrl(e.line.side, e.line.lotId) : null,
+      pricingLineUrl: pricingLineUrl(e.line.side, e.line.contractId, e.line.pricingLineId),
+    })
+  );
   const byContract = new Map<string, DrillEntry[]>();
   for (const e of entries)
     byContract.set(e.line.contractId, [...(byContract.get(e.line.contractId) ?? []), e]);
