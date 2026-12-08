@@ -11,6 +11,8 @@ export interface Deps {
   db: (env: Env) => Db;
   fetch: typeof fetch;
   now: () => Date;
+  /** Runs work after the response is sent (the Worker's `waitUntil`); tests queue it and start it themselves. */
+  runInBackground?: (task: () => Promise<unknown>) => void;
 }
 
 /** Hono's type parameter for every app and sub-app: `new Hono<AppEnv>()`. */
