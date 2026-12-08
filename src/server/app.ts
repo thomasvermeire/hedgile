@@ -5,6 +5,7 @@ import attachments from '../api/attachments.js';
 import books from '../api/books.js';
 import calendars from '../api/calendars.js';
 import companies from '../api/companies.js';
+import plants from '../api/plants.js';
 import currencies from '../api/currencies.js';
 import laimon from '../api/laimon.js';
 import marketData from '../api/market-data.js';
@@ -57,6 +58,7 @@ function apiApp(): Hono<AppEnv> {
   api.route('/valuation', valuation);
   api.route('/companies', companies);
   api.route('/materials', materials);
+  api.route('/plants', plants);
   api.route('/market-data', marketData);
   api.route('/laimon', laimon);
   api.route('/provenance', provenance);
