@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { LaimonDeclinedError, LaimonUnavailableError } from '../laimon/claude.server.js';
 import { postingDateSchema } from '../posting/dates.js';
 import { getTestMode } from '../posting/test-mode.server.js';
+import { generateSalesContractPdf } from '../sales-drafts/contract-pdf.server.js';
 import { claudeSalesInterpreter } from '../sales-drafts/interpret.server.js';
 import { clauseEditSchema } from '../sales-drafts/essentials.js';
 import {
@@ -129,6 +130,20 @@ api.put('/:id/clauses', async (c) => {
   const { clauses } = await parseJson(c, clauseEditSchema);
   try {
     return c.json({ draft: await editClauses(c.var.tenant, c.req.param('id'), clauses) });
+  } catch (error) {
+    return fail(c, error);
+  }
+});
+
+/** Render the edited wording as the Hedgile PDF and attach it to the draft. */
+api.post('/:id/generate', async (c) => {
+  try {
+    const result = await generateSalesContractPdf(
+      c.var.tenant,
+      c.env.ATTACHMENTS,
+      c.req.param('id')
+    );
+    return c.json({ ...result, downloadUrl: `/attachments/${result.attachmentId}` }, 201);
   } catch (error) {
     return fail(c, error);
   }

@@ -50,7 +50,7 @@ describe('/api/sales-drafts', () => {
     expect((await call(app, env, 'POST', '/api/sales-drafts', { body: {} })).status).toBe(401);
   });
 
-  it('runs the main flow: chat, customer match and edit the wording', async () => {
+  it('runs the main flow: chat, edit the wording, generate the PDF, download it', async () => {
     const { app, env, cookie } = await setup({ fetch: fakeClaude(reading) });
     const created = await call(app, env, 'POST', '/api/sales-drafts', {
       cookie,
@@ -76,6 +76,22 @@ describe('/api/sales-drafts', () => {
       body: { clauses: [{ id: 'delivery', text: 'Delivered CIF Shanghai.' }] },
     });
     expect(edit.status).toBe(200);
+
+    const generated = await call(app, env, 'POST', `/api/sales-drafts/${id}/generate`, { cookie });
+    expect(generated.status).toBe(201);
+    const result = (await generated.json()) as {
+      downloadUrl: string;
+      contractNumber: string;
+      backdated: boolean;
+    };
+    expect(result).toMatchObject({ contractNumber: 'S118360', backdated: true });
+
+    const pdf = await call(app, env, 'GET', result.downloadUrl, { cookie });
+    expect(pdf.status).toBe(200);
+    expect(pdf.headers.get('content-type')).toBe('application/pdf');
+    const text = await pdf.text();
+    expect(text.startsWith('%PDF-')).toBe(true);
+    expect(text).toContain('Delivered CIF Shanghai.');
   });
 
   it('AC3 a future posting date is refused outside test mode; today is the default', async () => {
@@ -92,7 +108,7 @@ describe('/api/sales-drafts', () => {
     expect(draft).toMatchObject({ postingDate: '2026-12-08', backdated: false });
   });
 
-  it('answers 503 without a Claude key, 404 for an unknown draft, 400 for an empty message', async () => {
+  it('answers 503 without a Claude key, 404 for an unknown draft, 400 for an incomplete one', async () => {
     const { app, env, cookie } = await setup({ key: null });
     const created = await call(app, env, 'POST', '/api/sales-drafts', { cookie, body: {} });
     const { id } = (await created.json()) as { id: string };
@@ -107,6 +123,11 @@ describe('/api/sales-drafts', () => {
     expect((await call(app, env, 'GET', '/api/sales-drafts/sdr_nope', { cookie })).status).toBe(
       404
     );
+    const incomplete = await call(app, env, 'POST', `/api/sales-drafts/${id}/generate`, { cookie });
+    expect(incomplete.status).toBe(400);
+    expect(
+      ((await incomplete.json()) as { issues: Record<string, string> }).issues.contractNumber
+    ).toBeTruthy();
     expect(
       (
         await call(app, env, 'POST', `/api/sales-drafts/${id}/messages`, {

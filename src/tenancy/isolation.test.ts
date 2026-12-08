@@ -74,6 +74,10 @@ import { getTestMode, setTestMode } from '../posting/test-mode.server';
 import { changeRole, listMembers } from '../settings/members.server';
 import { getDraft, discardDraft } from '../laimon/drafts.server';
 import { matchPartner } from '../laimon/partner-match.server';
+import {
+  attachDraftPdfToContract,
+  generateSalesContractPdf,
+} from '../sales-drafts/contract-pdf.server';
 import { S118360_ESSENTIALS, S118360_POSTING_DATE } from '../sales-drafts/s118360.fixture';
 import {
   createSalesDraft,
@@ -346,6 +350,15 @@ describe('AC6 organisation isolation', () => {
     await expect(setDraftCustomer(other, own, hedgileCustomer.id)).rejects.toMatchObject({
       issues: { customerId: 'Choose one of your customers' },
     });
+  });
+
+  it('AC6 another organisation cannot generate or attach the PDF of a Hedgile sales contract draft', async () => {
+    const id = await createSalesDraft(hedgile, { postingDate: S118360_POSTING_DATE });
+    await sendChatMessage(hedgile, { interpret: async () => S118360_ESSENTIALS }, id, 'Traxys ...');
+    await expect(generateSalesContractPdf(other, createTestR2(), id)).rejects.toThrow('not found');
+    await generateSalesContractPdf(hedgile, createTestR2(), id);
+    expect(await attachDraftPdfToContract(other, id, 'sc_x')).toBeNull();
+    expect((await getSalesDraft(hedgile, id))?.salesContractId).toBeNull();
   });
 
   it("AC6 another organisation cannot read or change Hedgile's test mode", async () => {
