@@ -22,6 +22,7 @@ DELETE FROM book_metals WHERE organisation_id = 'org_hedgile';
 DELETE FROM metals WHERE organisation_id = 'org_hedgile';
 DELETE FROM quality_stages WHERE organisation_id = 'org_hedgile';
 DELETE FROM organisation_parameters WHERE organisation_id = 'org_hedgile';
+DELETE FROM organisation_units WHERE organisation_id = 'org_hedgile';
 
 UPDATE organisations SET name = 'Hedgile', base_currency = 'USD', test_mode = false WHERE id = 'org_hedgile';
 
@@ -251,6 +252,13 @@ INSERT INTO quality_stages (id, organisation_id, code, name, description, status
   ('qs_is', 'org_hedgile', 'IS', 'ISO', 'ISO standard analysis', 'locked', 8);
 
 -- Settings > Parameters
+-- Units of measure: kg is the base; the rounding rules (values 2, quantities 5, half up) are the
+-- defaults, so organisation_parameters holds no rows for them.
+INSERT INTO organisation_units (organisation_id, code, name, factor, sort_order) VALUES
+  ('org_hedgile', 'kg', 'Kilogram', '1', 0),
+  ('org_hedgile', 'lb', 'Pound', '2.20462262', 1),
+  ('org_hedgile', 'mt', 'Metric tonne', '0.001', 2);
+
 INSERT INTO organisation_parameters (organisation_id, key, value) VALUES
   ('org_hedgile', 'three_way_match_tolerance_pct', '5');
 

@@ -35,3 +35,11 @@ export const rangeInput = z
       ctx.addIssue({ code: 'custom', path: ['to'], message: 'Choose a range of at most 10 years' });
     }
   });
+
+/** The weekday set after clicking `day`: switched on when off and the other way round. */
+export function toggleWeekday(current: readonly number[], day: number): number[] {
+  const set = new Set(current);
+  if (set.has(day)) set.delete(day);
+  else set.add(day);
+  return [...set].sort((a, b) => a - b);
+}

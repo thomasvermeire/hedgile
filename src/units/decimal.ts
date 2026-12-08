@@ -49,22 +49,54 @@ export const mul = (a: Amount, b: Amount): Amount => make(a.num * b.num, a.den *
 export const div = (a: Amount, b: Amount): Amount => make(a.num * b.den, a.den * b.num);
 export const equals = (a: Amount, b: Amount): boolean => a.num === b.num && a.den === b.den;
 
-/** Round to `places` decimals, half up (ties away from zero). Returns an exact Amount. */
-export function roundTo(a: Amount, places: number): Amount {
+/** How a tie (exactly halfway) is rounded: away from zero, towards zero, or to the even digit. */
+export type TieRule = 'half_up' | 'half_even' | 'half_down';
+export const TIE_RULES: readonly TieRule[] = ['half_up', 'half_even', 'half_down'];
+
+/** Round to `places` decimals (ties half up unless told otherwise). Returns an exact Amount. */
+export function roundTo(a: Amount, places: number, tie: TieRule = 'half_up'): Amount {
   if (!Number.isInteger(places) || places < 0) throw new RangeError('places must be >= 0');
   const scale = 10n ** BigInt(places);
   const scaled = a.num * scale;
   const abs = scaled < 0n ? -scaled : scaled;
   let q = abs / a.den;
-  if ((abs % a.den) * 2n >= a.den) q += 1n;
+  const twice = (abs % a.den) * 2n;
+  if (twice > a.den) q += 1n;
+  else if (twice === a.den) {
+    if (tie === 'half_up' || (tie === 'half_even' && q % 2n === 1n)) q += 1n;
+  }
   return make(scaled < 0n ? -q : q, scale);
 }
 
-/** Quantities are rounded to 5 decimals, only at the end of a calculation. */
-export const roundQuantity = (a: Amount): Amount => roundTo(a, 5);
+/** The rounding rules an organisation can set (Settings > Units of measure). */
+export interface RoundingRules {
+  valueDecimals: number;
+  quantityDecimals: number;
+  tie: TieRule;
+}
 
-/** Values (money) are rounded to 2 decimals, only at the end of a calculation. */
-export const roundValue = (a: Amount): Amount => roundTo(a, 2);
+/** The rules every organisation starts with: values 2 decimals, quantities 5, half up. */
+export const DEFAULT_ROUNDING: RoundingRules = {
+  valueDecimals: 2,
+  quantityDecimals: 5,
+  tie: 'half_up',
+};
+
+/** Quantities are rounded (5 decimals unless the organisation changed it), only at the end. */
+export const roundQuantity = (a: Amount, rules: RoundingRules = DEFAULT_ROUNDING): Amount =>
+  roundTo(a, rules.quantityDecimals, rules.tie);
+
+/** Values (money) are rounded (2 decimals unless changed), only at the end of a calculation. */
+export const roundValue = (a: Amount, rules: RoundingRules = DEFAULT_ROUNDING): Amount =>
+  roundTo(a, rules.valueDecimals, rules.tie);
+
+/** `calculate` finishers for an organisation's rules, e.g. `calculate(steps, roundingFor(r).quantity)`. */
+export function roundingFor(rules: RoundingRules): {
+  quantity: (a: Amount) => Amount;
+  value: (a: Amount) => Amount;
+} {
+  return { quantity: (a) => roundQuantity(a, rules), value: (a) => roundValue(a, rules) };
+}
 
 /**
  * Exact decimal string with a fixed number of decimals (rounded half up), e.g. "22629.25803".

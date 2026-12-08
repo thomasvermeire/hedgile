@@ -91,6 +91,70 @@ describe('/api/books', () => {
     expect((await send('POST', '/activate', { symbol: 'Zn' }, user)).status).toBe(403);
   });
 
+  it('AC1: reading the books and choosing in the picker create nothing; only activate-many does', async () => {
+    const before = (await metals()).length;
+    await get(admin);
+    await get(admin);
+    expect((await metals()).length).toBe(before);
+    const rows = await ctx.db.query<{ n: number }>('SELECT COUNT(*)::int AS n FROM book_metals');
+    expect(rows[0]?.n).toBe(before);
+  });
+
+  it('AC4: activate-many creates the book metals and first periods (from today, open-ended, kg, USD), each audited with who and when', async () => {
+    const res = await send('POST', '/activate-many', { symbols: ['Cu', 'Zn', 'Cu'] });
+    expect(res.status).toBe(201);
+    expect(((await res.json()) as { ids: string[] }).ids).toHaveLength(2);
+    const list = await metals();
+    for (const symbol of ['Cu', 'Zn']) {
+      expect(list.find((m) => m.symbol === symbol)).toMatchObject({
+        baseUom: 'kg',
+        baseCurrency: 'USD',
+        activeToday: true,
+        periods: [{ status: 'active', validFrom: '2026-11-21', validTo: null }],
+      });
+    }
+    const audit = await ctx.db.query<{ userId: string; at: string; symbol: string }>(
+      `SELECT user_id AS "userId", created_at AS at, details->>'symbol' AS symbol
+         FROM audit_log WHERE action = 'book_metal.activated' ORDER BY seq`
+    );
+    expect(audit.map((a) => [a.userId, a.symbol])).toEqual([
+      ['u_adm', 'Cu'],
+      ['u_adm', 'Zn'],
+    ]);
+    expect(audit.every((a) => a.at)).toBe(true);
+    const books = (await (await get(admin)).json()) as {
+      organisationName: string;
+      baseCurrency: string;
+    };
+    expect(books).toMatchObject({ organisationName: 'Hedgile', baseCurrency: 'USD' });
+  });
+
+  it('AC6: activate-many refuses a non-metal or an already active metal, and then activates none', async () => {
+    const before = (await metals()).length;
+    const nonMetal = await send('POST', '/activate-many', { symbols: ['Cu', 'O'] });
+    expect(nonMetal.status).toBe(400);
+    expect(await nonMetal.json()).toEqual({
+      error: 'invalid',
+      issues: { symbol: 'Oxygen is not a metal' },
+    });
+    const active = await send('POST', '/activate-many', { symbols: ['Zn', 'Ni'] });
+    expect(active.status).toBe(400);
+    expect(((await active.json()) as { issues: Record<string, string> }).issues).toHaveProperty(
+      'symbol'
+    );
+    expect((await send('POST', '/activate-many', { symbols: [] })).status).toBe(400);
+    expect((await metals()).length).toBe(before);
+  });
+
+  it('AC7: only an admin can activate; a member gets 403 and nothing changes', async () => {
+    const before = (await metals()).length;
+    expect((await send('POST', '/activate-many', { symbols: ['Cu'] }, user)).status).toBe(403);
+    expect((await metals()).length).toBe(before);
+    const other = await signedInCookie(ctx.env, 'u_b', 'org_b');
+    expect((await send('POST', '/activate-many', { symbols: ['Cu'] }, other)).status).toBe(201);
+    expect((await metals()).map((m) => m.symbol)).not.toContain('Cu');
+  });
+
   it('changes the base units, validated against the standard lists', async () => {
     const ni = (await metals()).find((m) => m.symbol === 'Ni');
     expect(

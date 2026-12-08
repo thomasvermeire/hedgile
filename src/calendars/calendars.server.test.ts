@@ -11,6 +11,9 @@ import {
   setWeekdays,
   weekdaysInput,
 } from './calendars.server';
+import { getProvenance } from '../provenance/provenance.server';
+import { toggleWeekday } from './inputs';
+import { listCalendarChanges } from './calendars.server';
 import { countPublicationDays } from './publication-days';
 
 function tenant(db: TestDb, role: 'admin' | 'user'): Tenant {
@@ -83,7 +86,7 @@ describe('editing calendars', () => {
     const row = await db.first<{ details: unknown }>(
       "SELECT details FROM audit_log WHERE action = 'calendar.weekdays_changed'"
     );
-    expect(row?.details).toEqual({ weekdays: [1, 5] });
+    expect(row?.details).toEqual({ weekdays: [1, 5], oldWeekdays: [3, 5] });
   });
 
   it('an admin adds a holiday (name optional) and removes it, each audited', async () => {
@@ -160,5 +163,46 @@ describe('input validation', () => {
     expect(holidayInput.safeParse({ date: '' }).success).toBe(false);
     expect(holidayInput.safeParse({ date: '19-01-01' }).success).toBe(false);
     expect(holidayInput.parse({ date: '2020-02-29', name: '' }).name).toBeNull();
+  });
+});
+
+describe('weekday toggles', () => {
+  let db: TestDb;
+  beforeEach(async () => {
+    db = await createTestDb();
+    await db.execute(
+      "INSERT INTO users (id, issuer, subject, email, name) VALUES ('u_h', 'test', 'u_h', 'h@x.test', 'Hannah')"
+    );
+  });
+
+  it('AC2: toggleWeekday switches one day on or off', () => {
+    expect(toggleWeekday([1, 2, 3, 4, 5], 6)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(toggleWeekday([1, 2, 3, 4, 5], 5)).toEqual([1, 2, 3, 4]);
+  });
+
+  it('AC2: a toggle is saved with provenance and a change record with who, when, old and new value', async () => {
+    const t = tenant(db, 'admin');
+    await setWeekdays(t, LME, weekdaysInput.parse({ weekdays: toggleWeekday([1, 2, 3, 4, 5], 6) }));
+    expect((await getCalendar(t, LME))?.weekdays).toEqual([1, 2, 3, 4, 5, 6]);
+    const [change] = await listCalendarChanges(t);
+    expect(change).toMatchObject({
+      referenceId: LME,
+      action: 'calendar.weekdays_changed',
+      userName: 'Hannah',
+      details: { oldWeekdays: [1, 2, 3, 4, 5], weekdays: [1, 2, 3, 4, 5, 6] },
+    });
+    expect(change?.at).toBeTruthy();
+    const provenance = await getProvenance(t, 'metal_reference', LME, 'publication_days');
+    expect(provenance?.latest).toMatchObject({
+      value: 'Mon, Tue, Wed, Thu, Fri, Sat',
+      trigger: 'manual',
+      userId: 'u_h',
+    });
+  });
+
+  it('AC2: a member cannot toggle a day', async () => {
+    await expect(
+      setWeekdays(tenant(db, 'user'), LME, weekdaysInput.parse({ weekdays: [1] }))
+    ).rejects.toBeInstanceOf(ForbiddenError);
   });
 });

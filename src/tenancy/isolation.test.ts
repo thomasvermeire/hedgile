@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   activateMetal,
+  activateMetals,
   addPeriod,
   listBookMetals,
   setBaseUnits,
@@ -62,11 +63,21 @@ import {
   addHoliday,
   getCalendar,
   holidayInput,
+  listCalendarChanges,
   listCalendars,
   removeHoliday,
   setWeekdays,
   weekdaysInput,
 } from '../calendars/calendars.server';
+import {
+  addUnit,
+  getRoundingRules,
+  getUnitSettings,
+  listUnitChanges,
+  listUnits,
+  saveConversions,
+  saveRounding,
+} from '../units/settings.server';
 import { getReference, listActiveReferences } from '../master-data/references.server';
 import { getCurrencies, setReportingCurrency } from '../currencies/currencies.server';
 import { getParameter, parameterHistory, setParameter } from '../parameters/parameters.server';
@@ -535,6 +546,16 @@ describe('AC6 organisation isolation', () => {
     expect(await listBookMetals(hedgile)).toEqual(before);
   });
 
+  it("AC6 activating metals in the picker only adds to the caller's own books", async () => {
+    const before = await listBookMetals(hedgile);
+    // Ni is active in Hedgile, not in the other organisation: it activates there, once.
+    await activateMetals(other, ['Ni', 'Cu']);
+    expect((await listBookMetals(other)).map((m) => m.symbol).sort()).toEqual(['Cu', 'Ni']);
+    expect(await listBookMetals(hedgile)).toEqual(before);
+    await expect(activateMetals(other, ['Zn', 'Ni'])).rejects.toThrow();
+    expect((await listBookMetals(other)).map((m) => m.symbol).sort()).toEqual(['Cu', 'Ni']);
+  });
+
   it("AC6 another organisation cannot read or change Hedgile's currencies", async () => {
     expect((await getCurrencies(other)).entities).toEqual([]);
     expect(
@@ -576,9 +597,40 @@ describe('AC6 organisation isolation', () => {
       await addHoliday(other, 'ref_lme_ni_cash', holidayInput.parse({ date: '2019-06-03' }))
     ).toBe(false);
     expect(await removeHoliday(other, 'ref_lme_ni_cash', '2019-01-01')).toBe(false);
+    // Hedgile's change history is its own.
+    await setWeekdays(
+      hedgile,
+      'ref_lme_ni_cash',
+      weekdaysInput.parse({ weekdays: [1, 2, 3, 4, 5] })
+    );
+    expect(await listCalendarChanges(hedgile)).toHaveLength(1);
+    expect(await listCalendarChanges(other)).toEqual([]);
     const lme = await getCalendar(hedgile, 'ref_lme_ni_cash');
     expect(lme?.weekdays).toEqual([1, 2, 3, 4, 5]);
     expect(lme?.holidays).toHaveLength(8);
+  });
+
+  it("AC6 units: another organisation's conversions and rounding rules are its own", async () => {
+    await saveConversions(other, { units: [{ code: 'lb', factor: '2' }] });
+    await saveRounding(other, { valueDecimals: 4, quantityDecimals: 1, tie: 'half_even' });
+    await addUnit(other, { code: 'st', name: 'Stone', factor: '0.157473' });
+    // Hedgile still has the defaults and none of the other organisation's changes.
+    expect((await listUnits(hedgile)).map((u) => [u.code, u.factor])).toEqual([
+      ['kg', '1'],
+      ['lb', '2.20462262'],
+      ['mt', '0.001'],
+    ]);
+    expect(await getRoundingRules(hedgile)).toEqual({
+      valueDecimals: 2,
+      quantityDecimals: 5,
+      tie: 'half_up',
+    });
+    expect(await listUnitChanges(hedgile)).toEqual([]);
+    // The other organisation sees its own.
+    expect((await getUnitSettings(other)).table.lb).toBe('2');
+    expect((await getUnitSettings(other)).table.st).toBe('0.157473');
+    expect((await getRoundingRules(other)).tie).toBe('half_even');
+    expect(await listUnitChanges(other)).toHaveLength(5);
   });
 
   it('AC6 quality stages: another organisation sees and changes none of them', async () => {

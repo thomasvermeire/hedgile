@@ -27,23 +27,22 @@ describe('PeriodicTable', () => {
     }
   });
 
-  it('leaves metals clickable and submits their symbol', async () => {
-    const onSubmit = vi.fn((e: React.FormEvent<HTMLFormElement>) => {
-      e.preventDefault();
-      const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement;
-      return submitter.value;
-    });
+  it('leaves metals clickable: a click only reports the symbol, it never submits a form', async () => {
+    const onToggle = vi.fn();
+    const onSubmit = vi.fn((e: React.FormEvent<HTMLFormElement>) => e.preventDefault());
     render(
       <form onSubmit={onSubmit}>
-        <PeriodicTable activeSymbols={['Ni']} />
+        <PeriodicTable activeSymbols={['Ni']} onToggle={onToggle} />
       </form>
     );
     const copper = screen.getByRole('button', { name: 'Copper (Cu), activate' });
     expect(copper).toBeEnabled();
     await userEvent.click(copper);
-    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(onToggle).toHaveBeenCalledExactlyOnceWith('Cu');
     await userEvent.click(screen.getByRole('button', { name: /^Oxygen/ }));
-    expect(onSubmit).toHaveBeenCalledOnce();
+    await userEvent.click(screen.getByRole('button', { name: 'Nickel (Ni), active' }));
+    expect(onToggle).toHaveBeenCalledOnce();
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it('highlights active metals', () => {

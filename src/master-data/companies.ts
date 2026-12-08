@@ -5,6 +5,14 @@ import { isCurrencyCode } from '../currencies/currencies.js';
 export const stockValuationMethodOptions = ['WAVG', 'Batch', 'FIFO', 'LIFO'] as const;
 export type StockValuationMethod = (typeof stockValuationMethodOptions)[number];
 
+/** What each stock valuation method means, shown next to it on the company card. */
+export const stockValuationMeanings: Record<StockValuationMethod, string> = {
+  WAVG: 'Weighted average cost',
+  Batch: 'Cost per batch',
+  FIFO: 'First in, first out',
+  LIFO: 'Last in, first out',
+};
+
 export interface Company {
   id: string;
   name: string;

@@ -27,6 +27,7 @@ import partners from '../api/partners.js';
 import parameters from '../api/parameters.js';
 import provenance from '../api/provenance.js';
 import qualityStages from '../api/quality-stages.js';
+import units from '../api/units.js';
 import session from '../api/session.js';
 import access from '../api/access.js';
 import recentChanges from '../api/recent-changes.js';
@@ -74,6 +75,7 @@ function apiApp(): Hono<AppEnv> {
   api.route('/currencies', currencies);
   api.route('/quality-stages', qualityStages);
   api.route('/parameters', parameters);
+  api.route('/units', units);
   api.route('/valuation', valuation);
   api.route('/valuation-runs', valuationRuns);
   api.route('/strategic-inventory', strategic);

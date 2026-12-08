@@ -3,6 +3,7 @@ import {
   addHoliday,
   getCalendar,
   HolidayExistsError,
+  listCalendarChanges,
   listCalendars,
   removeHoliday,
   setWeekdays,
@@ -21,6 +22,11 @@ api.get('/', async (c) => {
     calendars: await listCalendars(c.var.tenant),
     isAdmin: c.var.tenant.role === 'admin',
   });
+});
+
+/** The latest calendar changes (weekdays, holidays): who, when, old and new value. */
+api.get('/changes', async (c) => {
+  return c.json({ changes: await listCalendarChanges(c.var.tenant) });
 });
 
 /**
