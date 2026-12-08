@@ -20,6 +20,17 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.1',
+    date: '2026-12-08',
+    changes: [
+      {
+        type: 'bug',
+        title: 'The sidebar and the sign-in page show the Hedgile logo from the mock-ups',
+        laimonadeId: null,
+      },
+    ],
+  },
+  {
     version: '0.3.0',
     date: '2026-12-08',
     changes: [

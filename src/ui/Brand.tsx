@@ -1,11 +1,8 @@
-/** The Hedgile brand mark. Swap for the hedgile.com header logo image (alt "Hedgile", 44px high) once the file is added. */
+/** The Hedgile logo (the hedgile.com header logo, as in the design mock-ups), 44px high; 56px on the sign-in card. */
 export function Brand({ large = false }: { large?: boolean }) {
   return (
     <div className={large ? 'brand brand--large' : 'brand'}>
-      <span className="brand__mark" aria-hidden="true">
-        H
-      </span>
-      Hedgile
+      <img className="brand__logo" src="/hedgile-logo.png" alt="Hedgile" />
     </div>
   );
 }
