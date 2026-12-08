@@ -31,6 +31,7 @@ import session from '../api/session.js';
 import settings from '../api/settings.js';
 import valuation from '../api/valuation.js';
 import valuationRuns from '../api/valuation-runs.js';
+import strategic from '../api/strategic.js';
 import authRoutes from '../auth/auth.routes.js';
 import { ConfigError, getConfig } from '../config/env.js';
 import { neonDb } from '../db/client.js';
@@ -71,6 +72,7 @@ function apiApp(): Hono<AppEnv> {
   api.route('/parameters', parameters);
   api.route('/valuation', valuation);
   api.route('/valuation-runs', valuationRuns);
+  api.route('/strategic-inventory', strategic);
   api.route('/companies', companies);
   api.route('/materials', materials);
   api.route('/plants', plants);

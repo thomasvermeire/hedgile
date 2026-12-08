@@ -48,6 +48,7 @@ describe('buildMenu', () => {
       'Paper Transactions (locked)',
       'Valuation Run',
       'Reporting',
+      'Strategic Inventory',
     ]);
   });
 

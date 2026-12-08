@@ -103,6 +103,7 @@ export function buildMenu(activeReferences: MetalReference[]): MenuItem[] {
             entry('/process/hedging', 'Paper Transactions', true),
             entry('/process/hedging', 'Valuation Run'),
             entry('/process/hedging', 'Reporting'),
+            entry('/process/hedging', 'Strategic Inventory'),
           ],
         },
       ],

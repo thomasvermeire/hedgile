@@ -261,7 +261,8 @@ export const REPORT_ROWS: readonly Def[] = [
     key: 'strategic.buildUp',
     label: 'Build-up',
     section: 'Strategic inventory',
-    formula: 'entered',
+    formula:
+      'Σ strategic inventory build-ups of the company posted on or before the run date (Hedging > Strategic Inventory)',
     drill: null,
   },
   {

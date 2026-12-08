@@ -10,8 +10,10 @@ import {
   drillLines,
   sumDrill,
   type MetalReport,
+  type ReportInputs,
   type ReportRow,
 } from './report.js';
+import { strategicReportInputs } from '../strategic/report-inputs.server.js';
 import { getRun, getRunLines, getRunMetals } from './runs.server.js';
 import { hedgingUrl } from '../hedging/views.js';
 import type { DrillDown, DrillEntry, DrillGroup } from './drill.js';
@@ -45,7 +47,8 @@ async function requireDoneRun(tenant: Tenant, runId: string): Promise<ValuationR
 
 function reportOf(
   metal: { metal: string; closingRate: string; closingDate: string },
-  lines: readonly RunLine[]
+  lines: readonly RunLine[],
+  inputs: ReportInputs = {}
 ): MetalReport {
   return buildMetalReport({
     metal: metal.metal,
@@ -53,6 +56,7 @@ function reportOf(
     closingDate: metal.closingDate,
     method: 'WAVG',
     lines: lines.filter((l) => l.metal === metal.metal),
+    inputs,
   });
 }
 
@@ -64,7 +68,10 @@ export async function getMetalReports(tenant: Tenant, runId: string): Promise<Me
     getRunMetals(tenant, runId),
     getRunLines(tenant, runId),
   ]);
-  return { run, reports: metals.map((m) => reportOf(m, lines)) };
+  const reports = await Promise.all(
+    metals.map(async (m) => reportOf(m, lines, await strategicReportInputs(tenant, run, m.metal)))
+  );
+  return { run, reports };
 }
 
 /** The contracts, lots and hedging lines behind one row of the Metal Report. */
@@ -81,7 +88,7 @@ export async function drillDown(
   );
   if (!metal) return null;
   const lines = (await getRunLines(tenant, runId)).filter((l) => l.metal === metal.metal);
-  const report = reportOf(metal, lines);
+  const report = reportOf(metal, lines, await strategicReportInputs(tenant, run, metal.metal));
   const row = report.rows.find((r) => r.key === rowKey);
   if (!row) throw new ReportRowNotFoundError(metal.metal, rowKey);
   const spec = row.drill ?? { parts: [], basis: 'derived' as const };
