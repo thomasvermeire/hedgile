@@ -71,9 +71,9 @@ describe('the Access page: inviting', () => {
     expect(within(dialog).getByLabelText('Email')).toBeRequired();
     expect(within(dialog).getByLabelText('First name (optional)')).not.toBeRequired();
     expect(within(dialog).getByLabelText('Last name (optional)')).not.toBeRequired();
-    const role = within(dialog).getByLabelText('Role') as HTMLSelectElement;
-    expect(role.value).toBe('user');
-    expect(Array.from(role.options).map((o) => o.textContent)).toEqual(['Member', 'Admin']);
+    expect(within(dialog).getByRole('combobox', { name: 'Role' })).toHaveValue('user');
+    expect(within(dialog).getByRole('option', { name: 'Member' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('option', { name: 'Admin' })).toBeInTheDocument();
   });
 
   it('AC2: a field error from the server is shown next to the email field', async () => {
