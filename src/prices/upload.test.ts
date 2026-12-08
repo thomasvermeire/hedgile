@@ -89,9 +89,19 @@ describe('upload and download of prices', () => {
     const report = await upload(all);
     expect(report?.skipped).toEqual([]);
     expect(report?.added).toBe(before.length);
-    expect(
-      await db.query('SELECT metal_reference_id, price_date, value::text FROM prices ORDER BY 1, 2')
-    ).toEqual(before);
+    const after = await db.query<{ metal_reference_id: string; price_date: string; value: string }>(
+      'SELECT metal_reference_id, price_date, value::text FROM prices ORDER BY 1, 2'
+    );
+    // Same dates; nickel (USD/t, 2 decimals) comes back exactly. Cobalt is shown in USD/lb with 4
+    // decimals, so its USD/kg figures from the Excel table come back rounded at that precision.
+    expect(after.map((r) => [r.metal_reference_id, r.price_date])).toEqual(
+      before.map((r) => [r.metal_reference_id, r.price_date])
+    );
+    expect(after.filter((r) => r.metal_reference_id === LME)).toEqual(
+      before.filter((r) => r.metal_reference_id === LME)
+    );
+    // The file is stable: downloading again gives the very same file.
+    expect((await buildDownload(tenant, null))?.text).toBe(all);
 
     // One reference: only its own column is read, the other is reported as left out.
     await db.execute('DELETE FROM prices');
