@@ -20,6 +20,23 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.3',
+    date: '2026-12-08',
+    changes: [
+      {
+        type: 'story',
+        title: 'Settings › Access: invite people by email so they can sign in with LaimonID',
+        laimonadeId: '6b1869e40dcae151b285a648',
+      },
+      {
+        type: 'improvement',
+        title:
+          'Process Documents is the first entry under Process, where a PDF is handed to Claude',
+        laimonadeId: null,
+      },
+    ],
+  },
+  {
     version: '0.3.2',
     date: '2026-12-08',
     changes: [
