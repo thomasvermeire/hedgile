@@ -14,11 +14,12 @@ export interface SignInClaims {
 
 export type SignInResult =
   | { ok: true; userId: string; organisationId: string; sessionVersion: number }
-  | { ok: false; reason: 'no-access' };
+  | { ok: false; reason: 'no-access' | 'disabled' };
 
 interface UserRow {
   id: string;
   sessionVersion: number;
+  disabledAt: string | null;
 }
 
 /**
@@ -28,7 +29,7 @@ interface UserRow {
  *  3. the configured bootstrap admin, with no membership yet, becomes admin of Hedgile;
  *  4. email, name and last sign-in are updated; the organisation is the first by name.
  * Invitations and the bootstrap admin need a verified email: an unverified address
- * proves nothing about who owns it. Without any membership the answer is `no-access`.
+ * proves nothing about who owns it. Without any membership the answer is `no-access`; a disabled user is refused (`disabled`).
  */
 export async function signInWithLaimonId(
   db: Db,
@@ -38,9 +39,12 @@ export async function signInWithLaimonId(
   const email = normaliseEmail(claims.email);
   const nowIso = options.now.toISOString();
   const existing = await db.first<UserRow>(
-    `SELECT id, session_version AS "sessionVersion" FROM users WHERE issuer = $1 AND subject = $2`,
+    `SELECT id, session_version AS "sessionVersion", disabled_at AS "disabledAt"
+     FROM users WHERE issuer = $1 AND subject = $2`,
     [claims.issuer, claims.subject]
   );
+  // A disabled person cannot sign in again until an admin enables them; nothing is written.
+  if (existing?.disabledAt) return { ok: false, reason: 'disabled' };
   const userId = existing?.id ?? newId('usr');
 
   const statements: Statement[] = [];

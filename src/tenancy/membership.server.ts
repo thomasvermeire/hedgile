@@ -27,3 +27,20 @@ export async function findMembership(
     [userId, organisationId]
   );
 }
+
+/**
+ * True when the membership is the admin named in deployment configuration: the configured email
+ * in the Hedgile organisation (the only place the bootstrap admin is created).
+ */
+export function isConfiguredAdmin(
+  organisationId: string,
+  email: string,
+  configuredAdminEmail: string | undefined
+): boolean {
+  return (
+    organisationId === HEDGILE_ORG_ID &&
+    configuredAdminEmail !== undefined &&
+    configuredAdminEmail.trim() !== '' &&
+    normaliseEmail(configuredAdminEmail) === normaliseEmail(email)
+  );
+}

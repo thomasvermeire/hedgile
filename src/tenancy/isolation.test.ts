@@ -184,7 +184,7 @@ import { threeWayMatch } from '../checks/three-way.server';
 import { checkReceipt } from '../checks/receipt.server';
 import { getContractChecks } from '../checks/contract-checks.server';
 import { checkContractSpec } from '../checks/spec.server';
-import { listAccess } from '../access/access.server';
+import { listAccess, setDisabled } from '../access/access.server';
 import { sql } from '../db/client';
 import { createTestDb, runSqlFile, type TestDb } from '../test/db';
 import { createTestR2 } from '../test/r2';
@@ -460,6 +460,17 @@ describe('AC6 organisation isolation', () => {
     const theirs = await listAccess(other, { configuredAdminEmail: undefined });
     expect(theirs.people.map((p) => p.email)).toEqual(['r@x.test']);
     expect(theirs.pending).toEqual([]);
+  });
+
+  it("AC6 another organisation cannot change or disable Hedgile's people", async () => {
+    expect(await changeRole(other, 'mem_u_h', 'user')).toBe(false);
+    expect(await setDisabled(other, 'mem_u_h', true, { configuredAdminEmail: undefined })).toBe(
+      false
+    );
+    const row = await db.first<{ role: string; disabledAt: string | null }>(
+      `SELECT m.role, u.disabled_at AS "disabledAt" FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.id = 'mem_u_h'`
+    );
+    expect(row).toEqual({ role: 'admin', disabledAt: null });
   });
 
   it("AC6 another organisation cannot read or change Hedgile's parameters", async () => {

@@ -11,3 +11,7 @@ WHERE id IN (SELECT object_id FROM audit_log WHERE action = 'membership.bootstra
 
 -- Set by requireTenant, at most once every few minutes per user.
 ALTER TABLE users ADD COLUMN last_seen_at TEXT;
+
+-- Disabled people are refused on their next request (requireTenant) and cannot sign in again; their
+-- records stay. The flag is on the user, so it holds in every organisation they belong to.
+ALTER TABLE users ADD COLUMN disabled_at TEXT;

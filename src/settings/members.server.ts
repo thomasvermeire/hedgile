@@ -1,7 +1,7 @@
 import { auditStatement } from '../db/audit.js';
 import { sql } from '../db/client.js';
 import { newId } from '../db/ids.js';
-import { normaliseEmail } from '../tenancy/membership.server.js';
+import { isConfiguredAdmin, normaliseEmail } from '../tenancy/membership.server.js';
 import { requireAdmin, type Role, type Tenant } from '../tenancy/tenant.js';
 import type { InviteInput, Member, OrganisationInput } from './members.js';
 
@@ -21,6 +21,22 @@ export class LastAdminError extends Error {
     this.name = 'LastAdminError';
   }
 }
+
+/** A guard of Settings > Access refused the change. `code` says which. */
+export type AccessGuard = 'configured-admin' | 'self' | 'other-organisation' | 'not-signed-in';
+
+export class AccessGuardError extends Error {
+  constructor(
+    public readonly code: AccessGuard,
+    message: string
+  ) {
+    super(message);
+    this.name = 'AccessGuardError';
+  }
+}
+
+export const CONFIGURED_ADMIN_MESSAGE =
+  'This admin is set in configuration and cannot be changed here';
 
 export class MemberExistsError extends Error {
   constructor() {
@@ -117,7 +133,13 @@ export async function inviteMember(tenant: Tenant, input: InviteInput): Promise<
   return id;
 }
 
+export interface MembershipOptions {
+  /** `BOOTSTRAP_ADMIN_EMAIL`: that admin of Hedgile is set in configuration and is never changed here. */
+  configuredAdminEmail?: string | undefined;
+}
+
 interface MembershipRow {
+  organisationId: string;
   email: string;
   role: Role;
   userId: string | null;
@@ -125,16 +147,23 @@ interface MembershipRow {
 
 function findMembership(tenant: Tenant, membershipId: string): Promise<MembershipRow | null> {
   return tenant.db.first<MembershipRow>(
-    `SELECT email, role, user_id AS "userId" FROM memberships WHERE organisation_id = $1 AND id = $2`,
+    `SELECT organisation_id AS "organisationId", email, role, user_id AS "userId" FROM memberships WHERE organisation_id = $1 AND id = $2`,
     [tenant.organisationId, membershipId]
   );
 }
 
-/** Admins who can actually sign in (an unclaimed invitation does not count), other than one membership. */
+function guardConfigured(current: MembershipRow, options: MembershipOptions): void {
+  if (isConfiguredAdmin(current.organisationId, current.email, options.configuredAdminEmail)) {
+    throw new AccessGuardError('configured-admin', CONFIGURED_ADMIN_MESSAGE);
+  }
+}
+
+/** Admins who can actually sign in (an unclaimed invitation or a disabled user does not count), other than one membership. */
 async function otherAdmins(tenant: Tenant, membershipId: string): Promise<number> {
   const row = await tenant.db.first<{ n: number }>(
     `SELECT COUNT(*)::int AS n FROM memberships
-     WHERE organisation_id = $1 AND role = 'admin' AND user_id IS NOT NULL AND id <> $2`,
+     WHERE organisation_id = $1 AND role = 'admin' AND user_id IS NOT NULL AND id <> $2
+       AND user_id IN (SELECT id FROM users WHERE disabled_at IS NULL)`,
     [tenant.organisationId, membershipId]
   );
   return row?.n ?? 0;
@@ -150,15 +179,23 @@ async function isLastAdmin(
   return (await otherAdmins(tenant, membershipId)) === 0;
 }
 
+/** Throws `LastAdminError` when the membership is the last admin who can sign in. */
+export async function ensureAnotherAdmin(tenant: Tenant, membershipId: string): Promise<void> {
+  const current = await findMembership(tenant, membershipId);
+  if (current && (await isLastAdmin(tenant, membershipId, current))) throw new LastAdminError();
+}
+
 /** Change a member's role (admin only). False when the membership is not in this organisation. */
 export async function changeRole(
   tenant: Tenant,
   membershipId: string,
-  role: Role
+  role: Role,
+  options: MembershipOptions = {}
 ): Promise<boolean> {
   requireAdmin(tenant);
   const current = await findMembership(tenant, membershipId);
   if (!current) return false;
+  guardConfigured(current, options);
   if (role === 'user' && (await isLastAdmin(tenant, membershipId, current))) {
     throw new LastAdminError();
   }
@@ -175,7 +212,7 @@ export async function changeRole(
       action: 'membership.role_changed',
       objectType: 'membership',
       objectId: membershipId,
-      details: { email: current.email, role },
+      details: { email: current.email, role, previousRole: current.role },
     }),
   ]);
   return true;
@@ -186,10 +223,15 @@ export async function changeRole(
  * removed, nor can you remove yourself when you are the last admin.
  * False when the membership is not in this organisation.
  */
-export async function removeMember(tenant: Tenant, membershipId: string): Promise<boolean> {
+export async function removeMember(
+  tenant: Tenant,
+  membershipId: string,
+  options: MembershipOptions = {}
+): Promise<boolean> {
   requireAdmin(tenant);
   const current = await findMembership(tenant, membershipId);
   if (!current) return false;
+  guardConfigured(current, options);
   if (await isLastAdmin(tenant, membershipId, current)) throw new LastAdminError();
   await tenant.db.batch([
     sql(

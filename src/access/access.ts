@@ -22,6 +22,12 @@ export interface AccessPerson {
   source: AccessSource;
   /** ISO time of the last request or sign-in; null when never seen. */
   lastSeenAt: string | null;
+  /** An admin switched this person off: refused on every request until enabled again. */
+  disabled: boolean;
+  /** The admin named in deployment configuration: shown "set in configuration", buttons disabled. */
+  configured: boolean;
+  /** The signed-in admin themselves (cannot disable themselves). */
+  isYou: boolean;
 }
 
 /** Named by an admin (an invitation) and not signed in yet. */
