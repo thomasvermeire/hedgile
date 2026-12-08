@@ -118,12 +118,18 @@ export interface Lot {
   nwwKg: string;
   h2oPct: string;
   ndwKg: string;
+  /** NDW was entered by hand instead of calculated from NWW and H2O %. */
+  ndwOverridden: boolean;
   storageLocationId: string | null;
   deliveryDate: string;
   systemDate: string;
   postingDate: string;
   elements: LotElement[];
+  /** Where the lot stands on assay: a final analysis (FA), a provisional one (PA), or none yet. */
+  assayStatus: AssayStatus;
 }
+
+export type AssayStatus = 'final' | 'provisional' | 'awaiting';
 
 /** Weights and metal content summed over the lots of a delivery or a contract (kg). */
 export interface Totals {

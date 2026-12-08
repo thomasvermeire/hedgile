@@ -163,6 +163,7 @@ import {
   listCallOffs,
   listDeliveries,
   listLots,
+  updateLot,
 } from '../deliveries/deliveries.server';
 import {
   listOpenContracts,
@@ -719,6 +720,14 @@ describe('AC6 organisation isolation', () => {
         { deliveryId, nww: '1', h2oPct: '1', deliveryDate: '2026-12-08' },
         '2026-12-08'
       )
+    ).rejects.toBeInstanceOf(DeliveryInputError);
+    await expect(
+      updateLot(other, lotId, {
+        deliveryId,
+        nww: '1',
+        h2oPct: '1',
+        deliveryDate: '2026-12-08',
+      })
     ).rejects.toBeInstanceOf(DeliveryInputError);
     expect(await getContractTotals(hedgile, contractId)).toMatchObject({ lots: 1, nwwKg: '1000' });
   });
