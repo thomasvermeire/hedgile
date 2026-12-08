@@ -1,0 +1,135 @@
+/** Call-offs, deliveries and lots as the browser needs them too (data access: deliveries.server.ts). */
+import { z } from 'zod';
+import { isIsoDate } from '../posting/dates.js';
+import { decimalString } from '../units/decimal.js';
+import { unitSchema, type Unit } from '../units/units.js';
+import type { Direction } from '../contracts/contracts.js';
+
+const positive = decimalString.refine((v) => Number(v) > 0, { message: 'Enter a number above 0' });
+const isoDate = z.string().trim().refine(isIsoDate, 'Enter a valid date (YYYY-MM-DD)');
+const optionalId = z
+  .union([z.string().trim(), z.null()])
+  .optional()
+  .transform((v) => (v ? v : null));
+
+export const callOffInput = z.object({
+  contractId: z.string().trim().min(1, 'Choose a contract'),
+  itemId: z.string().trim().min(1, 'Choose a contract item'),
+  quantity: positive,
+  unit: unitSchema,
+  callOffDate: isoDate,
+});
+export type CallOffInput = z.input<typeof callOffInput>;
+
+export const deliveryInput = z.object({
+  callOffId: z.string().trim().min(1, 'Choose a call-off'),
+  deliveryDate: isoDate,
+  containerType: z
+    .union([z.string().trim().max(40), z.null()])
+    .optional()
+    .transform((v) => (v ? v : null)),
+});
+export type DeliveryInput = z.input<typeof deliveryInput>;
+
+export const lotElementInput = z.object({
+  element: z.string().trim().min(1).max(10),
+  percentage: decimalString.refine((v) => Number(v) >= 0 && Number(v) <= 100, {
+    message: 'Enter a percentage between 0 and 100',
+  }),
+});
+
+/**
+ * A lot as entered: wet weight (NWW) in `unit`, moisture (H2O %), optionally the dry weight (NDW);
+ * left out, NDW = NWW x (1 - H2O % / 100). Metal content is a percentage of NDW per element.
+ */
+export const lotInput = z
+  .object({
+    deliveryId: z.string().trim().min(1, 'Choose a delivery'),
+    nww: positive,
+    unit: unitSchema.optional().default('kg'),
+    h2oPct: decimalString.refine((v) => Number(v) >= 0 && Number(v) < 100, {
+      message: 'Enter a percentage from 0 up to 100',
+    }),
+    ndw: positive.nullish(),
+    storageLocationId: optionalId,
+    deliveryDate: isoDate,
+    elements: z.array(lotElementInput).max(40).default([]),
+  })
+  .superRefine((lot, ctx) => {
+    const symbols = lot.elements.map((e) => e.element);
+    if (new Set(symbols).size !== symbols.length) {
+      ctx.addIssue({ code: 'custom', path: ['elements'], message: 'Each element once per lot' });
+    }
+    const total = lot.elements.reduce((sum, e) => sum + Number(e.percentage), 0);
+    if (total > 100) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['elements'],
+        message: 'The elements add up to more than 100% of the dry weight',
+      });
+    }
+  });
+export type LotInput = z.input<typeof lotInput>;
+export type ParsedLotInput = z.output<typeof lotInput>;
+
+export interface CallOff {
+  id: string;
+  contractId: string;
+  contractNumber: string;
+  direction: Direction;
+  itemId: string;
+  number: string;
+  quantity: string;
+  unit: Unit;
+  callOffDate: string;
+  systemDate: string;
+  postingDate: string;
+}
+
+export interface Delivery {
+  id: string;
+  contractId: string;
+  contractNumber: string;
+  direction: Direction;
+  callOffId: string;
+  callOffNumber: string;
+  number: string;
+  deliveryDate: string;
+  containerType: string | null;
+  systemDate: string;
+  postingDate: string;
+}
+
+export interface LotElement {
+  element: string;
+  percentage: string;
+  kg: string;
+}
+
+export interface Lot {
+  id: string;
+  contractId: string;
+  contractNumber: string;
+  direction: Direction;
+  deliveryId: string;
+  deliveryNumber: string;
+  number: string;
+  /** Weights in kg. */
+  nwwKg: string;
+  h2oPct: string;
+  ndwKg: string;
+  storageLocationId: string | null;
+  deliveryDate: string;
+  systemDate: string;
+  postingDate: string;
+  elements: LotElement[];
+}
+
+/** Weights and metal content summed over the lots of a delivery or a contract (kg). */
+export interface Totals {
+  deliveries: number;
+  lots: number;
+  nwwKg: string;
+  ndwKg: string;
+  elements: { element: string; kg: string }[];
+}

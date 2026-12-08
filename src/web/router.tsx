@@ -86,6 +86,40 @@ export const routes: RouteObject[] = [
             path: 'market-data/metals/:referenceId',
             ...page(() => import('../routes/market-data.metal')),
           },
+          {
+            path: 'process/purchasing/contracts',
+            ...page(() => import('../routes/process.purchasing.contracts')),
+          },
+          {
+            path: 'process/sales/contracts',
+            ...page(() => import('../routes/process.sales.contracts')),
+          },
+          { path: 'process/:side/call-offs', ...page(() => import('../routes/process.call-offs')) },
+          {
+            path: 'process/:side/deliveries',
+            ...page(() => import('../routes/process.deliveries')),
+          },
+          {
+            path: 'process/purchasing/inbound-delivery',
+            ...page(() => import('../routes/process.deliveries')),
+          },
+          { path: 'process/:side/lots', ...page(() => import('../routes/process.lots')) },
+          {
+            path: 'process/quality/inspection-lots',
+            ...page(() => import('../routes/process.quality.inspection-lots')),
+          },
+          {
+            path: 'process/quality/analysis',
+            ...page(() => import('../routes/process.quality.analysis')),
+          },
+          {
+            path: 'process/quality/certificates-of-analysis',
+            ...page(() => import('../routes/process.quality.certificates')),
+          },
+          {
+            path: 'process/:side/contracts/:contractId',
+            ...page(() => import('../routes/process.contract')),
+          },
           { path: 'laimon/drafts/:draftId', ...page(() => import('../routes/laimon.draft')) },
           { path: 'releases', ...page(() => import('../routes/releases')) },
           { path: '*', ...page(() => import('../routes/module-placeholder')) },
