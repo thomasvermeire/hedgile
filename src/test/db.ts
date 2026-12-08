@@ -6,6 +6,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import type { Db, Statement } from '../db/client.js';
+import { buildResetStatements } from '../demo/reset-plan.js';
+import { DEMO_ORGANISATION_ID } from '../demo/reset-rules.js';
 
 export interface TestDb extends Db {
   /** Run a script of several statements (e.g. db/reset-demo.sql). */
@@ -56,7 +58,15 @@ export async function createTestDb(): Promise<TestDb> {
   return wrap(pg);
 }
 
-/** Run a .sql file from the repository (e.g. db/reset-demo.sql) against a test database. */
+/**
+ * Run a .sql file from the repository against a test database. `db/reset-demo.sql` is the demo
+ * start data: it runs as the real reset does (the deletes of the rule list, the seed, the audit row).
+ */
 export async function runSqlFile(db: TestDb, path: string): Promise<void> {
-  await db.exec(readFileSync(join(process.cwd(), path), 'utf8'));
+  const text = readFileSync(join(process.cwd(), path), 'utf8');
+  if (path === 'db/reset-demo.sql') {
+    await db.batch(buildResetStatements(DEMO_ORGANISATION_ID, text, { userId: null, email: null }));
+    return;
+  }
+  await db.exec(text);
 }

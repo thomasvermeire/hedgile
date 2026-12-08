@@ -1,4 +1,6 @@
 import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import { NotDemoOrganisationError, resetDemoData } from '../demo/reset.server.js';
 import { getTestMode, setTestMode } from '../posting/test-mode.server.js';
 import { notFound, badRequest } from '../server/http.js';
 import type { AppEnv } from '../server/types.js';
@@ -91,3 +93,26 @@ api.delete('/members/:id', async (c) => {
 });
 
 export default api;
+
+/**
+ * Admin only. Resets the demo organisation to its start state (the same reset as `pnpm db:reset`)
+ * and records `demo.reset` in the audit trail. A member gets 403; another organisation 409.
+ */
+api.post('/reset-demo', async (c) => {
+  const tenant = c.var.tenant;
+  try {
+    const result = await resetDemoData(
+      tenant,
+      { userId: tenant.userId, email: tenant.email },
+      c.env.ATTACHMENTS
+    );
+    return c.json({ ok: true, ...result });
+  } catch (error) {
+    if (error instanceof NotDemoOrganisationError) {
+      throw new HTTPException(409, {
+        res: Response.json({ error: 'conflict', message: error.message }, { status: 409 }),
+      });
+    }
+    throw error;
+  }
+});

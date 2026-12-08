@@ -2030,6 +2030,14 @@ a.topbar__user:hover {
   place-items: center;
   padding: 16px;
   background: rgb(17 24 39 / 0.45);
+/* Confirmation dialog (Settings > General > Reset demo data) */
+.modal__backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  display: grid;
+  place-items: center;
+  z-index: 50;
 }
 .modal {
   background: var(--surface);
@@ -2122,4 +2130,8 @@ a.topbar__user:hover {
   align-items: center;
   gap: 8px;
   font-weight: 600;
+  padding: 20px;
+  max-width: 520px;
+  width: calc(100% - 32px);
+  box-shadow: var(--shadow-card);
 }

@@ -9,6 +9,7 @@ import {
   type ActionFunctionArgs,
   type LoaderFunctionArgs,
 } from 'react-router';
+import { ResetDemoSection } from '../demo/ResetDemoSection';
 import type { Member } from '../settings/members';
 import { CardList } from '../ui/CardList';
 import { Combobox } from '../ui/Combobox';
@@ -67,6 +68,8 @@ export async function action({ request }: ActionFunctionArgs) {
     });
   } else if (intent === 'remove' && typeof id === 'string') {
     result = await api.del(`/settings/members/${encodeURIComponent(id)}`);
+  } else if (intent === 'reset-demo') {
+    result = await api.post('/settings/reset-demo', {});
   } else {
     throw data('Unknown action', { status: 400 });
   }
@@ -133,6 +136,8 @@ export default function Settings() {
           </fieldset>
         </Form>
       </section>
+
+      {isAdmin && <ResetDemoSection busy={busy} />}
 
       <div className={editing || inviting ? 'split' : undefined}>
         <CardList

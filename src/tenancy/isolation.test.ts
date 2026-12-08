@@ -209,6 +209,7 @@ import { makeLot } from '../strategic/test-support';
 import { listAccess, setDisabled } from '../access/access.server';
 import { listRecentChanges } from '../access/changes.server';
 import { sql } from '../db/client';
+import { NotDemoOrganisationError, resetDemoData } from '../demo/reset.server';
 import { createTestDb, runSqlFile, type TestDb } from '../test/db';
 import { createTestR2 } from '../test/r2';
 import { seedOrgWithUser } from '../test/context';
@@ -1052,5 +1053,20 @@ describe('AC6 organisation isolation', () => {
         '2019-01-31'
       )
     ).rejects.toBeInstanceOf(StrategicInputError);
+  });
+  it("AC6 demo reset: a reset in Hedgile leaves the other organisation's data alone, and the other organisation cannot reset", async () => {
+    await db.exec(
+      "INSERT INTO companies (id, organisation_id, name) VALUES ('c_rival', 'org_rival', 'Rival data')"
+    );
+    await resetDemoData(hedgile, { userId: 'u_h', email: 'h@x.test' }, createTestR2());
+    expect((await listCompanies(other)).map((c) => c.name)).toEqual(['Rival data']);
+    expect(await getAttachment(hedgile, 'att_h')).toBeNull();
+    await db.exec(
+      "INSERT INTO attachments (id, organisation_id, object_type, object_id, r2_key, filename, content_type, size) VALUES ('att_h2', 'org_hedgile', 'company', 'x', 'k', 'a.pdf', 'application/pdf', 1)"
+    );
+    await expect(
+      resetDemoData(other, { userId: 'u_r', email: 'r@x.test' }, createTestR2())
+    ).rejects.toBeInstanceOf(NotDemoOrganisationError);
+    expect(await getAttachment(hedgile, 'att_h2')).not.toBeNull();
   });
 });
