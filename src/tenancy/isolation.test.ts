@@ -157,6 +157,16 @@ import {
   refreshPrices,
 } from '../hedging/hedging.server';
 import { syncHedgingLines } from '../hedging/contract-sync.server';
+import {
+  getRun,
+  getRunLines,
+  getRunMetals,
+  listRuns,
+  processRun,
+  RunInputError,
+  RunNotFoundError,
+  startRun,
+} from '../valuation/runs.server';
 import { sql } from '../db/client';
 import { createTestDb, runSqlFile, type TestDb } from '../test/db';
 import { createTestR2 } from '../test/r2';
@@ -732,5 +742,25 @@ describe('AC6 organisation isolation', () => {
       ])
     ).rejects.toThrow();
     expect(await syncHedgingLines(other, contractId)).toEqual({ generated: [], skipped: [] });
+  });
+  it("AC6 valuation runs: another organisation sees, processes and reads none of Hedgile's", async () => {
+    const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');
+    const run = await startRun(hedgile, { runDate: '2027-01-31' }, { today: '2026-12-08' });
+    const done = await processRun(hedgile, run.id);
+    expect(done.status).toBe('done');
+    expect(await getRunLines(hedgile, run.id)).not.toEqual([]);
+    expect((await listRuns(hedgile)).map((r) => r.id)).toEqual([run.id]);
+    expect(await listRuns(other)).toEqual([]);
+    expect(await getRun(other, run.id)).toBeNull();
+    expect(await getRunLines(other, run.id)).toEqual([]);
+    expect(await getRunMetals(other, run.id)).toEqual([]);
+    await expect(processRun(other, run.id)).rejects.toBeInstanceOf(RunNotFoundError);
+    await expect(
+      startRun(other, { runDate: '2019-05-05', scope: { contractId } })
+    ).rejects.toBeInstanceOf(RunInputError);
+    const mine = await startRun(other, { runDate: '2019-05-05' });
+    const otherDone = await processRun(other, mine.id);
+    expect(otherDone).toMatchObject({ status: 'done', progressTotal: 0 });
+    expect(await getRunLines(other, mine.id)).toEqual([]);
   });
 });

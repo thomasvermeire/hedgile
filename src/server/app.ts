@@ -28,6 +28,7 @@ import qualityStages from '../api/quality-stages.js';
 import session from '../api/session.js';
 import settings from '../api/settings.js';
 import valuation from '../api/valuation.js';
+import valuationRuns from '../api/valuation-runs.js';
 import authRoutes from '../auth/auth.routes.js';
 import { ConfigError, getConfig } from '../config/env.js';
 import { neonDb } from '../db/client.js';
@@ -67,6 +68,7 @@ function apiApp(): Hono<AppEnv> {
   api.route('/quality-stages', qualityStages);
   api.route('/parameters', parameters);
   api.route('/valuation', valuation);
+  api.route('/valuation-runs', valuationRuns);
   api.route('/companies', companies);
   api.route('/materials', materials);
   api.route('/plants', plants);

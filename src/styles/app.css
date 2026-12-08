@@ -1524,3 +1524,29 @@ a.topbar__user:hover {
 .sales-chat__turn--assistant {
   background: var(--brand-soft);
 }
+
+/* Valuation Run (Hedging) */
+.valuation-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  align-items: flex-end;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  margin-bottom: 20px;
+}
+.run-status--done {
+  color: #1a7f37;
+  font-weight: 600;
+}
+.run-status--failed {
+  color: var(--danger);
+  font-weight: 600;
+}
+.run-status--running,
+.run-status--queued {
+  color: var(--brand-strong);
+  font-weight: 600;
+}
