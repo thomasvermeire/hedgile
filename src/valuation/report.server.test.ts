@@ -45,6 +45,19 @@ describe('Metal Report of a run', () => {
     expect(co?.closingRate).toBe(`${WORKBOOK_METAL_REPORT.closingRate.Cobalt.toFixed(6)}`);
   });
 
+  it('AC1 the graph data of each metal is the sheet graph data at 05/05/2019', async () => {
+    for (const r of await reports()) {
+      const want = WORKBOOK_METAL_REPORT.graph[r.metal as 'Cobalt' | 'Nickel'];
+      const got = (stacks: { key: string; kg: string }[]) =>
+        Object.fromEntries(stacks.map((s) => [s.key, Number(s.kg)]));
+      expect(got(r.graph.purchases)).toEqual(want.purchases);
+      expect(got(r.graph.sales)).toEqual({
+        ...want.sales,
+        longPosition: Math.round(want.sales.longPosition),
+      });
+    }
+  });
+
   it('AC1 the report of each metal has every row of the sheet and uses the valuation method of the company (WAVG)', async () => {
     for (const r of await reports()) {
       expect(r.rows.map((x) => x.key)).toEqual(REPORT_ROWS.map((x) => x.key));

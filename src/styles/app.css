@@ -1563,3 +1563,24 @@ a.topbar__user:hover {
 .metal-report__total td {
   font-weight: 700;
 }
+.metal-graph {
+  margin: 0 0 16px;
+}
+.metal-graph svg {
+  max-width: 420px;
+  width: 100%;
+  height: auto;
+}
+.metal-graph__legend {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 0;
+  margin: 8px 0;
+}
+.metal-graph__swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+}

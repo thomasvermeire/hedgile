@@ -1,5 +1,6 @@
 import { formatDecimal } from '../units/format';
 import { ProvenanceValue } from '../ui/ProvenanceValue';
+import { MetalReportGraph } from './MetalReportGraph';
 import type { MetalReport } from './report';
 
 interface Props {
@@ -24,6 +25,7 @@ export function MetalReportTable({ runId, report }: Props) {
         Closing rate {formatDecimal(report.closingRate)} USD/kg on {report.closingDate}. Valuation
         method {report.method}.
       </p>
+      <MetalReportGraph report={report} />
       <div className="price-table">
         <table>
           <caption className="visually-hidden">{report.metal} Metal Report</caption>
