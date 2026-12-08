@@ -19,6 +19,7 @@ export const settingsSections: SettingsSection[] = [
   { path: 'units', label: 'Units of measure' },
   { path: 'quality-stages', label: 'Quality stages' },
   { path: 'parameters', label: 'Parameters' },
+  { path: 'architecture', label: 'Data architecture' },
   { path: 'connections', label: 'Connections', locked: true },
   { path: 'ledgers', label: 'Ledgers', locked: true },
   { path: 'valuation', label: 'Valuation & result recognition', locked: true },

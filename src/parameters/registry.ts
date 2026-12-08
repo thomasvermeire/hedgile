@@ -71,6 +71,14 @@ export const parameterDefinitions = {
     }),
     default: 'half_up' as TieRule,
   },
+  price_outlier_threshold_pct: {
+    label: 'Price outlier threshold',
+    description:
+      'Laimon flags a newly entered price when it is further than this percentage from the previous price of the reference; a flagged price stays out of valuation until it is accepted or corrected.',
+    unit: '%',
+    schema: tolerancePct,
+    default: 10,
+  },
 } as const;
 
 export type ParameterKey = keyof typeof parameterDefinitions;

@@ -23,6 +23,7 @@ const report: UploadReport = {
       incoming: '11999.99',
     },
   ],
+  flagged: [],
   skipped: [
     {
       reference: 'LME Nickel Cash Settlement',

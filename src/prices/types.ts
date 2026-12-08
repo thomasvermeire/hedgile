@@ -2,6 +2,19 @@ import type { SourceType } from '../markets/markets';
 import type { MonthlyAverage } from './averages';
 import type { Unit } from '../units/units';
 
+/** Why a price is under review (flagged as an outlier) or how its review ended. */
+export interface PriceReview {
+  status: 'flagged' | 'accepted' | 'corrected';
+  previousDate: string | null;
+  /** The previous price, in the reference's unit. */
+  previousValue: string | null;
+  /** Signed percent against the previous price. */
+  deviationPct: string | null;
+  thresholdPct: string | null;
+  explanation: string | null;
+  explanationSource: 'rules' | 'laimon' | null;
+}
+
 export interface PriceRow {
   id: string;
   date: string;
@@ -12,6 +25,8 @@ export interface PriceRow {
   sourceType: SourceType;
   postingDate: string;
   systemDate: string;
+  /** Null for a price that was never reviewed. */
+  review: PriceReview | null;
 }
 
 /** Where the latest update came from, top right of the page. */
@@ -78,6 +93,8 @@ export interface UploadReport {
   /** Prices that differ from the existing one: not applied, listed for the user. */
   conflicts: PriceConflict[];
   skipped: SkippedCell[];
+  /** Prices of this upload flagged as outliers: out of valuation until accepted or corrected. */
+  flagged: { priceId: string; reference: string; date: string; line: number }[];
   /** Columns of the file that match no reference of this upload, with the reason. */
   ignoredColumns: { header: string; reason: string }[];
 }

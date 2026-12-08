@@ -7,6 +7,7 @@ import books from '../api/books.js';
 import callOffs from '../api/call-offs.js';
 import certificates from '../api/certificates.js';
 import checks from '../api/checks.js';
+import snapshots from '../api/snapshots.js';
 import contracts from '../api/contracts.js';
 import documents from '../api/documents.js';
 import deliveries from '../api/deliveries.js';
@@ -98,6 +99,7 @@ function apiApp(): Hono<AppEnv> {
   api.route('/sales-drafts', salesDrafts);
   api.route('/provenance', provenance);
   api.route('/hedging', hedging);
+  api.route('/snapshots', snapshots);
   return api;
 }
 

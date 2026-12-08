@@ -1,6 +1,7 @@
 import {
   Form,
   useActionData,
+  useSubmit,
   useLoaderData,
   useNavigation,
   type ActionFunctionArgs,
@@ -25,7 +26,9 @@ export async function loader({ params }: LoaderFunctionArgs) {
 }
 
 type ActionResult = {
-  kind: 'entry' | 'upload';
+  kind: 'entry' | 'upload' | 'review';
+  /** The flagged price a review action was for, so its error is shown under it. */
+  priceId?: string;
   errors: Partial<Record<string, string>>;
   report?: UploadReport;
   /** The price that was just saved: the date offered as run date for a valuation run. */
@@ -39,6 +42,16 @@ export async function action({ request, params }: ActionFunctionArgs): Promise<A
     return typeof value === 'string' ? value : '';
   };
   const referenceId = params.referenceId ?? '';
+  const review = text('intent');
+  if (review === 'accept' || review === 'correct' || review === 'explain') {
+    const priceId = text('priceId');
+    const path = `/market-data/prices/${encodeURIComponent(priceId)}/${review}`;
+    const result =
+      review === 'correct' ? await api.post(path, { value: text('value') }) : await api.post(path);
+    return result.ok
+      ? { kind: 'review', priceId, errors: {} }
+      : { kind: 'review', priceId, errors: result.errors };
+  }
   if (text('intent') === 'upload') {
     const body = new FormData();
     const file = form.get('file');
@@ -68,7 +81,10 @@ export default function MetalReference() {
   const page = useLoaderData<typeof loader>();
   const actionData = useActionData<typeof action>();
   const navigation = useNavigation();
+  const submit = useSubmit();
   const { reference } = page;
+  const reviewing =
+    navigation.state === 'submitting' ? String(navigation.formData?.get('priceId') ?? '') : null;
   return (
     <>
       <p className="breadcrumb">Market Data / Metals</p>
@@ -91,6 +107,17 @@ export default function MetalReference() {
       <PriceTable
         prices={page.prices}
         unitLabel={page.unitLabel}
+        review={{
+          onAccept: (priceId) => submit({ intent: 'accept', priceId }, { method: 'post' }),
+          onCorrect: (priceId, value) =>
+            submit({ intent: 'correct', priceId, value }, { method: 'post' }),
+          onExplain: (priceId) => submit({ intent: 'explain', priceId }, { method: 'post' }),
+          errors:
+            actionData?.kind === 'review' && actionData.priceId
+              ? { [actionData.priceId]: Object.values(actionData.errors).join(' ') }
+              : {},
+          busyId: reviewing,
+        }}
         entryRow={
           // key: a saved price moves the proposal to the next date, so the row starts afresh
           <PriceEntryRow

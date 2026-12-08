@@ -284,6 +284,7 @@ async function priceBook(
     const rows = await tenant.db.query<{ date: string; value: string }>(
       `SELECT price_date AS date, value::text AS value FROM prices
         WHERE organisation_id = $1 AND metal_reference_id = $2 AND price_date <= $3 AND posting_date <= $3
+          AND review_status <> 'flagged'
         ORDER BY price_date DESC`,
       [tenant.organisationId, referenceId, runDate]
     );

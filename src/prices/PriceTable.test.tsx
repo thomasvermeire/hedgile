@@ -16,6 +16,7 @@ function row(date: string, usdPerTonne: string): PriceRow {
     sourceType: 'upload',
     postingDate: '2026-12-08',
     systemDate: '2026-12-08T10:00:00.000Z',
+    review: null,
   };
 }
 

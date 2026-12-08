@@ -5,6 +5,7 @@ import { newId } from '../db/ids.js';
 import { getDelivery, getLot } from '../deliveries/deliveries.server.js';
 import { defaultQualityFromTypicalAnalysis } from '../master-data/materials.server.js';
 import { provenanceStatement } from '../provenance/provenance.server.js';
+import { snapshotAfter } from '../snapshots/snapshots.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import {
   activeStageCode,
@@ -232,6 +233,13 @@ export async function createAnalysis(
     })
   );
   await tenant.db.batch(statements);
+  await snapshotAfter(tenant, lot.contractId, {
+    event: 'quality_update',
+    objectType: 'analysis',
+    objectId: id,
+    eventDate: postingDate,
+    detail: `${stage.code} lot ${lot.number}`,
+  });
   return id;
 }
 

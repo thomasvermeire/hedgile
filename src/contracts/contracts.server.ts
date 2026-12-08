@@ -5,6 +5,7 @@ import { newId } from '../db/ids.js';
 import { getReference } from '../master-data/references.server.js';
 import { defaultQualityFromTypicalAnalysis, getMaterial } from '../master-data/materials.server.js';
 import { hedgeContract } from '../hedging/contract-sync.server.js';
+import { snapshotAfter } from '../snapshots/snapshots.server.js';
 import { pickPartner } from '../partners/partners.server.js';
 import { provenanceStatement } from '../provenance/provenance.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
@@ -576,6 +577,12 @@ export async function createContract(
     }),
   ]);
   await hedgeContract(tenant, id);
+  await snapshotAfter(tenant, id, {
+    event: 'contracting',
+    objectType: 'contract',
+    objectId: id,
+    eventDate: postingDate,
+  });
   return id;
 }
 

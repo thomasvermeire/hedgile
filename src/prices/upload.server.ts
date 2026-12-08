@@ -21,7 +21,10 @@ import {
 } from './price-file.js';
 import type { PriceConflict, SkippedCell, UploadReport } from './types.js';
 import { PRICE_PLACES, priceFromKg, priceToKg, priceUnitLabel } from './price-units.js';
+import { assessNewPrice, type Baseline, type NewPriceReview } from './outliers.server.js';
 import { getPriceReference, priceStatements, type PriceReference } from './prices.server.js';
+import { getParameter } from '../parameters/parameters.server.js';
+import { snapshotAfterPrices } from '../snapshots/snapshots.server.js';
 
 export { PriceFileError } from './price-file.js';
 export type { PriceConflict, SkippedCell, UploadReport } from './types.js';
@@ -240,6 +243,7 @@ export async function uploadPrices(
     kept,
     conflicts,
     skipped,
+    flagged: [],
     ignoredColumns: ignored,
   };
   if (accepted.length === 0) return report;
@@ -254,6 +258,30 @@ export async function uploadPrices(
   const key = `${tenant.organisationId}/price-uploads/${uploadId}/${fileName}`;
   const contentType = input.contentType || 'text/csv';
   await bucket.put(key, input.bytes, { httpMetadata: { contentType } });
+
+  // the outlier rule, oldest date first, so each price of the file is compared with the one before it
+  const threshold = await getParameter(tenant, 'price_outlier_threshold_pct');
+  const reviews = new Map<(typeof accepted)[number], NewPriceReview | null>();
+  const lastInFile = new Map<string, Baseline>();
+  for (const a of [...accepted].sort((x, y) => x.date.localeCompare(y.date))) {
+    const reference = a.column.reference;
+    const valueKg = priceToKg(a.value, reference.unit);
+    const review = await assessNewPrice(
+      tenant,
+      {
+        referenceId: reference.id,
+        referenceName: reference.name,
+        unit: reference.unit,
+        date: a.date,
+        valueKg,
+        value: a.value,
+      },
+      lastInFile.get(reference.id) ?? null,
+      threshold
+    );
+    reviews.set(a, review);
+    if (!review) lastInFile.set(reference.id, { date: a.date, valueKg });
+  }
 
   const statements: Statement[] = [
     sql(
@@ -270,20 +298,29 @@ export async function uploadPrices(
     ),
   ];
   for (const a of accepted) {
-    statements.push(
-      ...priceStatements(tenant, {
-        referenceId: a.column.reference.id,
+    const review = reviews.get(a) ?? null;
+    const written = priceStatements(tenant, {
+      referenceId: a.column.reference.id,
+      date: a.date,
+      valueKg: priceToKg(a.value, a.column.reference.unit),
+      value: a.value,
+      unit: a.column.reference.unit,
+      postingDate: todayDate,
+      sourceType: 'upload',
+      fileName,
+      attachmentId,
+      origin: `line ${a.line}`,
+      review,
+    });
+    statements.push(...written.statements);
+    if (review) {
+      report.flagged.push({
+        priceId: written.id,
+        reference: a.column.reference.name,
         date: a.date,
-        valueKg: priceToKg(a.value, a.column.reference.unit),
-        value: a.value,
-        unit: a.column.reference.unit,
-        postingDate: todayDate,
-        sourceType: 'upload',
-        fileName,
-        attachmentId,
-        origin: `line ${a.line}`,
-      }).statements
-    );
+        line: a.line,
+      });
+    }
   }
   statements.push(
     auditStatement({
@@ -298,6 +335,7 @@ export async function uploadPrices(
         skipped: skipped.length,
         kept,
         conflicts: conflicts.length,
+        flagged: report.flagged.length,
         references: report.addedByReference.map((r) => [r.referenceId, r.count]),
       },
     })
@@ -309,5 +347,15 @@ export async function uploadPrices(
     throw error;
   }
   report.attachmentId = attachmentId;
+  // flagged prices are out of valuation until accepted or corrected: only the others re-value
+  const settled = accepted.filter((a) => !reviews.get(a));
+  if (settled.length > 0) {
+    await snapshotAfterPrices(
+      tenant,
+      [...new Set(settled.map((a) => a.column.reference.id))],
+      settled.map((a) => a.date).sort()[settled.length - 1] ?? todayDate,
+      uploadId
+    );
+  }
   return report;
 }
