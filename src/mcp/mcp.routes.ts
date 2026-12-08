@@ -75,7 +75,14 @@ mcp.post('/', async (c) => {
     fetch: deps.fetch,
     now: deps.now(),
   });
-  if (!auth.ok) return refuse(c, auth);
+  if (!auth.ok) {
+    c.var.logger.warn('Claude connector request refused', {
+      status: auth.status,
+      error: auth.error,
+      ...auth.detail,
+    });
+    return refuse(c, auth);
+  }
 
   let body: unknown;
   try {

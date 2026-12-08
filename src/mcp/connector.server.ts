@@ -4,6 +4,7 @@
  * tokens (RFC 9728 protected resource), and claims nothing: the person must already have signed in
  * to Hedgile once, and the same membership / disabled checks as the browser apply (`loadTenant`).
  */
+import { decodeJwt } from 'jose';
 import { AccessTokenError, discover, LaimonIdError, verifyAccessToken } from '../auth/laimon-id.js';
 import type { ConnectorConfig } from '../config/env.js';
 import type { Db } from '../db/client.js';
@@ -24,6 +25,11 @@ export type ConnectorAuth =
         | 'disabled'
         | 'unavailable';
       message: string;
+      /**
+       * Why, for the log only (never in the answer): the verifier's reason and the token's unverified
+       * issuer and audience. Never the token itself.
+       */
+      detail?: Record<string, unknown>;
     };
 
 /** The path of the protected resource metadata (RFC 9728) for the MCP endpoint. */
@@ -66,6 +72,9 @@ export async function authenticateConnector(params: {
       status: 401,
       error: 'no_token',
       message: 'Sign in with LaimonID to use Hedgile.',
+      detail: {
+        authorization: params.authorization ? 'not a Bearer token' : 'missing',
+      },
     };
   }
   let claims;
@@ -88,6 +97,7 @@ export async function authenticateConnector(params: {
           error.reason === 'expired'
             ? 'The access token has expired. Sign in with LaimonID again.'
             : 'The access token is not valid for Hedgile.',
+        detail: { reason: error.message, ...describeToken(token) },
       };
     }
     if (error instanceof LaimonIdError) {
@@ -112,6 +122,7 @@ export async function authenticateConnector(params: {
       error: 'not_signed_up',
       message:
         'You have not signed in to Hedgile yet. Open Hedgile in your browser and sign in with LaimonID once, then connect again.',
+      detail: { issuer: claims.issuer, subject: claims.subject },
     };
   }
   if (user.disabledAt) {
@@ -135,4 +146,19 @@ export async function authenticateConnector(params: {
     ok: true,
     principal: { userId: user.id, name: user.name, email: user.email, memberships },
   };
+}
+
+/**
+ * What a refused token looked like, read WITHOUT checking its signature, for the log: whether it is
+ * a JWT at all (an opaque token means LaimonID needs introspection), and its issuer and audience
+ * (public values) to compare with the connector settings. Never returns the token or other claims.
+ */
+export function describeToken(token: string): Record<string, unknown> {
+  if (token.split('.').length !== 3) return { format: 'not a JWT', length: token.length };
+  try {
+    const claims = decodeJwt(token);
+    return { format: 'JWT', iss: claims.iss ?? null, aud: claims.aud ?? null };
+  } catch {
+    return { format: 'not a JWT (unreadable)', length: token.length };
+  }
 }

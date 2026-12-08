@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { call } from '../test/context';
 import { createFakeLaimonId } from '../test/laimon-id';
 import { mcpHarness, type McpHarness } from './test-support';
@@ -255,5 +255,37 @@ describe('MCP connector: the MCP protocol (AC6)', () => {
       headers: { Authorization: `Bearer ${token}` },
     });
     expect(get.status).toBe(405);
+  });
+});
+
+describe('MCP connector: refusals are logged (diagnosis)', () => {
+  it('logs why a token was refused, with its issuer and audience, but never the token', async () => {
+    const logged = await mcpHarness({ env: { LOG_LEVEL: 'warn' } });
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((line: unknown) => {
+      lines.push(String(line));
+    });
+    try {
+      const wrongAudience = await logged.token('sub-ann', { audience: 'someone-else' });
+      expect((await logged.rpc('ping', {}, { token: wrongAudience })).status).toBe(401);
+      const opaque = 'opaque-access-token-123';
+      expect((await logged.rpc('ping', {}, { token: opaque })).status).toBe(401);
+      expect((await logged.rpc('ping', {}, { token: null })).status).toBe(401);
+
+      const refusals = lines.filter((line) => line.includes('Claude connector request refused'));
+      expect(refusals).toHaveLength(3);
+      expect(refusals[0]).toContain('"error":"invalid_token"');
+      expect(refusals[0]).toContain('"format":"JWT"');
+      expect(refusals[0]).toContain('"aud":"someone-else"');
+      expect(refusals[0]).toContain('"reason":');
+      expect(refusals[1]).toContain('"format":"not a JWT"');
+      expect(refusals[2]).toContain('"error":"no_token"');
+      for (const line of lines) {
+        expect(line).not.toContain(wrongAudience);
+        expect(line).not.toContain(opaque);
+      }
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
