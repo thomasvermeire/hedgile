@@ -8,7 +8,8 @@ import { getStorageLocation } from '../master-data/plants.server.js';
 import { provenanceStatement } from '../provenance/provenance.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import { add, amount, calculate, roundQuantity, toDecimalString } from '../units/decimal.js';
-import { convert } from '../units/units.js';
+import { getUnitSettings } from '../units/settings.server.js';
+import { convertWith } from '../units/units.js';
 import type { Direction } from '../contracts/contracts.js';
 import {
   callOffInput,
@@ -243,7 +244,7 @@ export async function createDelivery(
 /**
  * Create a lot under a delivery: NWW (converted to kg), H2O %, NDW (given, or NWW x (1 - H2O % / 100))
  * and the kg of every element (NDW x percentage / 100). All rounding happens once, at the end of each
- * figure (5 decimals). Provenance of NDW and every element kg is recorded in the same batch.
+ * figure (the organisation's quantity decimals, 5 by default). Provenance of NDW and every element kg is recorded in the same batch.
  */
 export async function createLot(
   tenant: Tenant,
@@ -258,8 +259,10 @@ export async function createLot(
     throw new DeliveryInputError('storageLocationId', 'Choose one of your storage locations');
   }
 
-  const nww = convert(amount(input.nww), input.unit, 'kg');
-  const given = input.ndw ? convert(amount(input.ndw), input.unit, 'kg') : null;
+  // The organisation's conversion factors and rounding rules, read now (never cached).
+  const { table, rounding } = await getUnitSettings(tenant);
+  const nww = convertWith(table, amount(input.nww), input.unit, 'kg');
+  const given = input.ndw ? convertWith(table, amount(input.ndw), input.unit, 'kg') : null;
   const ndwExact =
     given ??
     calculate(
@@ -267,7 +270,7 @@ export async function createLot(
       (a) => a
     );
   const kg = (a: Parameters<typeof roundQuantity>[0]) =>
-    toDecimalString(roundQuantity(a), 5)
+    toDecimalString(roundQuantity(a, rounding), rounding.quantityDecimals)
       .replace(/(\.\d*?)0+$/, '$1')
       .replace(/\.$/, '');
   const nwwKg = kg(nww);

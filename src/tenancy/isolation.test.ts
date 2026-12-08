@@ -68,6 +68,15 @@ import {
   setWeekdays,
   weekdaysInput,
 } from '../calendars/calendars.server';
+import {
+  addUnit,
+  getRoundingRules,
+  getUnitSettings,
+  listUnitChanges,
+  listUnits,
+  saveConversions,
+  saveRounding,
+} from '../units/settings.server';
 import { getReference, listActiveReferences } from '../master-data/references.server';
 import { getCurrencies, setReportingCurrency } from '../currencies/currencies.server';
 import { getParameter, parameterHistory, setParameter } from '../parameters/parameters.server';
@@ -548,6 +557,29 @@ describe('AC6 organisation isolation', () => {
     const lme = await getCalendar(hedgile, 'ref_lme_ni_cash');
     expect(lme?.weekdays).toEqual([1, 2, 3, 4, 5]);
     expect(lme?.holidays).toHaveLength(8);
+  });
+
+  it("AC6 units: another organisation's conversions and rounding rules are its own", async () => {
+    await saveConversions(other, { units: [{ code: 'lb', factor: '2' }] });
+    await saveRounding(other, { valueDecimals: 4, quantityDecimals: 1, tie: 'half_even' });
+    await addUnit(other, { code: 'st', name: 'Stone', factor: '0.157473' });
+    // Hedgile still has the defaults and none of the other organisation's changes.
+    expect((await listUnits(hedgile)).map((u) => [u.code, u.factor])).toEqual([
+      ['kg', '1'],
+      ['lb', '2.20462262'],
+      ['mt', '0.001'],
+    ]);
+    expect(await getRoundingRules(hedgile)).toEqual({
+      valueDecimals: 2,
+      quantityDecimals: 5,
+      tie: 'half_up',
+    });
+    expect(await listUnitChanges(hedgile)).toEqual([]);
+    // The other organisation sees its own.
+    expect((await getUnitSettings(other)).table.lb).toBe('2');
+    expect((await getUnitSettings(other)).table.st).toBe('0.157473');
+    expect((await getRoundingRules(other)).tie).toBe('half_even');
+    expect(await listUnitChanges(other)).toHaveLength(5);
   });
 
   it('AC6 quality stages: another organisation sees and changes none of them', async () => {

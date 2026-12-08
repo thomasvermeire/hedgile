@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TIE_RULES, type TieRule } from '../units/decimal.js';
 
 /** A percentage above 0 and up to 100, with at most two decimals. Accepts "5", "2.5" or 5. */
 const tolerancePct = z
@@ -11,6 +12,17 @@ const tolerancePct = z
   )
   .transform(Number)
   .pipe(z.number().gt(0, 'Must be more than 0').max(100, 'Must be at most 100'));
+
+/** A whole number of decimals from 0 to 8. Accepts "2" or 2. */
+const decimals = z
+  .preprocess(
+    (v) => (typeof v === 'number' ? String(v) : v),
+    z
+      .string()
+      .trim()
+      .regex(/^[0-8]$/, 'Enter a whole number from 0 to 8')
+  )
+  .transform(Number);
 
 /**
  * Every organisation parameter, one entry each. To add a parameter, add an entry here:
@@ -33,12 +45,45 @@ export const parameterDefinitions = {
     schema: tolerancePct,
     default: 10,
   },
+  value_decimals: {
+    label: 'Decimals for values',
+    description:
+      'Values (money) are rounded to this many decimals, once, at the end of a calculation. Set in Settings > Units of measure.',
+    unit: 'decimals',
+    schema: decimals,
+    default: 2,
+  },
+  quantity_decimals: {
+    label: 'Decimals for quantities',
+    description:
+      'Quantities are rounded to this many decimals, once, at the end of a calculation. Set in Settings > Units of measure.',
+    unit: 'decimals',
+    schema: decimals,
+    default: 5,
+  },
+  rounding_tie: {
+    label: 'Rounding of ties',
+    description:
+      'How a value exactly halfway is rounded: half_up (away from zero), half_even (to the even digit) or half_down (towards zero).',
+    unit: '',
+    schema: z.enum(TIE_RULES as [TieRule, ...TieRule[]], {
+      error: 'Use half_up, half_even or half_down',
+    }),
+    default: 'half_up' as TieRule,
+  },
 } as const;
 
 export type ParameterKey = keyof typeof parameterDefinitions;
 export type ParameterValue<K extends ParameterKey> = z.output<
   (typeof parameterDefinitions)[K]['schema']
 >;
+
+/** The rounding rules; they are edited in Settings > Units of measure, not on the Parameters page. */
+export const unitRuleKeys: readonly ParameterKey[] = [
+  'value_decimals',
+  'quantity_decimals',
+  'rounding_tie',
+];
 
 export const parameterKeys = Object.keys(parameterDefinitions) as ParameterKey[];
 

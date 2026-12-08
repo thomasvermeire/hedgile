@@ -1883,3 +1883,35 @@ a.topbar__user:hover {
 .calendar__add-row .button {
   margin-bottom: 0;
 }
+
+/* Units of measure: editable conversions and rounding rules */
+.units-table__factor {
+  margin-bottom: 0;
+}
+.units-table__factor input {
+  width: 14ch;
+}
+.add-unit__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.add-unit__row .button {
+  margin-top: 22px;
+}
+.rounding-rules {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0 16px;
+  align-items: start;
+}
+.rounding-rules .form-actions {
+  grid-column: 1 / -1;
+}
+.units-changes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 0.9rem;
+}
