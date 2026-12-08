@@ -20,6 +20,365 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.0',
+    date: '2026-12-08',
+    changes: [
+      {
+        type: 'story',
+        title: 'Settings › Access: people of the organisation, how they got in, role and last seen',
+        laimonadeId: '6b0ea2cb06aacaf7bc54bf96',
+      },
+      {
+        type: 'story',
+        title: 'Reset demo data from Settings, covering every table',
+        laimonadeId: '6b17ceb0ea369dc01ae8091f',
+      },
+      {
+        type: 'story',
+        title: 'Redesign Settings › Books metal picker with two-step activation',
+        laimonadeId: '6b17e0cf9c9ef5ec3b68da5a',
+      },
+      {
+        type: 'story',
+        title: 'Redesign Master data › Companies: full-width company card with grouped fields',
+        laimonadeId: '6b17dedd9c9ef5ec3b68c3d2',
+      },
+      {
+        type: 'story',
+        title: 'Editable unit conversions and rounding rules in Settings › Units of measure',
+        laimonadeId: '6b17d118ea369dc01ae8279e',
+      },
+      {
+        type: 'story',
+        title: 'Redesign Settings › Calendars: one card per source, day toggles that save at once',
+        laimonadeId: '6b17d042ea369dc01ae81bf2',
+      },
+      {
+        type: 'story',
+        title: 'Redesign Settings › Connections: flows grouped by direction',
+        laimonadeId: '6b17d042ea369dc01ae81bc1',
+      },
+      {
+        type: 'story',
+        title: 'Redesign Settings › Quality stages: order, active and locked apart',
+        laimonadeId: '6b17ceb1ea369dc01ae80952',
+      },
+      {
+        type: 'story',
+        title: 'Settings › Recent changes: append-only log of role and access changes',
+        laimonadeId: '6b0ea2ea06aacaf7bc54c353',
+      },
+      {
+        type: 'story',
+        title: 'Price upload keeps matching manual entries',
+        laimonadeId: '6b040539f38870d4dc2519ab',
+      },
+      {
+        type: 'story',
+        title: 'Promote, demote, disable and re-enable people, with lock-out guards',
+        laimonadeId: '6b0ea2f706aacaf7bc54c3e5',
+      },
+      {
+        type: 'story',
+        title: 'Contract overview page with all related objects',
+        laimonadeId: '6af886b09e448d3923ba76ae',
+      },
+      {
+        type: 'story',
+        title: "Check each lot's analysis against the contract quality limits",
+        laimonadeId: '6af888739e448d3923ba7de0',
+      },
+      {
+        type: 'story',
+        title: 'Show the strategic inventory build-up in the Metal Report',
+        laimonadeId: '6af8887a9e448d3923ba7fe7',
+      },
+      {
+        type: 'story',
+        title: 'Laimon drafts the auditor memo for the strategic inventory increase',
+        laimonadeId: '6af888799e448d3923ba7fb4',
+      },
+      {
+        type: 'story',
+        title: 'Select lots, confirm with totals and auditor notice, book the build-up',
+        laimonadeId: '6af888799e448d3923ba7f8d',
+      },
+      {
+        type: 'story',
+        title: 'List eligible lots for the strategic inventory, cheapest first',
+        laimonadeId: '6af888789e448d3923ba7f66',
+      },
+      {
+        type: 'story',
+        title: 'Run the valuation straight after entering a price',
+        laimonadeId: '6af888719e448d3923ba7ce8',
+      },
+      {
+        type: 'story',
+        title: 'Show which hedging lines changed between two runs',
+        laimonadeId: '6af888719e448d3923ba7d0f',
+      },
+      {
+        type: 'story',
+        title: 'Reconcile the Metal Report with the Excel model at 05/05/2019',
+        laimonadeId: '6af886ab9e448d3923ba746c',
+      },
+      {
+        type: 'story',
+        title: 'Drill down from the Metal Report to the lines behind it',
+        laimonadeId: '6af886ab9e448d3923ba7445',
+      },
+      {
+        type: 'story',
+        title: 'Metal Report graph per metal',
+        laimonadeId: '6af886aa9e448d3923ba741e',
+      },
+      {
+        type: 'story',
+        title: 'Metal Report table per metal',
+        laimonadeId: '6af886a99e448d3923ba73ea',
+      },
+      {
+        type: 'story',
+        title: 'Asynchronous valuation run on any date, saved as a simulation',
+        laimonadeId: '6af886a99e448d3923ba73aa',
+      },
+      {
+        type: 'story',
+        title: 'Pricing and hedging line tables on the contract and under Hedging',
+        laimonadeId: '6af886a89e448d3923ba735c',
+      },
+      {
+        type: 'story',
+        title: 'Three-way match of the final invoice with tolerances',
+        laimonadeId: '6af888759e448d3923ba7e65',
+      },
+      {
+        type: 'story',
+        title: 'Three-way match: contract vs delivery vs invoice',
+        laimonadeId: '6af888709e448d3923ba7c9a',
+      },
+      {
+        type: 'story',
+        title: 'Laimon flags product or metal deviations above ±10%',
+        laimonadeId: '6af8886e9e448d3923ba7c19',
+      },
+      {
+        type: 'story',
+        title: 'Tie final invoice GLN-FI-2019-0187 to the provisional invoice it settles',
+        laimonadeId: '6af888849e448d3923ba806e',
+      },
+      {
+        type: 'story',
+        title: 'Link certificates to the delivery, asking when unsure',
+        laimonadeId: '6af888739e448d3923ba7db9',
+      },
+      {
+        type: 'story',
+        title: 'Assisted linking of documents to contract, delivery and invoice',
+        laimonadeId: '6af8886f9e448d3923ba7c69',
+      },
+      {
+        type: 'story',
+        title: 'Attachments on contracts, deliveries, analyses and invoices',
+        laimonadeId: '6af886af9e448d3923ba767d',
+      },
+      {
+        type: 'story',
+        title: 'Generate Metal Pricing Lines from contract items',
+        laimonadeId: '6af886a49e448d3923ba7259',
+      },
+      {
+        type: 'story',
+        title: 'Engine tests against the Excel quote table',
+        laimonadeId: '6af886a89e448d3923ba7383',
+      },
+      {
+        type: 'story',
+        title: 'Flag and highlight backtrading lines',
+        laimonadeId: '6af886a79e448d3923ba732b',
+      },
+      {
+        type: 'story',
+        title: 'Freeze KNOWN lines: reversal plus new line on change',
+        laimonadeId: '6af886a79e448d3923ba7303',
+      },
+      {
+        type: 'story',
+        title: 'Known and last-known prices on hedging lines',
+        laimonadeId: '6af886a59e448d3923ba72a9',
+      },
+      {
+        type: 'story',
+        title: 'Split pricing lines into hedging lines per quote day',
+        laimonadeId: '6af886a49e448d3923ba727f',
+      },
+      {
+        type: 'story',
+        title: 'QP rules: first ten business days, M+1, fixed month and spot',
+        laimonadeId: '6af886a69e448d3923ba72db',
+      },
+      {
+        type: 'story',
+        title: 'Contracts with items and pricing conditions',
+        laimonadeId: '6af886ad9e448d3923ba7577',
+      },
+      {
+        type: 'story',
+        title: 'Generate the Hedgile-branded sales contract PDF and save',
+        laimonadeId: '6af888779e448d3923ba7f0e',
+      },
+      {
+        type: 'story',
+        title: 'Draft the sales contract from the Hedgile template and let the user edit it',
+        laimonadeId: '6af888779e448d3923ba7ee7',
+      },
+      {
+        type: 'story',
+        title: 'Capture the sales contract essentials in chat with Laimon',
+        laimonadeId: '6af888769e448d3923ba7ec0',
+      },
+      {
+        type: 'story',
+        title: 'Provisional and final invoices stored against contract and delivery',
+        laimonadeId: '6af886ae9e448d3923ba7656',
+      },
+      {
+        type: 'story',
+        title: 'Inspection lots, analyses per stage and certificates',
+        laimonadeId: '6af886ae9e448d3923ba761a',
+      },
+      {
+        type: 'story',
+        title: 'Call-offs, deliveries and lots with weights',
+        laimonadeId: '6af886ad9e448d3923ba75c0',
+      },
+      {
+        type: 'story',
+        title: "Match a document's partner to master data, or propose creating it",
+        laimonadeId: '6af8886a9e448d3923ba7b68',
+      },
+      {
+        type: 'story',
+        title: 'Extraction tested on all five hackathon specimen PDFs',
+        laimonadeId: '6b04053cf38870d4dc251a2e',
+      },
+      {
+        type: 'story',
+        title: 'Upload and download prices per metal or all; seed to 31/12/2018',
+        laimonadeId: '6af886a39e448d3923ba720c',
+      },
+      {
+        type: 'story',
+        title: 'Manual entry of the next price by calendar date',
+        laimonadeId: '6af886a39e448d3923ba71e5',
+      },
+      {
+        type: 'story',
+        title: 'Metal reference page: price chart, coloured price table, source and timestamp',
+        laimonadeId: '6af886a29e448d3923ba71bd',
+      },
+      {
+        type: 'story',
+        title: 'Vendors and customers from the contract specimens',
+        laimonadeId: '6af8866d9e448d3923ba712f',
+      },
+      {
+        type: 'story',
+        title: 'Material M-0001 with typical analysis and replenishment fields',
+        laimonadeId: '6af8866c9e448d3923ba7108',
+      },
+      {
+        type: 'story',
+        title: 'Plants and storage locations per company',
+        laimonadeId: '6af8866c9e448d3923ba70e1',
+      },
+      {
+        type: 'story',
+        title: "Align the app's colours and branding with hedgile.com",
+        laimonadeId: '6b17c787ea369dc01ae77fbd',
+      },
+      {
+        type: 'story',
+        title: 'Books: active metals with periods, base UoM and base currency',
+        laimonadeId: '6af886689e448d3923ba6f84',
+      },
+      {
+        type: 'story',
+        title: 'UoM conversions and rounding rules',
+        laimonadeId: '6af8866a9e448d3923ba7047',
+      },
+      {
+        type: 'story',
+        title: 'Three-way-match tolerance as an adjustable setting (default 5%)',
+        laimonadeId: '6af89a649e448d3923babf87',
+      },
+      {
+        type: 'story',
+        title: 'Laimon flags price outliers',
+        laimonadeId: '6af886a39e448d3923ba7235',
+      },
+      {
+        type: 'story',
+        title: 'Visual data architecture page',
+        laimonadeId: '6af886ad9e448d3923ba753d',
+      },
+      {
+        type: 'story',
+        title: 'Variance waterfall per contract with selectable start and end events',
+        laimonadeId: '6af886ac9e448d3923ba7505',
+      },
+      {
+        type: 'story',
+        title: 'Value snapshots per event with change attribution',
+        laimonadeId: '6af886ac9e448d3923ba74cb',
+      },
+      {
+        type: 'story',
+        title:
+          'Move Hedgile to the Laimonade template stack: Hono API, React SPA, Neon Postgres, LaimonID sign-in',
+        laimonadeId: '6b16dcfb21441a1632db98d7',
+      },
+      {
+        type: 'story',
+        title: 'Re-run KNOWN lines for a chosen scope',
+        laimonadeId: '6af886a99e448d3923ba73d2',
+      },
+      {
+        type: 'story',
+        title: 'MCP server at /mcp with LaimonID OAuth, acting as the signed-in user',
+        laimonadeId: '6b0ea2ca06aacaf7bc54bf5d',
+      },
+      {
+        type: 'story',
+        title:
+          'Claude read tools: settings, master data, prices, process objects and the Metal Report',
+        laimonadeId: '6b0ea2e706aacaf7bc54c2b6',
+      },
+      {
+        type: 'story',
+        title: "Claude write tools that act under the user's own name and role",
+        laimonadeId: '6b0ea2e806aacaf7bc54c2e6',
+      },
+      {
+        type: 'story',
+        title: 'Claude page and get_help tool, fed from one help source',
+        laimonadeId: '6b0ea2e806aacaf7bc54c316',
+      },
+      {
+        type: 'story',
+        title:
+          'Settings › Integrations: connector, LaimonID, storage and email status without secrets',
+        laimonadeId: '6b0ea2ec06aacaf7bc54c385',
+      },
+      {
+        type: 'story',
+        title: "Guided tours in the '?' menu, starting with Connect Claude",
+        laimonadeId: '6b0ea2ec06aacaf7bc54c3b4',
+      },
+    ],
+  },
+  {
     version: '0.2.0',
     date: '2026-11-21',
     changes: [
