@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { Form, useActionData, useNavigation, useOutletContext } from 'react-router';
 import type { Direction } from '../contracts/contracts';
 import { directionLabels } from '../contracts/contracts';
@@ -20,10 +21,12 @@ export function useErrors(): Errors {
   return result?.errors ?? {};
 }
 
-export function Heading({ direction, title }: { direction: Direction; title: string }) {
+const sectionLabels = { purchase: 'Purchasing', sales: 'Sales', quality: 'Quality' } as const;
+
+export function Heading({ direction, title }: { direction: Direction | 'quality'; title: string }) {
   return (
     <>
-      <p className="breadcrumb">Process / {direction === 'purchase' ? 'Purchasing' : 'Sales'}</p>
+      <p className="breadcrumb">Process / {sectionLabels[direction]}</p>
       <h1>{title}</h1>
     </>
   );
@@ -42,20 +45,29 @@ export function Select({
   error?: string | undefined;
   defaultValue?: string;
 }) {
+  const id = useId();
   return (
     <div className="field">
-      <label>
-        {label}
-        <select name={name} defaultValue={defaultValue ?? ''}>
-          <option value="">Choose…</option>
-          {options.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      {error && <p className="field__error">{error}</p>}
+      <label htmlFor={id}>{label}</label>
+      <select
+        id={id}
+        name={name}
+        defaultValue={defaultValue ?? ''}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : undefined}
+      >
+        <option value="">Choose…</option>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      {error && (
+        <p className="field__error" id={`${id}-error`}>
+          {error}
+        </p>
+      )}
     </div>
   );
 }

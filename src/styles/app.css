@@ -266,9 +266,11 @@ fieldset {
   font-weight: 600;
 }
 .field input,
+.field select,
 textarea,
 select {
   font: inherit;
+  box-sizing: border-box;
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 6px;
