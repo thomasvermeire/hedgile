@@ -62,4 +62,50 @@ describe('/api/materials', () => {
       404
     );
   });
+
+  it('AC2 serves the TA quality a contract item defaults to', async () => {
+    const created = await call(t.app, t.env, 'POST', '/api/materials', {
+      cookie,
+      body: {
+        code: 'M-0001',
+        name: 'Intermediate',
+        metal: 'Nickel',
+        typicalAnalysis: [
+          { element: 'Ni', percentage: '40', basis: 'NDW' },
+          { element: 'H2O', percentage: '46', basis: 'NWW' },
+        ],
+      },
+    });
+    const { id } = (await created.json()) as { id: string };
+    const res = await call(t.app, t.env, 'GET', `/api/materials/${id}/default-quality`, { cookie });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      stage: { code: 'TA' },
+      lines: [
+        { element: 'Ni', percentage: '40', basis: 'NDW' },
+        { element: 'H2O', percentage: '46', basis: 'NWW' },
+      ],
+    });
+    expect(
+      (await call(t.app, t.env, 'GET', '/api/materials/mat_nope/default-quality', { cookie }))
+        .status
+    ).toBe(404);
+    const list = (await (await call(t.app, t.env, 'GET', '/api/materials', { cookie })).json()) as {
+      materials: { typicalAnalysis: unknown[] }[];
+    };
+    expect(list.materials[0]?.typicalAnalysis).toHaveLength(2);
+  });
+
+  it('AC1 refuses a percentage over 100 as a validation error', async () => {
+    const res = await call(t.app, t.env, 'POST', '/api/materials', {
+      cookie,
+      body: {
+        code: 'X',
+        name: 'X',
+        metal: 'Nickel',
+        typicalAnalysis: [{ element: 'Ni', percentage: '101', basis: 'NDW' }],
+      },
+    });
+    expect(res.status).toBe(400);
+  });
 });

@@ -32,6 +32,19 @@ INSERT INTO materials (id, organisation_id, code, name, metal) VALUES
   ('mat_ni_cathode', 'org_hedgile', 'NI-CATH', 'Nickel cathodes', 'Nickel'),
   ('mat_ni_briquette', 'org_hedgile', 'NI-BRIQ', 'Nickel briquettes', 'Nickel');
 
+-- M-0001 with its typical analysis (stage TA), payable metals and replenishment fields
+INSERT INTO materials (id, organisation_id, code, name, metal, internal_number, product_family,
+  subgroup, stock_uom, min_stock, lead_time_days, min_reorder) VALUES
+  ('mat_m0001', 'org_hedgile', 'M-0001', 'Intermediate Product of Nickel Metallurgy', 'Nickel',
+   'M-0001', 'Ni', 'Int', 'kg', 750000, 90, 750000);
+INSERT INTO material_payable_metals (id, organisation_id, material_id, symbol, sort_order) VALUES
+  ('mpm_m0001_ni', 'org_hedgile', 'mat_m0001', 'Ni', 0),
+  ('mpm_m0001_co', 'org_hedgile', 'mat_m0001', 'Co', 1);
+INSERT INTO material_typical_analysis (id, organisation_id, material_id, element, percentage, basis, sort_order) VALUES
+  ('mta_m0001_h2o', 'org_hedgile', 'mat_m0001', 'H2O', 46, 'NWW', 0),
+  ('mta_m0001_ni', 'org_hedgile', 'mat_m0001', 'Ni', 40, 'NDW', 1),
+  ('mta_m0001_co', 'org_hedgile', 'mat_m0001', 'Co', 4, 'NDW', 2);
+
 -- Settings > Books and Markets: Ni and Co, kg, USD, active from 01/12/2018, open-ended
 INSERT INTO metals (id, organisation_id, symbol, name) VALUES
   ('mtl_ni', 'org_hedgile', 'Ni', 'Nickel'),
