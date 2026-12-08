@@ -6,8 +6,9 @@ import type { Tenant } from '../tenancy/tenant.js';
 import type { Extractor } from './claude.server.js';
 import type { DraftFields, ExtractedField } from './kinds.js';
 import { normaliseFields, type ExtractionKind } from './kinds.server.js';
+import { MAX_PDF_BYTES } from './limits.js';
 
-export const MAX_PDF_BYTES = 10 * 1024 * 1024;
+export { MAX_PDF_BYTES };
 
 export class InvalidDocumentError extends Error {
   constructor(message: string) {

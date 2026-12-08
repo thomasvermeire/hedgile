@@ -1,7 +1,17 @@
 import { Bot } from 'lucide-react';
-import { data, Form, redirect, useActionData, useLoaderData, useNavigation } from 'react-router';
+import {
+  data,
+  Form,
+  redirect,
+  useActionData,
+  useLoaderData,
+  useNavigation,
+  useRevalidator,
+} from 'react-router';
 import type { ActionFunctionArgs, LoaderFunctionArgs } from 'react-router';
+import { DraftFileDrop } from '../laimon/DraftFileDrop';
 import { confidenceLevel, type DraftFields } from '../laimon/kinds';
+import type { LinkResult } from '../linking/linking';
 import { companyInput } from '../master-data/companies';
 import { Field } from '../ui/Field';
 import { parseForm } from '../utils/forms';
@@ -16,13 +26,20 @@ interface DraftPage {
     status: 'draft' | 'confirmed' | 'discarded';
     filename: string;
     fields: DraftFields;
+    hasFile: boolean;
   };
   kindLabel: string;
   fieldLabels: Record<string, string>;
+  /** Where Laimon would link a document (not for a company). */
+  links: LinkResult | null;
 }
 
 export async function loader({ params }: LoaderFunctionArgs): Promise<DraftPage> {
-  return api.get<DraftPage>(`/laimon/drafts/${params.draftId ?? ''}`);
+  const base = `/laimon/drafts/${params.draftId ?? ''}`;
+  const page = await api.get<Omit<DraftPage, 'links'>>(base);
+  if (page.draft.kind === 'company') return { ...page, links: null };
+  const found = await api.get<{ result: LinkResult }>(`${base}/links`);
+  return { ...page, links: found.result };
 }
 
 export async function action({ request, params }: ActionFunctionArgs) {
@@ -41,11 +58,13 @@ export async function action({ request, params }: ActionFunctionArgs) {
 }
 
 export default function LaimonDraft() {
-  const { draft, kindLabel, fieldLabels } = useLoaderData<DraftPage>();
+  const { draft, kindLabel, fieldLabels, links } = useLoaderData<DraftPage>();
+  const revalidator = useRevalidator();
   const actionData = useActionData<{ errors: Partial<Record<string, string>> }>();
   const errors: Partial<Record<string, string>> = actionData?.errors ?? {};
   const busy = useNavigation().state === 'submitting';
   const open = draft.status === 'draft';
+  const isCompany = draft.kind === 'company';
 
   return (
     <>
@@ -58,6 +77,32 @@ export default function LaimonDraft() {
       </p>
       {!open && <p className="notice">This draft was already {draft.status}.</p>}
       {errors.form && <p className="field__error">{errors.form}</p>}
+      {errors.file && <p className="field__error">{errors.file}</p>}
+      {links && (
+        <section className="panel-form" aria-label="Where this document belongs">
+          <h2>{links.status === 'proposed' ? 'Laimon links it to' : links.question}</h2>
+          {links.status === 'proposed' && (
+            <p>
+              Contract <strong>{links.contract.number}</strong>
+              {links.contract.externalNumber ? ` (${links.contract.externalNumber})` : ''}
+              {links.delivery ? `, delivery ${links.delivery.number}` : ''}
+              {links.settles ? `, settling invoice ${links.settles.number}` : ''}
+            </p>
+          )}
+          <ul>
+            {links.reasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <DraftFileDrop
+        draftId={draft.id}
+        hasFile={draft.hasFile}
+        fileName={draft.filename}
+        disabled={!open}
+        onAttached={() => void revalidator.revalidate()}
+      />
       <Form method="post" className="panel-form draft">
         <fieldset disabled={!open || busy}>
           {Object.entries(fieldLabels).map(([name, label]) => {
@@ -65,7 +110,20 @@ export default function LaimonDraft() {
             const level = confidenceLevel(field?.confidence ?? 0);
             return (
               <div key={name} className="draft__field">
-                <Field label={label} name={name} defaultValue={field?.value} error={errors[name]} />
+                {isCompany ? (
+                  <Field
+                    label={label}
+                    name={name}
+                    defaultValue={field?.value}
+                    error={errors[name]}
+                  />
+                ) : (
+                  <p>
+                    <strong>{label}</strong>
+                    <br />
+                    {field?.value ?? <span className="muted">not found</span>}
+                  </p>
+                )}
                 <p className="draft__meta">
                   <span className={`confidence confidence--${level}`}>
                     {field?.value == null
@@ -78,9 +136,16 @@ export default function LaimonDraft() {
             );
           })}
           <div className="form-actions">
-            <button type="submit" name="intent" value="confirm" className="button button--primary">
-              Confirm and save
-            </button>
+            {isCompany && (
+              <button
+                type="submit"
+                name="intent"
+                value="confirm"
+                className="button button--primary"
+              >
+                Confirm and save
+              </button>
+            )}
             <button type="submit" name="intent" value="discard" className="button" formNoValidate>
               Discard
             </button>
