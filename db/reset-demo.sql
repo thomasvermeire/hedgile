@@ -1,27 +1,9 @@
--- Reset the demo tenant (organisation Hedgile) to the hackathon start state:
--- master data and settings re-seeded, no transactions, no drafts.
--- Users, memberships and the audit trail are kept, so nobody loses access.
---   pnpm db:migrate -- --reset-demo   (applies pending migrations, then runs this file)
+-- The start data of the demo tenant (organisation Hedgile): master data and settings as seeded,
+-- prices up to 31/12/2018, test mode off. It holds only the inserts: what gets emptied first (and
+-- the audit row) comes from the rule list in src/demo/reset-rules.ts, so `pnpm db:reset` and
+-- Settings > General > Reset demo data run the same reset (src/demo/reset-plan.ts). Run it alone
+-- and it would clash with existing rows. Keep the price seed in step with migration 0004.
 -- Each module adds its start data here.
-
-DELETE FROM contracts WHERE organisation_id = 'org_hedgile'; -- items, pricing, call-offs, deliveries, lots, invoices cascade
-DELETE FROM valuation_runs WHERE organisation_id = 'org_hedgile'; -- lines and closing rates cascade
-DELETE FROM extraction_drafts WHERE organisation_id = 'org_hedgile';
-DELETE FROM value_provenance WHERE organisation_id = 'org_hedgile';
-DELETE FROM attachments WHERE organisation_id = 'org_hedgile';
-DELETE FROM storage_locations WHERE organisation_id = 'org_hedgile';
-DELETE FROM plants WHERE organisation_id = 'org_hedgile';
-DELETE FROM companies WHERE organisation_id = 'org_hedgile';
-DELETE FROM materials WHERE organisation_id = 'org_hedgile';
-DELETE FROM business_partners WHERE organisation_id = 'org_hedgile';
-DELETE FROM publication_holidays WHERE organisation_id = 'org_hedgile';
-DELETE FROM publication_calendars WHERE organisation_id = 'org_hedgile';
-DELETE FROM metal_references WHERE organisation_id = 'org_hedgile';
-DELETE FROM book_metal_periods WHERE organisation_id = 'org_hedgile';
-DELETE FROM book_metals WHERE organisation_id = 'org_hedgile';
-DELETE FROM metals WHERE organisation_id = 'org_hedgile';
-DELETE FROM quality_stages WHERE organisation_id = 'org_hedgile';
-DELETE FROM organisation_parameters WHERE organisation_id = 'org_hedgile';
 
 UPDATE organisations SET name = 'Hedgile', base_currency = 'USD', test_mode = false WHERE id = 'org_hedgile';
 
@@ -253,6 +235,3 @@ INSERT INTO quality_stages (id, organisation_id, code, name, description, status
 -- Settings > Parameters
 INSERT INTO organisation_parameters (organisation_id, key, value) VALUES
   ('org_hedgile', 'three_way_match_tolerance_pct', '5');
-
-INSERT INTO audit_log (id, organisation_id, user_id, action, object_type, object_id, details)
-VALUES (replace(gen_random_uuid()::text, '-', ''), 'org_hedgile', NULL, 'demo.reset', 'organisation', 'org_hedgile', NULL);

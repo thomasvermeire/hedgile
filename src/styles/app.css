@@ -1645,3 +1645,21 @@ a.topbar__user:hover {
   font-style: italic;
   border-bottom-style: dashed;
 }
+
+/* Confirmation dialog (Settings > General > Reset demo data) */
+.modal__backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  display: grid;
+  place-items: center;
+  z-index: 50;
+}
+.modal {
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 20px;
+  max-width: 520px;
+  width: calc(100% - 32px);
+  box-shadow: var(--shadow-card);
+}

@@ -1,13 +1,15 @@
 /**
  * Applies the SQL files in migrations/ to the Neon database, in order, once each.
  *   pnpm db:migrate                 apply pending migrations
- *   pnpm db:migrate -- --reset-demo then run db/reset-demo.sql (the demo start state)
+ *   pnpm db:migrate -- --reset-demo then reset the demo organisation (src/demo: the rule list + db/reset-demo.sql)
  * DATABASE_URL comes from the environment, or from .dev.vars when it is not set.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Pool, neonConfig } from '@neondatabase/serverless';
+import { buildResetStatements } from '../src/demo/reset-plan.js';
+import { DEMO_ORGANISATION_ID } from '../src/demo/reset-rules.js';
 import { createLogger } from '../src/utils/logger.js';
 
 export interface MigrationFile {
@@ -107,13 +109,19 @@ async function main(): Promise<void> {
     if (process.argv.includes('--reset-demo')) {
       await client.query('BEGIN');
       try {
-        await client.query(readFileSync(join(process.cwd(), 'db', 'reset-demo.sql'), 'utf8'));
+        const seed = readFileSync(join(process.cwd(), 'db', 'reset-demo.sql'), 'utf8');
+        for (const statement of buildResetStatements(DEMO_ORGANISATION_ID, seed, {
+          userId: null,
+          email: 'pnpm db:reset',
+        })) {
+          await client.query(statement.text, [...statement.params]);
+        }
         await client.query('COMMIT');
       } catch (error) {
         await client.query('ROLLBACK');
         throw error;
       }
-      log.info('demo data reset');
+      log.info('demo data reset (files in storage are only removed by the Settings button)');
     }
   } finally {
     client.release();
