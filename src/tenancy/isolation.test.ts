@@ -184,6 +184,7 @@ import { threeWayMatch } from '../checks/three-way.server';
 import { checkReceipt } from '../checks/receipt.server';
 import { getContractChecks } from '../checks/contract-checks.server';
 import { checkContractSpec } from '../checks/spec.server';
+import { listAccess } from '../access/access.server';
 import { sql } from '../db/client';
 import { createTestDb, runSqlFile, type TestDb } from '../test/db';
 import { createTestR2 } from '../test/r2';
@@ -451,6 +452,14 @@ describe('AC6 organisation isolation', () => {
     await setTestMode(hedgile, true);
     await setTestMode(other, false);
     expect(await getTestMode(hedgile)).toBe(true);
+  });
+
+  it("AC6 another organisation cannot see Hedgile's people in Settings > Access", async () => {
+    const mine = await listAccess(hedgile, { configuredAdminEmail: undefined });
+    expect(mine.people.map((p) => p.email)).toEqual(['h@x.test']);
+    const theirs = await listAccess(other, { configuredAdminEmail: undefined });
+    expect(theirs.people.map((p) => p.email)).toEqual(['r@x.test']);
+    expect(theirs.pending).toEqual([]);
   });
 
   it("AC6 another organisation cannot read or change Hedgile's parameters", async () => {

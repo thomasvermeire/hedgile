@@ -62,4 +62,31 @@ describe('requireTenant', () => {
     const fresh = await signedInCookie(t.env, 'usr_a', 'org_a', 1);
     expect((await call(t.app, t.env, 'GET', '/api/session', { cookie: fresh })).status).toBe(200);
   });
+
+  it('records last seen on a request, but writes at most once every few minutes', async () => {
+    let now = new Date('2026-12-08T10:00:00.000Z');
+    const t2 = await testApp({ now: () => now });
+    await seedOrgWithUser(t2.db, {
+      orgId: 'org_b',
+      orgName: 'B',
+      userId: 'usr_b',
+      email: 'b@b.test',
+    });
+    const cookie = await signedInCookie(t2.env, 'usr_b', 'org_b');
+    const seen = async () =>
+      (
+        await t2.db.first<{ s: string | null }>(
+          "SELECT last_seen_at AS s FROM users WHERE id = 'usr_b'"
+        )
+      )?.s;
+    expect(await seen()).toBeNull();
+    await call(t2.app, t2.env, 'GET', '/api/session', { cookie });
+    expect(await seen()).toBe('2026-12-08T10:00:00.000Z');
+    now = new Date('2026-12-08T10:02:00.000Z');
+    await call(t2.app, t2.env, 'GET', '/api/session', { cookie });
+    expect(await seen()).toBe('2026-12-08T10:00:00.000Z');
+    now = new Date('2026-12-08T10:06:00.000Z');
+    await call(t2.app, t2.env, 'GET', '/api/session', { cookie });
+    expect(await seen()).toBe('2026-12-08T10:06:00.000Z');
+  });
 });

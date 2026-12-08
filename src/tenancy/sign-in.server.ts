@@ -110,8 +110,8 @@ export async function signInWithLaimonId(
       const membershipId = newId('mem');
       statements.push(
         sql(
-          `INSERT INTO memberships (id, organisation_id, user_id, email, role)
-           VALUES ($1, $2, $3, $4, 'admin')
+          `INSERT INTO memberships (id, organisation_id, user_id, email, role, access_source)
+           VALUES ($1, $2, $3, $4, 'admin', 'bootstrap')
            ON CONFLICT (organisation_id, email) DO NOTHING`,
           membershipId,
           HEDGILE_ORG_ID,
