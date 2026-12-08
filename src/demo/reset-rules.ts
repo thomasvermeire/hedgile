@@ -33,6 +33,7 @@ export const resetRules: readonly ResetRule[] = [
   emptied('valuation_run_lines'),
   emptied('valuation_run_metals'),
   emptied('valuation_runs'),
+  emptied('value_snapshots'),
   // Hedging and pricing lines (KNOWN lines are frozen against updates only; deletes are allowed)
   emptied('metal_hedging_lines'),
   emptied('pricing_lines'),

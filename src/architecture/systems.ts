@@ -110,6 +110,12 @@ export const groups: EntityGroup[] = [
     tables: ['valuation_runs', 'valuation_run_metals', 'valuation_run_lines', 'value_snapshots'],
   },
   {
+    id: 'strategic',
+    label: 'Strategic inventory',
+    master: 'hedgile',
+    tables: ['strategic_builds', 'strategic_build_lots'],
+  },
+  {
     id: 'books',
     label: 'Books and quality stages',
     master: 'hedgile',
@@ -130,6 +136,7 @@ export const groups: EntityGroup[] = [
       'memberships',
       'users',
       'organisation_parameters',
+      'organisation_units',
       'attachments',
       'audit_log',
       'value_provenance',
