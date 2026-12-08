@@ -51,7 +51,7 @@ export function ContextList({ items }: { items: { label: string; value: ReactNod
   );
 }
 
-/** How much of a whole is used; the text next to it says the same in words and figures. */
+/** How much of a whole is used (red when over it); the text next to it says the same in words and figures. */
 export function ProgressBar({ value, max, label }: { value: number; max: number; label: string }) {
   const share = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0;
   return (
@@ -63,7 +63,10 @@ export function ProgressBar({ value, max, label }: { value: number; max: number;
       aria-valuemax={100}
       aria-valuenow={Math.round(share)}
     >
-      <div className="progress__bar" style={{ width: `${share}%` }} />
+      <div
+        className={`progress__bar${value > max ? ' progress__bar--over' : ''}`}
+        style={{ width: `${share}%` }}
+      />
     </div>
   );
 }

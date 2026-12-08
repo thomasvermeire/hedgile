@@ -41,9 +41,7 @@ describe('lots: override of NDW and editing', () => {
   beforeEach(async () => {
     s = await setupApp();
     contractId = await createSampleContract(s);
-    const contract = await json<ContractDetail>(
-      await send('GET', `/api/contracts/${contractId}`)
-    );
+    const contract = await json<ContractDetail>(await send('GET', `/api/contracts/${contractId}`));
     const callOff = await json<{ id: string }>(
       await send('POST', '/api/call-offs', {
         contractId,
@@ -122,7 +120,9 @@ describe('lots: override of NDW and editing', () => {
     });
     expect(lot.elements).toEqual([{ element: 'Ni', percentage: '2', kg: '540' }]);
     expect((await getLot(other)).nwwKg).toBe('10000');
-    const totals = await json<{ totals: Totals }>(await send('GET', `/api/deliveries/${deliveryId}`));
+    const totals = await json<{ totals: Totals }>(
+      await send('GET', `/api/deliveries/${deliveryId}`)
+    );
     expect(totals.totals).toMatchObject({ lots: 2, nwwKg: '40000', ndwKg: '36000' });
     expect(totals.totals.elements).toEqual([{ element: 'Ni', kg: '540' }]);
     expect((await why(id, 'ndwKg')).latest.value).toBe('27000');

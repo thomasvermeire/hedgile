@@ -112,6 +112,8 @@ export const routes: RouteObject[] = [
             ...page(() => import('../routes/process.deliveries')),
           },
           { path: 'process/:side/lots', ...page(() => import('../routes/process.lots')) },
+          { path: 'process/:side/lots/new', ...page(() => import('../routes/process.lots.new')) },
+          { path: 'process/:side/lots/:lotId', ...page(() => import('../routes/process.lot')) },
           {
             path: 'process/quality/inspection-lots',
             ...page(() => import('../routes/process.quality.inspection-lots')),

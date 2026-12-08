@@ -3,6 +3,8 @@ import type { ContractItem, ContractSummary, Direction } from '../contracts/cont
 import type { StorageLocationOption } from '../master-data/plants';
 import { api } from '../web/api';
 import type { CallOff, Delivery, Lot } from './deliveries';
+import type { ActiveQuality } from '../quality/analysis';
+import { lotsUrl, sideSlug } from './urls';
 
 /** `purchasing` and `sales` in the address are the two sides of the process. */
 export function sideOf(params: { side?: string | undefined }): Direction {
@@ -12,9 +14,7 @@ export function sideOf(params: { side?: string | undefined }): Direction {
   throw data('Not found', { status: 404 });
 }
 
-export function sideSlug(direction: Direction): 'purchasing' | 'sales' {
-  return direction === 'purchase' ? 'purchasing' : 'sales';
-}
+export { sideSlug };
 
 export interface ContractWithItems extends ContractSummary {
   items: ContractItem[];
@@ -54,6 +54,42 @@ export async function lotsLoader({ params }: LoaderFunctionArgs) {
   return { direction, lots, deliveries, locations: locations.options };
 }
 
+/** The form of a new lot (`lots/new`) or of an existing one (`lots/:lotId`), with its parent delivery's context. */
+export async function lotFormLoader({ params, request }: LoaderFunctionArgs) {
+  const direction = sideOf(params);
+  const url = new URL(request.url);
+  const [{ lots }, { deliveries }, { callOffs }, { contracts }, locations] = await Promise.all([
+    api.get<{ lots: Lot[] }>(`/lots?direction=${direction}`),
+    api.get<{ deliveries: Delivery[] }>(`/deliveries?direction=${direction}`),
+    api.get<{ callOffs: CallOff[] }>(`/call-offs?direction=${direction}`),
+    api.get<{ contracts: ContractSummary[] }>(`/contracts?direction=${direction}`),
+    api.get<{ options: StorageLocationOption[] }>('/plants/storage-location-options'),
+  ]);
+  const contractsWithItems: ContractWithItems[] = await Promise.all(
+    contracts.map(async (c) => ({
+      ...c,
+      items: (await api.get<{ items: ContractItem[] }>(`/contracts/${c.id}/items`)).items,
+    }))
+  );
+  const lot = params.lotId ? (lots.find((l) => l.id === params.lotId) ?? null) : null;
+  if (params.lotId && !lot) throw data('Not found', { status: 404 });
+  const quality = lot ? await api.get<ActiveQuality>(`/lots/${lot.id}/active-quality`) : null;
+  const savedId = url.searchParams.get('saved');
+  return {
+    direction,
+    lot,
+    lots,
+    deliveries,
+    callOffs,
+    contracts: contractsWithItems,
+    locations: locations.options,
+    quality,
+    /** Save & add another: the delivery to start with, and the lot just saved. */
+    deliveryId: url.searchParams.get('delivery') ?? '',
+    savedNumber: lots.find((l) => l.id === savedId)?.number ?? null,
+  };
+}
+
 function text(form: FormData, name: string): string {
   const value = form.get(name);
   return typeof value === 'string' ? value.trim() : '';
@@ -88,16 +124,15 @@ export async function deliveriesAction({ request, params }: ActionFunctionArgs) 
   return redirect(`/process/${sideSlug(direction)}/deliveries`);
 }
 
-export async function lotsAction({ request, params }: ActionFunctionArgs) {
-  const direction = sideOf(params);
-  const form = await request.formData();
+/** The JSON body of a lot from the form's fields. */
+function lotBody(form: FormData) {
   const elements: { element: string; percentage: string }[] = [];
-  for (let n = 0; n < 10; n++) {
+  for (let n = 0; n < 40; n++) {
     const element = text(form, `element.${n}.element`);
     const percentage = text(form, `element.${n}.percentage`);
     if (element || percentage) elements.push({ element, percentage });
   }
-  const result = await api.post('/lots', {
+  return {
     deliveryId: text(form, 'deliveryId'),
     nww: text(form, 'nww'),
     unit: text(form, 'unit'),
@@ -107,7 +142,33 @@ export async function lotsAction({ request, params }: ActionFunctionArgs) {
     deliveryDate: text(form, 'deliveryDate'),
     postingDate: text(form, 'postingDate'),
     elements,
-  });
+  };
+}
+
+/** After saving: back to the list, or (Save & add another) a fresh form for the same delivery. */
+function afterSave(direction: Direction, form: FormData, lotId: string) {
+  if (text(form, 'intent') === 'add') {
+    const delivery = encodeURIComponent(text(form, 'deliveryId'));
+    return redirect(`${lotsUrl(direction, 'new')}?delivery=${delivery}&saved=${lotId}`);
+  }
+  return redirect(lotsUrl(direction));
+}
+
+export async function lotsAction({ request, params }: ActionFunctionArgs) {
+  const direction = sideOf(params);
+  const form = await request.formData();
+  const result = await api.post<{ id: string }>('/lots', lotBody(form));
   if (!result.ok) return { errors: result.errors };
-  return redirect(`/process/${sideSlug(direction)}/lots`);
+  return afterSave(direction, form, result.data.id);
+}
+
+export async function lotUpdateAction({ request, params }: ActionFunctionArgs) {
+  const direction = sideOf(params);
+  const form = await request.formData();
+  const result = await api.put<{ id: string }>(
+    `/lots/${encodeURIComponent(params.lotId ?? '')}`,
+    lotBody(form)
+  );
+  if (!result.ok) return { errors: result.errors };
+  return afterSave(direction, form, result.data.id);
 }
