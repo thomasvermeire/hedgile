@@ -525,8 +525,10 @@ describe('AC6 organisation isolation', () => {
 
   it("AC6 another organisation cannot read Hedgile's recent changes", async () => {
     await setTestMode(hedgile, true);
+    // newest first: the test mode change, then the demo reset the setup ran (db/reset-demo.sql)
     expect((await listRecentChanges(hedgile)).map((c) => c.action)).toEqual([
       'organisation.test_mode_changed',
+      'demo.reset',
     ]);
     expect(await listRecentChanges(other)).toEqual([]);
   });
