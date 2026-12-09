@@ -1,5 +1,5 @@
 /** What the contract form works out in the browser (pure, display only): tabs, row names, error mapping. */
-import { qpRuleText, type QpRule } from './contracts';
+import { qpRuleText, type QpEvent, type QpRule } from './contracts';
 
 export const formTabs = [
   { id: 'details', label: 'Details' },
@@ -12,6 +12,9 @@ export type FormTabId = (typeof formTabs)[number]['id'];
 /** The tab that holds the field a server error (an issue path like `items.0.pricing.1.qpN`) is about. */
 export function errorTab(key: string): FormTabId {
   if (key.startsWith('items.0.pricing')) return 'pricing-conditions';
+  // Quantity basis and tolerance holder are edited with the other contract terms on Details.
+  if (/^items\.0\.(quantityBasis|quantityBasisElement|toleranceOption)$/.test(key))
+    return 'details';
   if (key === 'items' || key.startsWith('items.')) return 'item';
   if (key.startsWith('charges') || key.startsWith('containerLimits')) return 'charges';
   return 'details';
@@ -46,6 +49,7 @@ export function pricingRowRule(row: {
   qpN: string;
   qpOffset: string;
   qpMonth: string;
+  qpEvent?: QpEvent | '';
 }): string {
   const used = qpFieldsUsed(row.qpRule);
   const int = (v: string) => (/^\d+$/.test(v.trim()) ? Number(v) : null);
@@ -54,6 +58,7 @@ export function pricingRowRule(row: {
     qpN: used.n ? int(row.qpN) : null,
     qpOffset: used.offset ? int(row.qpOffset) : null,
     qpMonth: used.month && row.qpMonth.trim() ? row.qpMonth.trim() : null,
+    qpEvent: used.offset && row.qpEvent ? row.qpEvent : null,
   });
 }
 

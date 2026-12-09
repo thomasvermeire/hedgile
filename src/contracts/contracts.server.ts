@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { isIsoDate } from '../posting/dates.js';
 import { FieldInputError } from './input-error.js';
 import { auditStatement } from '../db/audit.js';
 import { sql, type Statement } from '../db/client.js';
@@ -11,7 +13,11 @@ import { provenanceStatement } from '../provenance/provenance.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import {
   contractInput,
+  eventMonth,
   partnerRoleOf,
+  qpEvents,
+  type PricingKind,
+  type QpEvent,
   type ContainerLimit,
   type Charge,
   type ContractDetail,
@@ -27,6 +33,8 @@ import {
 
 export { contractInput };
 
+const isoDateInput = z.string().trim().refine(isIsoDate, 'Enter a valid date');
+
 /** A reference in the contract (partner, material, metal reference) is not in this organisation. */
 export class ContractInputError extends FieldInputError {
   constructor(field: string, message: string) {
@@ -40,7 +48,8 @@ const num = (column: string, alias: string) => `trim_scale(${column})::text AS "
 const summarySelect = `c.id, c.direction, c.number, c.partner_id AS "partnerId", p.name AS "partnerName",
   p.number AS "partnerNumber", c.start_date AS "startDate", c.end_date AS "endDate", c.currency,
   c.status, c.system_date AS "systemDate", c.posting_date AS "postingDate",
-  c.external_number AS "externalNumber", c.counterparty_reference AS "counterpartyReference"`;
+  c.external_number AS "externalNumber", c.counterparty_reference AS "counterpartyReference",
+  c.our_reference AS "ourReference"`;
 
 /** The organisation's contracts by number, with the materials of their items; `direction` narrows to purchase or sales. */
 export async function listContracts(
@@ -101,7 +110,9 @@ export async function listContractItems(
   const items = await tenant.db.query<ItemRow>(
     `SELECT i.id, i.contract_id AS "contractId", i.line_no AS "lineNo", i.material_id AS "materialId",
             m.code AS "materialCode", m.name AS "materialName", ${num('i.quantity', 'quantity')},
-            i.unit, ${num('i.tolerance_pct', 'tolerancePct')}, i.quality_spec AS "qualitySpec"
+            i.unit, ${num('i.tolerance_pct', 'tolerancePct')}, i.quality_spec AS "qualitySpec",
+            i.tolerance_option_holder AS "toleranceOption", i.quantity_basis AS "quantityBasis",
+            i.quantity_basis_element AS "quantityBasisElement"
        FROM contract_items i JOIN materials m ON m.id = i.material_id AND m.organisation_id = i.organisation_id
       WHERE i.organisation_id = $1 AND i.contract_id = $2 ORDER BY i.line_no`,
     [tenant.organisationId, contractId]
@@ -124,16 +135,19 @@ export async function listContractItems(
   }));
 }
 
-/** Every pricing condition of a contract: metal reference, payable %, QP rule, quantity and unit. */
+/**
+ * Every pricing condition of a contract (final and provisional lines): metal reference, kind, payable %,
+ * QP rule (and event), quantity and unit. Settlement and hedging read the final ones (`finalLines`).
+ */
 export async function listPricingConditions(
   tenant: Tenant,
   contractId: string
 ): Promise<PricingCondition[]> {
   return tenant.db.query<PricingCondition>(
-    `SELECT pc.id, pc.item_id AS "itemId", pc.metal_reference_id AS "metalReferenceId", pc.metal,
+    `SELECT pc.id, pc.item_id AS "itemId", pc.kind, pc.metal_reference_id AS "metalReferenceId", pc.metal,
             r.name AS "referenceName", ${num('pc.payable_pct', 'payablePct')},
             pc.qp_rule AS "qpRule", pc.qp_n AS "qpN", pc.qp_offset AS "qpOffset", pc.qp_month AS "qpMonth",
-            ${num('pc.quantity', 'quantity')}, pc.unit
+            pc.qp_event AS "qpEvent", ${num('pc.quantity', 'quantity')}, pc.unit
        FROM contract_pricing_conditions pc
        JOIN contract_items i ON i.id = pc.item_id
        JOIN metal_references r ON r.id = pc.metal_reference_id AND r.organisation_id = pc.organisation_id
@@ -143,13 +157,14 @@ export async function listPricingConditions(
   );
 }
 
-/** The pricing lines created from a contract's pricing conditions, by item and metal. */
+/** The pricing lines created from a contract's FINAL pricing conditions, by item and metal. */
 export async function listPricingLines(tenant: Tenant, contractId: string): Promise<PricingLine[]> {
   return tenant.db.query<PricingLine>(
     `SELECT l.id, l.contract_id AS "contractId", l.item_id AS "itemId",
             l.metal_reference_id AS "metalReferenceId", l.metal, r.name AS "referenceName",
             ${num('l.payable_pct', 'payablePct')}, l.qp_rule AS "qpRule", l.qp_n AS "qpN",
-            l.qp_offset AS "qpOffset", l.qp_month AS "qpMonth", ${num('l.quantity', 'quantity')},
+            l.qp_offset AS "qpOffset", l.qp_month AS "qpMonth", l.qp_event AS "qpEvent",
+            ${num('l.quantity', 'quantity')},
             l.unit, l.status, l.posting_date AS "postingDate"
        FROM pricing_lines l
        JOIN contract_items i ON i.id = l.item_id
@@ -169,10 +184,21 @@ export async function getContract(tenant: Tenant, id: string): Promise<ContractD
     deliveryDate: string | null;
     fixedCosts: string | null;
     freightReimbursement: string | null;
+    freightReimbursementCap: string | null;
+    expectedDeliveryMonth: string | null;
+    expectedShipmentMonth: string | null;
+    paymentDaysProvisional: number | null;
+    paymentDaysFinal: number | null;
+    holdingTitleDate: string | null;
   }>(
     `SELECT ${num('provisional_pct', 'provisionalPct')}, ${num('spot_exchange_rate', 'spotExchangeRate')},
             delivery_date AS "deliveryDate", ${num('fixed_costs', 'fixedCosts')},
-            ${num('freight_reimbursement', 'freightReimbursement')}
+            ${num('freight_reimbursement', 'freightReimbursement')},
+            ${num('freight_reimbursement_cap', 'freightReimbursementCap')},
+            expected_delivery_month AS "expectedDeliveryMonth",
+            expected_shipment_month AS "expectedShipmentMonth",
+            payment_days_provisional AS "paymentDaysProvisional",
+            payment_days_final AS "paymentDaysFinal", holding_title_date AS "holdingTitleDate"
        FROM contracts WHERE organisation_id = $1 AND id = $2`,
     [tenant.organisationId, id]
   );
@@ -193,6 +219,12 @@ export async function getContract(tenant: Tenant, id: string): Promise<ContractD
     deliveryDate: header?.deliveryDate ?? null,
     fixedCosts: header?.fixedCosts ?? null,
     freightReimbursement: header?.freightReimbursement ?? null,
+    freightReimbursementCap: header?.freightReimbursementCap ?? null,
+    expectedDeliveryMonth: header?.expectedDeliveryMonth ?? null,
+    expectedShipmentMonth: header?.expectedShipmentMonth ?? null,
+    paymentDaysProvisional: header?.paymentDaysProvisional ?? null,
+    paymentDaysFinal: header?.paymentDaysFinal ?? null,
+    holdingTitleDate: header?.holdingTitleDate ?? null,
     charges,
     containerLimits,
     items: await listContractItems(tenant, id),
@@ -202,6 +234,8 @@ export async function getContract(tenant: Tenant, id: string): Promise<ContractD
 interface ResolvedCondition {
   conditionId: string;
   lineId: string;
+  kind: PricingKind;
+  qpEvent: QpEvent | null;
   metalReferenceId: string;
   metal: string;
   payablePct: string;
@@ -233,6 +267,10 @@ async function resolve(
   input: ParsedContractInput,
   existing: { items: Map<number, string>; lines: Map<string, string> }
 ): Promise<ResolvedItem[]> {
+  const eventDates = {
+    deliveryDate: input.deliveryDate,
+    holdingTitleDate: input.holdingTitleDate,
+  };
   if (!(await pickPartner(tenant, input.partnerId, partnerRoleOf[input.direction]))) {
     const role = partnerRoleOf[input.direction];
     throw new ContractInputError('partnerId', `Choose one of your ${role}s`);
@@ -251,6 +289,10 @@ async function resolve(
     }
     const itemId = existing.items.get(index + 1) ?? newId('ci');
     const conditions: ResolvedCondition[] = [];
+    const metalsByKind: Record<PricingKind, Set<string>> = {
+      final: new Set(),
+      provisional: new Set(),
+    };
     for (const [c, condition] of item.pricing.entries()) {
       const reference = await getReference(tenant, condition.metalReferenceId);
       if (!reference) {
@@ -259,23 +301,48 @@ async function resolve(
           'Choose one of your metal references'
         );
       }
+      if (condition.kind === 'provisional' && metalsByKind.provisional.has(reference.metal)) {
+        throw new ContractInputError(
+          `${path}.pricing.${c}.kind`,
+          `${reference.metal} already has a provisional line: at most one per metal`
+        );
+      }
+      metalsByKind[condition.kind].add(reference.metal);
+      const qpOffset =
+        condition.qpRule === 'spot' || condition.qpRule === 'fixed_month'
+          ? null
+          : (condition.qpOffset ?? 0);
+      const qpEvent = condition.qpEvent ?? null;
       conditions.push({
         conditionId: newId('cpc'),
         lineId: existing.lines.get(`${itemId}:${reference.id}`) ?? newId('pl'),
+        kind: condition.kind,
+        qpEvent,
         metalReferenceId: reference.id,
         metal: reference.metal,
         payablePct: condition.payablePct,
         qpRule: condition.qpRule,
         qpN: condition.qpRule === 'first_n_business_days' ? (condition.qpN ?? null) : null,
-        qpOffset:
-          condition.qpRule === 'spot' || condition.qpRule === 'fixed_month'
-            ? null
-            : (condition.qpOffset ?? 0),
-        qpMonth: condition.qpRule === 'fixed_month' ? (condition.qpMonth ?? null) : null,
+        qpOffset,
+        // An event month stays null until the event's date is known (then event month + offset).
+        qpMonth: qpEvent
+          ? eventMonth(qpEvent, qpOffset, eventDates)
+          : condition.qpRule === 'fixed_month'
+            ? (condition.qpMonth ?? null)
+            : null,
         quantity: condition.quantity ?? item.quantity,
         unit: condition.unit ?? item.unit,
         quantityFromItem: !condition.quantity,
       });
+    }
+    // Every metal on the item needs a final line; a provisional line is optional.
+    for (const [c, condition] of conditions.entries()) {
+      if (condition.kind === 'provisional' && !metalsByKind.final.has(condition.metal)) {
+        throw new ContractInputError(
+          `${path}.pricing.${c}.kind`,
+          `${condition.metal} needs a final pricing line: a provisional line is optional, the final one is not`
+        );
+      }
     }
     resolved.push({
       itemId,
@@ -352,7 +419,8 @@ function childStatements(
     out.push(
       item.existing
         ? sql(
-            `UPDATE contract_items SET material_id = $1, quantity = $2, unit = $3, tolerance_pct = $4, quality_spec = $5
+            `UPDATE contract_items SET material_id = $1, quantity = $2, unit = $3, tolerance_pct = $4, quality_spec = $5,
+                    tolerance_option_holder = $8, quantity_basis = $9, quantity_basis_element = $10
               WHERE organisation_id = $6 AND id = $7`,
             i.materialId,
             i.quantity,
@@ -360,11 +428,15 @@ function childStatements(
             i.tolerancePct,
             i.qualitySpec,
             org,
-            item.itemId
+            item.itemId,
+            i.toleranceOption ?? null,
+            i.quantityBasis ?? null,
+            i.quantityBasisElement ?? null
           )
         : sql(
-            `INSERT INTO contract_items (id, organisation_id, contract_id, line_no, material_id, quantity, unit, tolerance_pct, quality_spec)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+            `INSERT INTO contract_items (id, organisation_id, contract_id, line_no, material_id, quantity, unit, tolerance_pct, quality_spec,
+                                         tolerance_option_holder, quantity_basis, quantity_basis_element)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
             item.itemId,
             org,
             contractId,
@@ -373,7 +445,10 @@ function childStatements(
             i.quantity,
             i.unit,
             i.tolerancePct,
-            i.qualitySpec
+            i.qualitySpec,
+            i.toleranceOption ?? null,
+            i.quantityBasis ?? null,
+            i.quantityBasisElement ?? null
           ),
       sql(
         'DELETE FROM contract_item_quality WHERE organisation_id = $1 AND item_id = $2',
@@ -390,7 +465,7 @@ function childStatements(
         'DELETE FROM pricing_lines WHERE organisation_id = $1 AND item_id = $2 AND NOT (metal_reference_id = ANY($3::text[]))',
         org,
         item.itemId,
-        item.conditions.map((c) => c.metalReferenceId)
+        item.conditions.filter((c) => c.kind === 'final').map((c) => c.metalReferenceId)
       ),
       provenanceStatement(tenant, {
         objectType: 'contract_item',
@@ -431,8 +506,8 @@ function childStatements(
         sql(
           `INSERT INTO contract_pricing_conditions
              (id, organisation_id, item_id, metal_reference_id, metal, payable_pct, qp_rule, qp_n, qp_offset, qp_month,
-              quantity, unit, sort_order)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+              quantity, unit, sort_order, kind, qp_event)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
           c.conditionId,
           org,
           item.itemId,
@@ -445,18 +520,24 @@ function childStatements(
           c.qpMonth,
           c.quantity,
           c.unit,
-          n
-        ),
-        // Saving a contract creates (or refreshes) the pricing line of every condition.
+          n,
+          c.kind,
+          c.qpEvent
+        )
+      );
+      // A provisional condition prices the provisional invoice only: no pricing line, no hedging lines.
+      if (c.kind === 'provisional') return;
+      out.push(
+        // Saving a contract creates (or refreshes) the pricing line of every final condition.
         sql(
           `INSERT INTO pricing_lines
              (id, organisation_id, contract_id, item_id, metal_reference_id, metal, payable_pct, qp_rule, qp_n,
-              qp_offset, qp_month, quantity, unit, posting_date)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+              qp_offset, qp_month, quantity, unit, posting_date, qp_event)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
            ON CONFLICT (item_id, metal_reference_id) DO UPDATE SET
              metal = EXCLUDED.metal, payable_pct = EXCLUDED.payable_pct, qp_rule = EXCLUDED.qp_rule,
              qp_n = EXCLUDED.qp_n, qp_offset = EXCLUDED.qp_offset, qp_month = EXCLUDED.qp_month,
-             quantity = EXCLUDED.quantity, unit = EXCLUDED.unit`,
+             quantity = EXCLUDED.quantity, unit = EXCLUDED.unit, qp_event = EXCLUDED.qp_event`,
           c.lineId,
           org,
           contractId,
@@ -470,7 +551,8 @@ function childStatements(
           c.qpMonth,
           c.quantity,
           c.unit,
-          postingDate
+          postingDate,
+          c.qpEvent
         ),
         provenanceStatement(
           tenant,
@@ -532,6 +614,9 @@ function headerProvenance(
     ...(input.freightReimbursement
       ? [manual('freightReimbursement', input.freightReimbursement)]
       : []),
+    ...(input.freightReimbursementCap
+      ? [manual('freightReimbursementCap', input.freightReimbursementCap)]
+      : []),
     ...input.charges.map((c) => manual(`charge:${c.code}`, c.amountPerWmt)),
     ...input.containerLimits.map((l) => manual(`limit:${l.containerType}`, l.maxWmt)),
   ];
@@ -557,9 +642,13 @@ export async function createContract(
     sql(
       `INSERT INTO contracts (id, organisation_id, direction, number, partner_id, start_date, end_date, currency,
                               provisional_pct, fixed_costs, freight_reimbursement, posting_date, created_by,
-                              spot_exchange_rate, delivery_date, external_number, counterparty_reference)
+                              spot_exchange_rate, delivery_date, external_number, counterparty_reference,
+                              our_reference, expected_delivery_month, expected_shipment_month,
+                              payment_days_provisional, payment_days_final, freight_reimbursement_cap,
+                              holding_title_date)
        SELECT $1, $2, $3, $4 || lpad((COALESCE(MAX(substr(number, 3)::int), 0) + 1)::text, 6, '0'),
-              $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NULLIF($16::text, ''), NULLIF($17::text, '')
+              $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NULLIF($16::text, ''), NULLIF($17::text, ''),
+              NULLIF($18::text, ''), $19, $20, $21, $22, $23, $24
          FROM contracts WHERE organisation_id = $2 AND direction = $3`,
       id,
       tenant.organisationId,
@@ -577,7 +666,14 @@ export async function createContract(
       input.spotExchangeRate,
       input.deliveryDate,
       input.externalNumber ?? null,
-      input.counterpartyReference ?? null
+      input.counterpartyReference ?? null,
+      input.ourReference ?? null,
+      input.expectedDeliveryMonth,
+      input.expectedShipmentMonth,
+      input.paymentDaysProvisional,
+      input.paymentDaysFinal,
+      input.freightReimbursementCap,
+      input.holdingTitleDate
     ),
     ...childStatements(
       tenant,
@@ -641,6 +737,9 @@ export async function updateContract(
               fixed_costs = $6, freight_reimbursement = $7, spot_exchange_rate = $8, delivery_date = $9,
               external_number = CASE WHEN $10::text IS NULL THEN external_number ELSE NULLIF($10::text, '') END,
               counterparty_reference = CASE WHEN $11::text IS NULL THEN counterparty_reference ELSE NULLIF($11::text, '') END,
+              our_reference = CASE WHEN $14::text IS NULL THEN our_reference ELSE NULLIF($14::text, '') END,
+              expected_delivery_month = $15, expected_shipment_month = $16, payment_days_provisional = $17,
+              payment_days_final = $18, freight_reimbursement_cap = $19, holding_title_date = $20,
               updated_at = now_iso()
         WHERE organisation_id = $12 AND id = $13`,
       input.partnerId,
@@ -655,7 +754,14 @@ export async function updateContract(
       input.externalNumber ?? null,
       input.counterpartyReference ?? null,
       tenant.organisationId,
-      id
+      id,
+      input.ourReference ?? null,
+      input.expectedDeliveryMonth,
+      input.expectedShipmentMonth,
+      input.paymentDaysProvisional,
+      input.paymentDaysFinal,
+      input.freightReimbursementCap,
+      input.holdingTitleDate
     ),
     ...childStatements(
       tenant,
@@ -676,5 +782,96 @@ export async function updateContract(
     }),
   ]);
   await hedgeContract(tenant, id);
+  return true;
+}
+
+/**
+ * Record the date of an event a pricing line's QP month can follow (`holding_title_certificate`, or
+ * `delivery`, which is the contract's delivery date). The date is stored on the contract (audited, with
+ * provenance), every event-based pricing line of that event gets its month (event month + M+ offset) and
+ * the hedging lines are generated or updated from it. Returns false when the contract is not this
+ * organisation's; throws ContractInputError for a date that is not an ISO date.
+ */
+export async function recordContractEvent(
+  tenant: Tenant,
+  contractId: string,
+  event: QpEvent,
+  date: unknown
+): Promise<boolean> {
+  if (!qpEvents.includes(event)) throw new ContractInputError('event', 'Unknown event');
+  const parsed = isoDateInput.safeParse(date);
+  if (!parsed.success) {
+    throw new ContractInputError('date', 'Enter a valid date (YYYY-MM-DD)');
+  }
+  const isoDate = parsed.data;
+  const org = tenant.organisationId;
+  const contract = await getContractSummary(tenant, contractId);
+  if (!contract) return false;
+  const column = event === 'delivery' ? 'delivery_date' : 'holding_title_date';
+  const field = event === 'delivery' ? 'deliveryDate' : 'holdingTitleDate';
+  const conditions = await tenant.db.query<{
+    id: string;
+    itemId: string;
+    referenceId: string;
+    kind: PricingKind;
+    offset: number | null;
+  }>(
+    `SELECT pc.id, pc.item_id AS "itemId", pc.metal_reference_id AS "referenceId", pc.kind,
+            pc.qp_offset AS "offset"
+       FROM contract_pricing_conditions pc JOIN contract_items i ON i.id = pc.item_id
+      WHERE pc.organisation_id = $1 AND i.contract_id = $2 AND pc.qp_event = $3`,
+    [org, contractId, event]
+  );
+  const dates = { deliveryDate: null, holdingTitleDate: null, [field]: isoDate };
+  const statements: Statement[] = [
+    sql(
+      `UPDATE contracts SET ${column} = $1, updated_at = now_iso() WHERE organisation_id = $2 AND id = $3`,
+      isoDate,
+      org,
+      contractId
+    ),
+    provenanceStatement(tenant, {
+      objectType: 'contract',
+      objectId: contractId,
+      field,
+      value: isoDate,
+      trigger: 'manual',
+      mode: 'manual',
+    }),
+  ];
+  for (const c of conditions) {
+    const month = eventMonth(event, c.offset, dates);
+    statements.push(
+      sql(
+        'UPDATE contract_pricing_conditions SET qp_month = $1 WHERE organisation_id = $2 AND id = $3',
+        month,
+        org,
+        c.id
+      )
+    );
+    if (c.kind === 'final') {
+      statements.push(
+        sql(
+          'UPDATE pricing_lines SET qp_month = $1 WHERE organisation_id = $2 AND item_id = $3 AND metal_reference_id = $4',
+          month,
+          org,
+          c.itemId,
+          c.referenceId
+        )
+      );
+    }
+  }
+  statements.push(
+    auditStatement({
+      organisationId: org,
+      userId: tenant.userId,
+      action: 'contract.event_recorded',
+      objectType: 'contract',
+      objectId: contractId,
+      details: { event, date: isoDate, lines: conditions.length },
+    })
+  );
+  await tenant.db.batch(statements);
+  await hedgeContract(tenant, contractId);
   return true;
 }

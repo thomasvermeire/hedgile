@@ -1,6 +1,6 @@
 import { getContract } from '../contracts/contracts.server.js';
 import type { PricingCondition, QualityLine } from '../contracts/contracts.js';
-import { qpRuleText } from '../contracts/contracts.js';
+import { pricingLineFor, qpRuleText } from '../contracts/contracts.js';
 import {
   getCallOff,
   getContractTotals,
@@ -163,9 +163,14 @@ export async function threeWayMatch(
   );
 
   const item = contract.items.find((i) => i.id === callOff?.itemId);
+  // The pricing line of a metal for this invoice: a provisional invoice uses the metal's provisional
+  // line when the contract has one, else its final line; a final invoice uses the final line only.
   const conditionOf = (element: string): PricingCondition | undefined => {
-    const matches = (c: PricingCondition) => symbols.get(c.metal) === element;
-    return item?.pricing.find(matches) ?? contract.items.flatMap((i) => i.pricing).find(matches);
+    const lineOf = (conditions: PricingCondition[]) => {
+      const metal = conditions.find((c) => symbols.get(c.metal) === element)?.metal;
+      return metal === undefined ? undefined : pricingLineFor(conditions, metal, invoice.kind);
+    };
+    return lineOf(item?.pricing ?? []) ?? lineOf(contract.items.flatMap((i) => i.pricing));
   };
   const contractQualityOf = (element: string): QualityLine | undefined =>
     (item ?? contract.items[0])?.quality.find((q) => q.element === element);
@@ -332,7 +337,12 @@ export async function threeWayMatch(
     const qp =
       condition && invoice.currency === 'USD'
         ? await qpPrice(tenant, condition, {
-            kind: invoice.kind,
+            // A provisional line is applied as written; the final line stands in for a provisional
+            // invoice with the delivery month itself (offset 0).
+            kind:
+              invoice.kind === 'provisional' && condition.kind === 'final'
+                ? 'provisional'
+                : 'final',
             deliveryDate: delivery?.deliveryDate ?? contract.deliveryDate,
             invoiceDate: invoice.invoiceDate,
           })
@@ -347,7 +357,9 @@ export async function threeWayMatch(
       contract: condition ? qpRuleText(condition) : null,
       expected: qp ? kgToUnitAmount(qp.priceKg, refUnit) : null,
       expectedSource: qp
-        ? `${invoice.kind === 'provisional' ? 'Provisional' : 'Final'} QP ${qp.from} to ${qp.to}`
+        ? `${invoice.kind === 'provisional' ? 'Provisional' : 'Final'}${
+            invoice.kind === 'provisional' && condition?.kind === 'provisional' ? ' line' : ''
+          } QP ${qp.from} to ${qp.to}`
         : 'No QP price published',
       actual: kgToUnitAmount(div(amount(line.metalPrice), THOUSAND), refUnit),
       places: Math.max(PRICE_PLACES[refUnit], 5),

@@ -14,7 +14,7 @@ import { sql, type Statement } from '../db/client.js';
 import { newId } from '../db/ids.js';
 import { FieldInputError } from '../contracts/input-error.js';
 import { getContract } from '../contracts/contracts.server.js';
-import type { ContractDetail, PricingCondition } from '../contracts/contracts.js';
+import { finalLines, type ContractDetail, type PricingCondition } from '../contracts/contracts.js';
 import { listLots } from '../deliveries/deliveries.server.js';
 import { getInvoice } from '../invoices/invoices.server.js';
 import { qpPrice, type QpPrice } from '../checks/qp.server.js';
@@ -166,7 +166,7 @@ async function contractState(
     return { skipped: `Prices are in USD; a ${contract.currency} contract is not valued yet` };
   }
   const symbols = await metalSymbols(tenant);
-  const conditions = contract.items.flatMap((i) => i.pricing);
+  const conditions = contract.items.flatMap((i) => finalLines(i.pricing));
   const elements: {
     element: string;
     payablePct: string;

@@ -128,6 +128,7 @@ import {
   listContracts,
   listPricingConditions,
   listPricingLines,
+  recordContractEvent,
   updateContract,
 } from '../contracts/contracts.server';
 import { sampleContract } from '../contracts/test-support';
@@ -703,6 +704,20 @@ describe('AC6 organisation isolation', () => {
       ContractInputError
     );
     expect((await getContract(hedgile, id))?.items).toHaveLength(1);
+  });
+
+  it('AC5 contract events: another organisation cannot record an event date on a contract', async () => {
+    const id = await createContract(hedgile, sampleContract(), '2026-12-08');
+    expect(await recordContractEvent(other, id, 'holding_title_certificate', '2026-12-09')).toBe(
+      false
+    );
+    expect(await recordContractEvent(other, id, 'delivery', '2026-12-09')).toBe(false);
+    expect((await getContract(hedgile, id))?.holdingTitleDate).toBeNull();
+    expect((await getContract(hedgile, id))?.deliveryDate).toBe('2019-02-15');
+    expect(await recordContractEvent(hedgile, id, 'holding_title_certificate', '2026-12-09')).toBe(
+      true
+    );
+    expect((await getContract(hedgile, id))?.holdingTitleDate).toBe('2026-12-09');
   });
 
   it('AC6 call-offs, deliveries and lots: another organisation sees and extends none of them', async () => {
