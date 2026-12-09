@@ -226,12 +226,13 @@ describe('invoices', () => {
     expect((await get('/api/contracts/con_nope/invoices')).status).toBe(404);
   });
 
-  it('AC2 the Invoices menu entries stay locked, with no path to open', () => {
+  it('AC2 the Sales Invoices entry stays locked with no path; Purchasing has its own page', () => {
     const menu = buildMenu([]);
-    for (const id of ['/process/purchasing/invoices', '/process/sales/invoices']) {
-      const entry = find(menu, id);
-      expect(entry).toMatchObject({ label: 'Invoices', locked: true });
-      expect(entry?.path).toBeUndefined();
-    }
+    const sales = find(menu, '/process/sales/invoices');
+    expect(sales).toMatchObject({ label: 'Invoices', locked: true });
+    expect(sales?.path).toBeUndefined();
+    const purchasing = find(menu, '/process/purchasing/invoices');
+    expect(purchasing).toMatchObject({ label: 'Invoices', path: '/process/purchasing/invoices' });
+    expect(purchasing?.locked).toBeUndefined();
   });
 });

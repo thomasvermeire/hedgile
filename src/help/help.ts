@@ -166,6 +166,7 @@ const topics: HelpTopic[] = [
     bullets: [
       'Contract overview: items, figures with provenance, and the checks (spec, goods receipt, three-way match).',
       'Deliveries create lots; the active quality of a lot is its final analysis, else PA, else TA.',
+      'Process > Purchasing > Invoices lists the purchase invoices with their match status; open one to see its weights, water %, assays and, for a final invoice, the balance after the provisional payments.',
       'Documents (PDF) are attached to the object they belong to.',
       'Laimon or Claude can read a document into a draft (for Claude, upload it at Process > Process Documents first); nothing is created until you confirm it.',
     ],

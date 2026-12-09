@@ -137,6 +137,7 @@ import {
   listContractInvoices,
   listInvoices,
 } from '../invoices/invoices.server';
+import { getInvoiceReconciliation, listPurchaseInvoiceRows } from '../invoices/reconcile.server';
 import {
   createAnalysis,
   createCertificate,
@@ -842,6 +843,26 @@ describe('AC6 organisation isolation', () => {
       InvoiceInputError
     );
     expect(await listInvoices(hedgile)).toHaveLength(1);
+  });
+
+  it('AC2 purchase invoice list and reconciliation: another organisation sees none of it', async () => {
+    const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');
+    const invoiceId = await createInvoice(
+      hedgile,
+      {
+        contractId,
+        kind: 'provisional',
+        invoiceDate: '2026-12-08',
+        nww: '1000',
+        ndw: '500',
+        lines: [{ element: 'Ni', assayPct: '40', payablePct: '75', metalPrice: '1000' }],
+      },
+      '2026-12-08'
+    );
+    expect(await listPurchaseInvoiceRows(hedgile)).toHaveLength(1);
+    expect((await getInvoiceReconciliation(hedgile, invoiceId))?.id).toBe(invoiceId);
+    expect(await listPurchaseInvoiceRows(other)).toEqual([]);
+    expect(await getInvoiceReconciliation(other, invoiceId)).toBeNull();
   });
 
   it('AC6 documents on process objects: another organisation lists none and cannot attach', async () => {
