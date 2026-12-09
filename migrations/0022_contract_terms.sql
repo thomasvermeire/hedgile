@@ -5,11 +5,11 @@
 --   contracts.start_date / end_date / delivery_date / provisional_pct / fixed_costs, contract_items.quantity /
 --   unit / tolerance_pct and contracts.freight_reimbursement (an amount added to the invoice, NOT the cap).
 -- Contract numbers: contracts.number (PC000001, ours, generated) stays the system key; `our_reference`
--- is the contract number as the buyer writes it (the buyer's reference); `external_number` is the
--- counterparty's own number (the seller's number on a purchase, e.g. P118317) and stays what documents are linked by.
+-- is our contract number, the buyer's reference on a purchase (e.g. P118317); `external_number` is the
+-- counterparty's own number (the seller's sales contract number, e.g. 54917731).
 
 ALTER TABLE contracts
-  ADD COLUMN our_reference TEXT, -- our contract number as typed (the buyer's reference on a purchase)
+  ADD COLUMN our_reference TEXT, -- our contract number (the buyer's reference on a purchase)
   ADD COLUMN expected_delivery_month TEXT CHECK (expected_delivery_month IS NULL OR expected_delivery_month ~ '^\d{4}-(0[1-9]|1[0-2])$'),
   ADD COLUMN expected_shipment_month TEXT CHECK (expected_shipment_month IS NULL OR expected_shipment_month ~ '^\d{4}-(0[1-9]|1[0-2])$'),
   ADD COLUMN payment_days_provisional INTEGER CHECK (payment_days_provisional IS NULL OR payment_days_provisional >= 0),
