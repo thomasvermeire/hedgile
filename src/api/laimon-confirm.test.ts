@@ -3,7 +3,7 @@
  * inspection and of analysis. Claude is faked with the specimen answers; everything else is the real app.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { sampleContract } from '../contracts/test-support';
+import { sampleContract, sampleContractConfirmBody } from '../contracts/test-support';
 import { fixtureResponse } from '../laimon/specimens';
 import { call, seedOrgWithUser, signedInCookie, testApp } from '../test/context';
 import { runSqlFile, type TestDb } from '../test/db';
@@ -108,17 +108,25 @@ describe('confirming Laimon drafts', () => {
 
   it('a purchase contract draft becomes a contract with the PDF attached and the confirmation in the audit trail', async () => {
     const draftId = await draftOf('purchase_contract');
-    const body = { ...sampleContract(), partnerId: 'bp_glencore' };
+    const body = { ...sampleContractConfirmBody(), partnerId: 'bp_glencore' };
     const res = await post(`/api/laimon/drafts/${draftId}/confirm`, body);
     expect(res.status).toBe(201);
     const done = await json<{ id: string; objectType: string; redirectTo: string }>(res);
     expect(done.objectType).toBe('contract');
     expect(done.redirectTo).toBe(`/process/purchasing/contracts/${done.id}`);
     // Left out by the user: taken from what Laimon read
-    const contract = await json<{ number: string; externalNumber: string; partnerName: string }>(
-      await get(`/api/contracts/${done.id}`)
-    );
-    expect(contract).toMatchObject({ number: 'PC000002', externalNumber: 'P118317' });
+    const contract = await json<{
+      number: string;
+      ourReference: string;
+      externalNumber: string;
+      partnerName: string;
+    }>(await get(`/api/contracts/${done.id}`));
+    // P118317 is our number (YOUR REFERENCE NO), 54917731 theirs (SALES CONTRACT NO)
+    expect(contract).toMatchObject({
+      number: 'PC000002',
+      ourReference: 'P118317',
+      externalNumber: '54917731',
+    });
     const docs = await json<{ documents: { filename: string }[] }>(
       await get(`/api/documents?objectType=contract&objectId=${done.id}`)
     );

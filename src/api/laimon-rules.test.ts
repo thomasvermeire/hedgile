@@ -4,7 +4,7 @@
  * and the Glencore demo. Claude is faked by `glencoreClaude`, which obeys the rules it finds in the prompt.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { sampleContract } from '../contracts/test-support';
+import { sampleContractConfirmBody } from '../contracts/test-support';
 import type { DraftFields, ExtractedField } from '../laimon/kinds';
 import type { Comparison, ReadingInfo } from '../laimon/readings';
 import type { RuleOffer, ReadingRule } from '../reading-rules/rules';
@@ -198,7 +198,7 @@ describe('turning edits into rules at confirm', () => {
         'endDate',
         'April 2019',
         '30/04/2019',
-        'End date of the contract: a month only → the last day of that month',
+        'End date: a month only → the last day of that month',
       ],
       [
         'deliveryDate',
@@ -209,10 +209,10 @@ describe('turning edits into rules at confirm', () => {
     ]);
 
     const confirm = await send('POST', `/laimon/drafts/${draftId}/confirm`, x.admin, {
-      ...sampleContract(),
+      ...sampleContractConfirmBody(),
       partnerId: 'bp_glencore',
     });
-    expect(confirm.status).toBe(201);
+    expect(confirm.status, await confirm.clone().text()).toBe(201);
     expect((await json<{ ruleOffers: number }>(confirm)).ruleOffers).toBe(2);
     expect(await rulesCount()).toBe(0);
 
@@ -229,9 +229,10 @@ describe('turning edits into rules at confirm', () => {
     const draftId = await readContract();
     expect(await offers(draftId)).toEqual([]);
     const confirm = await send('POST', `/laimon/drafts/${draftId}/confirm`, x.admin, {
-      ...sampleContract(),
+      ...sampleContractConfirmBody(),
       partnerId: 'bp_glencore',
     });
+    expect(confirm.status, await confirm.clone().text()).toBe(201);
     expect((await json<{ ruleOffers: number }>(confirm)).ruleOffers).toBe(0);
     expect(await rulesCount()).toBe(0);
   });
@@ -260,8 +261,8 @@ describe('re-read with current rules', () => {
     ).toEqual([
       ['deliveryDate', 'December 2018', '15/12/2018'],
       ['endDate', 'April 2019', '30/04/2019'],
-      ['theirReference', null, '54917731'],
       ['ourReference', null, 'P118317'],
+      ['theirReference', null, '54917731'],
     ]);
   });
 
@@ -323,7 +324,7 @@ describe('re-read with current rules', () => {
   it('AC7: a confirmed draft cannot be read again', async () => {
     const draftId = await readContract();
     await send('POST', `/laimon/drafts/${draftId}/confirm`, x.admin, {
-      ...sampleContract(),
+      ...sampleContractConfirmBody(),
       partnerId: 'bp_glencore',
     });
     const res = await send('POST', `/laimon/drafts/${draftId}/reread`, x.admin);
@@ -389,8 +390,8 @@ describe('Glencore demo', () => {
     expect(Object.keys(after.fieldRules).sort()).toEqual([
       'deliveryDate',
       'endDate',
-      'theirReference',
       'ourReference',
+      'theirReference',
     ]);
     // the three rules were in the prompt of the second reading, and recorded with that version
     expect(seen[1]?.prompt).toContain('This team has taught these reading rules');
