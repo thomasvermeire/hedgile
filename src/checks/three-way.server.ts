@@ -9,6 +9,7 @@ import {
   listLots,
 } from '../deliveries/deliveries.server.js';
 import type { Lot, Totals } from '../deliveries/deliveries.js';
+import { chargeAmount, chargeBasisText, sumCharges } from '../contracts/charges.js';
 import { getInvoice } from '../invoices/invoices.server.js';
 import { listAnalyses } from '../quality/analysis.server.js';
 import { activeStageCode } from '../quality/analysis.js';
@@ -43,6 +44,9 @@ function show(a: Amount | null, places = 5): string | null {
   const text = toDecimalString(roundTo(a, places), places);
   return text.includes('.') ? text.replace(/0+$/, '').replace(/\.$/, '') : text;
 }
+
+const unitOfBasis = (basis: string | undefined): string =>
+  basis === 'dmt' ? 'DMT' : basis === 'payable_lb' ? 'lb' : 'WMT';
 
 /** Metals are shown in tonnes; cobalt in pounds, as it is traded. */
 const elementUnit = (symbol: string): Unit => (symbol === 'Co' ? 'lb' : 'mt');
@@ -380,8 +384,8 @@ export async function threeWayMatch(
       ...blank,
       key: `charge:${code}`,
       group: 'charges',
-      label: `${code} per WMT`,
-      unit: `${invoice.currency}/WMT`,
+      label: `${code} ${chargeBasisText(onContract ?? onInvoice ?? {})}`,
+      unit: `${invoice.currency}/${unitOfBasis((onContract ?? onInvoice)?.unitBasis)}`,
       contract: onContract?.amountPerWmt ?? null,
       expected: amount(onContract?.amountPerWmt ?? '0'),
       expectedSource: 'Contract charges',
@@ -415,15 +419,18 @@ export async function threeWayMatch(
 
   // ---- Amounts: the invoice recalculated from the system's figures
   let metalsTotal: Amount | null = ZERO;
+  // Payable kg per element from the system's own figures (lots, analysis, contract payable %).
+  const payableKg = new Map<string, Amount>();
   for (const line of invoice.lines) {
     const condition = conditionOf(line.element);
     const assay = quality.assay.get(line.element);
     const qp = qps.get(line.element);
     let expected: Amount | null = null;
-    if (condition && assay && qp) {
+    if (condition && assay) {
       const contained = div(mul(ndwDelivery, assay), HUNDRED);
       const payable = div(mul(contained, amount(condition.payablePct)), HUNDRED);
-      expected = roundValue(mul(payable, qp.priceKg));
+      payableKg.set(line.element, payable);
+      if (qp) expected = roundValue(mul(payable, qp.priceKg));
     }
     metalsTotal = expected && metalsTotal ? add(metalsTotal, expected) : null;
     row({
@@ -438,14 +445,19 @@ export async function threeWayMatch(
       places: 2,
     });
   }
-  let chargesTotal = ZERO;
-  for (const c of contract.charges) {
-    chargesTotal = add(
-      chargesTotal,
-      roundValue(mul(div(nwwDelivery, THOUSAND), amount(c.amountPerWmt)))
-    );
-  }
-  const total = metalsTotal ? sub(sub(metalsTotal, chargesTotal), contractFixed) : null;
+  // The same charge calculation as the invoice (contracts/charges.ts), on the system's quantities.
+  const chargesTotal = sumCharges(
+    contract.charges.map((c) => {
+      const raw = chargeAmount(c, {
+        nwwKg: nwwDelivery,
+        ndwKg: ndwDelivery,
+        payableKg: (element) => payableKg.get(element) ?? null,
+      });
+      return raw === null ? null : roundValue(raw);
+    })
+  );
+  const total =
+    metalsTotal && chargesTotal ? sub(sub(metalsTotal, chargesTotal), contractFixed) : null;
   const totalWithFreight = total ? roundValue(add(total, contractFreight)) : null;
   let due: Amount | null = null;
   if (totalWithFreight) {

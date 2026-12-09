@@ -19,6 +19,7 @@ import {
   toDecimalString,
   type Amount,
 } from '../units/decimal';
+import { chargeAmount, chargeBasisText, type ChargeBasis } from '../contracts/charges';
 
 export const snapshotEvents = [
   'contracting',
@@ -61,7 +62,11 @@ export interface MetalInput {
 
 export interface ChargeInput {
   code: string;
+  /** The unit cost, deducted, per unit of the basis. */
   amountPerWmt: string;
+  /** Snapshots stored before charge bases existed have none: per WMT. */
+  unitBasis?: ChargeBasis | undefined;
+  element?: string | null | undefined;
 }
 
 /** Everything the value of a contract at an event is calculated from. All decimals as text. */
@@ -105,7 +110,6 @@ export interface Snapshot extends SnapshotValue {
 }
 
 const HUNDRED = amount('100');
-const THOUSAND = amount('1000');
 const ZERO = amount('0');
 
 const text = (a: Amount, places: number): string => toDecimalString(a, places);
@@ -124,20 +128,29 @@ interface Exact {
  * The exact (unrounded) metal and non-metal value of a set of inputs.
  *   NDW        = NWW × (1 − moisture % / 100)
  *   metal      = Σ NDW × assay % × payable % × price per kg
- *   non-metal  = − Σ charge per WMT × NWW / 1000 − fixed costs + freight − penalties
+ *   non-metal  = − Σ charges (unit cost × NWW or NDW in tons, or payable lb, per basis) − fixed costs + freight − penalties
  */
 export function exactValue(inputs: SnapshotInputs): Exact {
   const nww = amount(inputs.nwwKg);
   const ndw = mul(nww, sub(amount('1'), div(amount(inputs.h2oPct), HUNDRED)));
   let metal = ZERO;
+  const payableKg = new Map<string, Amount>();
   for (const m of inputs.metals) {
     const contained = div(mul(ndw, amount(m.assayPct)), HUNDRED);
     const payable = div(mul(contained, amount(m.payablePct)), HUNDRED);
+    payableKg.set(m.element, payable);
     metal = add(metal, mul(payable, amount(m.priceKg)));
   }
   let nonMetal = ZERO;
   for (const c of inputs.charges) {
-    nonMetal = sub(nonMetal, mul(div(nww, THOUSAND), amount(c.amountPerWmt)));
+    // The same charge calculation as the invoices (contracts/charges.ts); a metal that is not
+    // valued has no payable quantity, so a per-lb charge on it is 0.
+    const value = chargeAmount(c, {
+      nwwKg: nww,
+      ndwKg: ndw,
+      payableKg: (element) => payableKg.get(element) ?? ZERO,
+    });
+    nonMetal = sub(nonMetal, value ?? ZERO);
   }
   nonMetal = sub(nonMetal, amount(inputs.fixedCosts));
   nonMetal = add(nonMetal, amount(inputs.freightReimbursement));
@@ -171,10 +184,10 @@ export const driverLabels: Record<Driver, string> = {
 
 /** What each driver covers, for the page. */
 export const driverDescriptions: Record<Driver, string> = {
-  quantity: 'Wet weight (NWW); charges per WMT follow the weight',
+  quantity: 'Wet weight (NWW); charges follow the weight, or the payable metal',
   quality: 'Moisture, metal % (assay) and penalties',
   market: 'Metal prices (USD per kg)',
-  conditions: 'Payable %, charges per WMT, fixed costs and freight reimbursement',
+  conditions: 'Payable %, charges, fixed costs and freight reimbursement',
 };
 
 export interface BarInput {
@@ -227,14 +240,18 @@ function mix(from: SnapshotInputs, to: SnapshotInputs, step: number): SnapshotIn
     ...to.charges.map((c) => c.code),
     ...from.charges.map((c) => c.code).filter((code) => !to.charges.some((c) => c.code === code)),
   ];
-  const charges = codes.map((code) => ({
-    code,
-    amountPerWmt: pick(
-      3,
-      from.charges.find((c) => c.code === code)?.amountPerWmt ?? '0',
-      to.charges.find((c) => c.code === code)?.amountPerWmt ?? '0'
-    ),
-  }));
+  const charges = codes.map((code) => {
+    const a = from.charges.find((c) => c.code === code);
+    const b = to.charges.find((c) => c.code === code);
+    // The basis follows the conditions step with the cost.
+    const basis = pick(3, a ?? b, b ?? a);
+    return {
+      code,
+      amountPerWmt: pick(3, a?.amountPerWmt ?? '0', b?.amountPerWmt ?? '0'),
+      unitBasis: basis?.unitBasis,
+      element: basis?.element,
+    };
+  });
   return {
     nwwKg: pick(0, from.nwwKg, to.nwwKg),
     h2oPct: pick(1, from.h2oPct, to.h2oPct),
@@ -280,7 +297,7 @@ function barInputs(driver: Driver, from: SnapshotInputs, to: SnapshotInputs): Ba
       return [
         ...metalInputs('payable', 'payablePct', '%'),
         ...codes.map((code) => ({
-          name: `${code} per WMT`,
+          name: `${code} ${chargeBasisText(to.charges.find((c) => c.code === code) ?? from.charges.find((c) => c.code === code) ?? {})}`,
           from: from.charges.find((c) => c.code === code)?.amountPerWmt ?? '–',
           to: to.charges.find((c) => c.code === code)?.amountPerWmt ?? '–',
         })),

@@ -74,7 +74,16 @@ const saved: ContractDetail = {
   deliveryDate: null,
   fixedCosts: null,
   freightReimbursement: null,
-  charges: [{ code: 'TC', description: null, amountPerWmt: '35' }],
+  charges: [
+    {
+      code: 'TC',
+      description: null,
+      amountPerWmt: '35',
+      unitBasis: 'wmt',
+      element: null,
+      currency: 'USD',
+    },
+  ],
   containerLimits: [{ containerType: 'Half height', maxWmt: '90' }],
   items: [
     {
@@ -393,7 +402,7 @@ describe('Contract record page', () => {
     const { sent } = renderNew();
     await openTab('Charges and limits');
     const panel = screen.getByRole('tabpanel', { name: 'Charges and limits' });
-    expect(within(panel).getByRole('heading', { name: 'Charges per WMT' })).toBeInTheDocument();
+    expect(within(panel).getByRole('heading', { name: 'Charges' })).toBeInTheDocument();
     expect(
       within(panel).getByRole('heading', { name: 'Delivery maximum per container type' })
     ).toBeInTheDocument();
@@ -402,7 +411,7 @@ describe('Contract record page', () => {
     await userEvent.click(screen.getByRole('button', { name: '+ Add charge' }));
     expect(within(panel).getAllByLabelText('Code')).toHaveLength(2);
     await userEvent.type(within(panel).getAllByLabelText('Code')[1]!, 'TC');
-    await userEvent.type(within(panel).getAllByLabelText('Per WMT')[1]!, '35');
+    await userEvent.type(within(panel).getAllByLabelText('Unit cost')[1]!, '35');
     await userEvent.click(screen.getByRole('button', { name: 'Remove charge 1' }));
     expect(within(panel).getAllByLabelText('Code')).toHaveLength(1);
     await userEvent.click(screen.getByRole('button', { name: '+ Add container type' }));
@@ -410,7 +419,9 @@ describe('Contract record page', () => {
     await userEvent.type(within(panel).getByLabelText('Max WMT'), '90');
     await userEvent.click(screen.getByRole('button', { name: 'Create contract' }));
     const body = sent[0] as { charges: unknown[]; containerLimits: unknown[] };
-    expect(body.charges).toEqual([{ code: 'TC', amountPerWmt: '35' }]);
+    expect(body.charges).toEqual([
+      { code: 'TC', amountPerWmt: '35', unitBasis: 'wmt', element: '', currency: 'USD' },
+    ]);
     expect(body.containerLimits).toEqual([{ containerType: 'Half height', maxWmt: '90' }]);
     await userEvent.click(
       screen.getByRole('button', { name: 'Remove container type Half height' })

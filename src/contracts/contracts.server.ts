@@ -203,7 +203,8 @@ export async function getContract(tenant: Tenant, id: string): Promise<ContractD
     [tenant.organisationId, id]
   );
   const charges = await tenant.db.query<Charge>(
-    `SELECT code, description, ${num('amount_per_wmt', 'amountPerWmt')} FROM contract_charges
+    `SELECT code, description, ${num('amount_per_wmt', 'amountPerWmt')}, unit_basis AS "unitBasis",
+            element, currency FROM contract_charges
       WHERE organisation_id = $1 AND contract_id = $2 ORDER BY sort_order`,
     [tenant.organisationId, id]
   );
@@ -388,15 +389,19 @@ function childStatements(
   input.charges.forEach((charge, i) =>
     out.push(
       sql(
-        `INSERT INTO contract_charges (id, organisation_id, contract_id, code, description, amount_per_wmt, sort_order)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        `INSERT INTO contract_charges (id, organisation_id, contract_id, code, description, amount_per_wmt, sort_order,
+                                       unit_basis, element, currency)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
         newId('cch'),
         org,
         contractId,
         charge.code,
         charge.description,
         charge.amountPerWmt,
-        i
+        i,
+        charge.unitBasis,
+        charge.element,
+        charge.currency ?? input.currency
       )
     )
   );

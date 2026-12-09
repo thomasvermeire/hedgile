@@ -68,7 +68,8 @@ function splitLines(
     .map((raw, i) => ({ n: i + 1, raw, parts: raw.split('|').map((p) => p.trim()) }));
 }
 
-const isUnit = (v: string) => /^[A-Za-z]{2,10}$/.test(v);
+/** A charge unit: WMT, DMT, or lb of a payable metal ('lb Ni', 'lb payable Ni'). */
+const isUnit = (v: string) => /^[A-Za-z]{2,10}(\s+payable)?(\s+[A-Za-z]{1,2})?$/.test(v.trim());
 
 export function parseChargeLines(text: string | null | undefined): Parsed<ChargeDraftLine> {
   const out: Parsed<ChargeDraftLine> = { lines: [], unreadable: [] };

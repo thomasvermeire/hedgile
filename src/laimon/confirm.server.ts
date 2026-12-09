@@ -108,14 +108,19 @@ async function requireFinalLines(tenant: Tenant, pricing: unknown): Promise<void
  * a deduction; a positive one (an addition), another basis and another currency are not stored yet and
  * are refused on their line instead of being stored wrongly.
  */
-function chargesToContract(raw: unknown, currency: string) {
+/**
+ * The draft's charge lines as contract charges. The draft reads a deduction as a negative unit cost
+ * (-80 USD/WMT); the contract stores the cost as a positive number that is deducted (see
+ * src/contracts/charges.ts). Unit basis: WMT, DMT, or lb of a payable metal ('lb Ni', 'lb payable Ni').
+ */
+export function chargesToContract(raw: unknown, currency: string) {
   const lines = Array.isArray(raw) ? (raw as Record<string, unknown>[]) : [];
   const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
   const codes = chargeCodes(lines.map((l) => text(l.name)));
   return lines.map((line, n) => {
     const name = text(line.name);
     const cost = text(line.unitCost);
-    const basis = text(line.unitBasis).toUpperCase() || 'WMT';
+    const basisText = text(line.unitBasis) || 'WMT';
     const lineCurrency = text(line.currency).toUpperCase();
     if (!name) throw new FieldInputError(`charges.${n}.name`, 'Enter the name of the charge');
     if (!/^-?\d+(\.\d+)?$/.test(cost)) {
@@ -127,17 +132,43 @@ function chargesToContract(raw: unknown, currency: string) {
         'Charges are stored as deductions: enter the unit cost as a negative number'
       );
     }
-    if (basis !== 'WMT') {
-      throw new FieldInputError(`charges.${n}.unitBasis`, 'Only charges per WMT are stored today');
+    const basis = chargeBasisOf(basisText);
+    if (!basis) {
+      throw new FieldInputError(
+        `charges.${n}.unitBasis`,
+        'Use WMT, DMT or lb of a payable metal (for example lb Ni)'
+      );
     }
     if (lineCurrency && currency && lineCurrency !== currency) {
       throw new FieldInputError(
         `charges.${n}.currency`,
-        `Charges are in the contract currency (${currency}) today`
+        `Charges are in the contract currency (${currency})`
       );
     }
-    return { code: codes[n], description: name, amountPerWmt: cost.replace(/^-/, '') };
+    return {
+      code: codes[n],
+      description: name,
+      amountPerWmt: cost.replace(/^-/, ''),
+      unitBasis: basis.unitBasis,
+      element: basis.element,
+      ...(currency ? { currency } : {}),
+    };
   });
+}
+
+/** 'WMT' / 'DMT' / 'lb Ni' / 'lb payable Ni' -> the contract's charge basis; null when it is none of them. */
+export function chargeBasisOf(
+  text: string
+): { unitBasis: 'wmt' | 'dmt' | 'payable_lb'; element: string | null } | null {
+  const t = text.trim();
+  if (/^wmt$/i.test(t)) return { unitBasis: 'wmt', element: null };
+  if (/^dmt$/i.test(t)) return { unitBasis: 'dmt', element: null };
+  const lb = /^lbs?(?:\s+payable)?\s+([A-Za-z]{1,2})$/i.exec(t);
+  if (lb?.[1]) {
+    const el = lb[1];
+    return { unitBasis: 'payable_lb', element: el[0]!.toUpperCase() + el.slice(1).toLowerCase() };
+  }
+  return null;
 }
 
 /** The material's typical analysis with the contract's min / max laid over it (the typical value stays). */
