@@ -1,12 +1,11 @@
 import { useLoaderData } from 'react-router';
-import { CertificatesPage } from '../quality/QualityPages';
-import { certificatesAction, certificatesLoader } from '../quality/route';
+import { CertificatesList } from '../quality/QualityPages';
+import { certificatesListLoader } from '../quality/route';
 
 export const handle = { title: 'Certificates of Analysis · Hedgile' };
 
-export const loader = certificatesLoader;
-export const action = certificatesAction;
+export const loader = certificatesListLoader;
 
 export default function Certificates() {
-  return <CertificatesPage {...useLoaderData<typeof loader>()} />;
+  return <CertificatesList {...useLoaderData<typeof loader>()} />;
 }

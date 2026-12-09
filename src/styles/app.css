@@ -3333,3 +3333,67 @@ rect.arch-source--feed {
   padding: 10px 12px;
   font-size: 0.9rem;
 }
+
+/* List page standard (src/ui/ListPage.tsx): filter card, "Showing ..." line, page size, Show more */
+.list-page .filter-bar {
+  border-bottom: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin-bottom: 12px;
+}
+.list-page .data-table {
+  border-radius: var(--radius);
+}
+.list-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 8px;
+}
+.list-toolbar p {
+  margin: 0;
+}
+.page-size {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+}
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.segmented__option {
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: none;
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 5px 12px;
+  cursor: pointer;
+  color: var(--text);
+}
+.segmented__option:first-child {
+  border-left: 0;
+}
+.segmented__option[aria-pressed='true'] {
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+  font-weight: 700;
+}
+.show-more {
+  display: flex;
+  justify-content: center;
+  margin: 14px 0 0;
+}
+.empty-state--centered {
+  text-align: center;
+  padding: 40px 24px;
+}
+.empty-state--centered p {
+  margin: 0 0 8px;
+}

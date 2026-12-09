@@ -4,6 +4,7 @@ import type { StorageLocationOption } from '../master-data/plants';
 import { api } from '../web/api';
 import type { CallOff, Delivery, Lot } from './deliveries';
 import type { ActiveQuality } from '../quality/analysis';
+import { deliveryRows } from './list-view';
 import { lotsUrl, sideSlug } from './urls';
 
 /** `purchasing` and `sales` in the address are the two sides of the process. */
@@ -22,26 +23,41 @@ export interface ContractWithItems extends ContractSummary {
 
 export async function callOffsLoader({ params }: LoaderFunctionArgs) {
   const direction = sideOf(params);
-  const [{ callOffs }, { contracts }] = await Promise.all([
-    api.get<{ callOffs: CallOff[] }>(`/call-offs?direction=${direction}`),
-    api.get<{ contracts: ContractSummary[] }>(`/contracts?direction=${direction}`),
-  ]);
+  const { callOffs } = await api.get<{ callOffs: CallOff[] }>(`/call-offs?direction=${direction}`);
+  return { direction, callOffs };
+}
+
+/** The new call-off page: the contracts with their items to choose from. */
+export async function callOffFormLoader({ params }: LoaderFunctionArgs) {
+  const direction = sideOf(params);
+  const { contracts } = await api.get<{ contracts: ContractSummary[] }>(
+    `/contracts?direction=${direction}`
+  );
   const contractsWithItems = await Promise.all(
     contracts.map(async (c) => ({
       ...c,
       items: (await api.get<{ items: ContractItem[] }>(`/contracts/${c.id}/items`)).items,
     }))
   );
-  return { direction, callOffs, contracts: contractsWithItems };
+  return { direction, contracts: contractsWithItems };
 }
 
+/** The deliveries list: each delivery with its vendor, NWW and lots, worked out from the lots. */
 export async function deliveriesLoader({ params }: LoaderFunctionArgs) {
   const direction = sideOf(params);
-  const [{ deliveries }, { callOffs }] = await Promise.all([
+  const [{ deliveries }, { lots }, { contracts }] = await Promise.all([
     api.get<{ deliveries: Delivery[] }>(`/deliveries?direction=${direction}`),
-    api.get<{ callOffs: CallOff[] }>(`/call-offs?direction=${direction}`),
+    api.get<{ lots: Lot[] }>(`/lots?direction=${direction}`),
+    api.get<{ contracts: ContractSummary[] }>(`/contracts?direction=${direction}`),
   ]);
-  return { direction, deliveries, callOffs };
+  return { direction, deliveries: deliveryRows(deliveries, lots, contracts) };
+}
+
+/** The new delivery page: the call-offs to deliver against. */
+export async function deliveryFormLoader({ params }: LoaderFunctionArgs) {
+  const direction = sideOf(params);
+  const { callOffs } = await api.get<{ callOffs: CallOff[] }>(`/call-offs?direction=${direction}`);
+  return { direction, callOffs };
 }
 
 export async function lotsLoader({ params }: LoaderFunctionArgs) {
@@ -95,8 +111,13 @@ function text(form: FormData, name: string): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+/** The list a `<list>/new` form was opened from: its own address without the `/new`. */
+export function listUrlOf(request: Request): string {
+  return new URL(request.url).pathname.replace(/\/new\/?$/, '');
+}
+
 export async function callOffsAction({ request, params }: ActionFunctionArgs) {
-  const direction = sideOf(params);
+  sideOf(params);
   const form = await request.formData();
   const [contractId = '', itemId = ''] = text(form, 'contractItem').split('|');
   const result = await api.post('/call-offs', {
@@ -108,11 +129,11 @@ export async function callOffsAction({ request, params }: ActionFunctionArgs) {
     postingDate: text(form, 'postingDate'),
   });
   if (!result.ok) return { errors: result.errors };
-  return redirect(`/process/${sideSlug(direction)}/call-offs`);
+  return redirect(listUrlOf(request));
 }
 
 export async function deliveriesAction({ request, params }: ActionFunctionArgs) {
-  const direction = sideOf(params);
+  sideOf(params);
   const form = await request.formData();
   const result = await api.post('/deliveries', {
     callOffId: text(form, 'callOffId'),
@@ -121,7 +142,7 @@ export async function deliveriesAction({ request, params }: ActionFunctionArgs) 
     postingDate: text(form, 'postingDate'),
   });
   if (!result.ok) return { errors: result.errors };
-  return redirect(`/process/${sideSlug(direction)}/deliveries`);
+  return redirect(listUrlOf(request));
 }
 
 /** The JSON body of a lot from the form's fields. */

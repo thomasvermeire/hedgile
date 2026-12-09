@@ -11,6 +11,8 @@ export interface FilterSpec {
   value: string;
   options: FilterOption[];
   onChange: (value: string) => void;
+  /** The empty choice's text ("All contracts"); default "<label>: All". */
+  allLabel?: string;
 }
 
 /**
@@ -55,7 +57,7 @@ export function FilterBar({
           value={f.value}
           onChange={(e) => f.onChange(e.target.value)}
         >
-          <option value="">{f.label}: All</option>
+          <option value="">{f.allLabel ?? `${f.label}: All`}</option>
           {f.options.map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
