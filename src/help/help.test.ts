@@ -85,6 +85,15 @@ describe('the help source', () => {
     expect(second).not.toContain('{name}');
   });
 
+  it('AC2: help points to Process > Documents for uploading a PDF, never the old Process Documents name', () => {
+    const text = JSON.stringify(allHelpTopics());
+    expect(text).toContain('Process > Documents');
+    expect(text).not.toContain('Process Documents');
+    expect(text).not.toContain('Claude > New document');
+    const claude = JSON.stringify(helpTopic('claude'));
+    expect(claude).toContain('open Process > Documents and drop the PDF');
+  });
+
   it('lists the topics that have a walkthrough as tours', () => {
     expect(tours().map((t) => t.id)).toEqual(['connect', 'settings']);
   });

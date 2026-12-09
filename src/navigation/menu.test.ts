@@ -19,7 +19,7 @@ describe('buildMenu', () => {
     expect(child(marketData?.children, 'Currencies')?.locked).toBe(true);
   });
 
-  it('opens Process with Documents, the page where a PDF is handed to Claude', () => {
+  it('AC1: opens Process with Documents, the page where a PDF is handed to Claude', () => {
     const first = child(menu, 'Process')?.children?.[0];
     expect(first).toMatchObject({
       label: 'Documents',
