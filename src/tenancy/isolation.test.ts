@@ -389,7 +389,7 @@ describe('AC6 organisation isolation', () => {
     expect((await getDraft(hedgile, 'drf_h'))?.status).toBe('draft');
   });
 
-  it('AC6 another organisation cannot see, edit or accept the readings of a Hedgile draft', async () => {
+  it('another organisation cannot see, edit or accept the readings of a Hedgile draft', async () => {
     expect((await listReadings(hedgile, 'drf_h')).map((r) => r.version)).toEqual([1, 2]);
     expect((await getComparison(hedgile, 'drf_h'))?.changes).toHaveLength(1);
     expect(await listReadings(other, 'drf_h')).toEqual([]);
