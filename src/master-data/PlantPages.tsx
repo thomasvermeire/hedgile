@@ -1,22 +1,24 @@
-import { Form } from 'react-router';
-import { Combobox } from '../ui/Combobox';
+import { useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { DataTable, type Column } from '../ui/DataTable';
-import { Field } from '../ui/Field';
-import { FormPage } from '../ui/FormPage';
-import { FormSection } from '../ui/FormTemplate';
 import { NewButton } from '../ui/ListPage';
 import { PageHeader } from '../ui/PageHeader';
-import { RecordPage, tabsWithErrors } from '../ui/RecordPage';
+import {
+  CardField,
+  CardSelect,
+  CardStack,
+  CreateForm,
+  InfoCard,
+  RecordHeader,
+  RecordMenu,
+  RecordPageShell,
+} from '../ui/RecordCards';
+import { tabsWithErrors } from '../ui/RecordPage';
 import { COMPANIES_URL, PLANTS_URL } from './CompanyPages';
 import type { Company } from './companies';
 import type { Plant, StorageLocation } from './plants';
 
 type Errors = Partial<Record<string, string>>;
-
-export const plantTabFields = {
-  general: ['companyId', 'code', 'description', 'address'],
-  locations: [],
-} as const;
 
 /** Plants and storage locations: every plant of the organisation, each opening its own page. */
 export function PlantsList({ plants, companies }: { plants: Plant[]; companies: Company[] }) {
@@ -56,11 +58,93 @@ export function PlantsList({ plants, companies }: { plants: Plant[]; companies: 
   );
 }
 
-/** One plant on a full-width record page: General, and the plant's storage locations (once saved). */
+/** The fields of the plant's General card, so an error on one of them opens the card. */
+export const plantCardFields = {
+  general: ['companyId', 'code', 'description', 'address'],
+} as const;
+
+/** The card id of a storage location's card (`location:new` for the one being added). */
+export const locationCard = (id: string) => `location:${id}`;
+
+/** Where the plant's company lists its plants: the company page on its Plants menu. */
+export function companyPlantsUrl(companyId: string): string {
+  return `${COMPANIES_URL}/${companyId}?tab=plants`;
+}
+
+function plantEdit(
+  plant: Plant | null,
+  companies: Company[],
+  companyId: string | null,
+  errors: Errors
+) {
+  return (
+    <>
+      {!plant && (
+        <CardSelect
+          label="Company"
+          name="companyId"
+          defaultValue={companyId}
+          options={companies.map((c) => ({ value: c.id, label: c.name }))}
+          blank="Choose a company"
+          error={errors.companyId}
+        />
+      )}
+      <CardField
+        label="Code"
+        name="code"
+        defaultValue={plant?.code}
+        placeholder="e.g. HK01"
+        error={errors.code}
+      />
+      <CardField
+        label="Description"
+        name="description"
+        defaultValue={plant?.description}
+        placeholder="e.g. Hong Kong trading plant"
+        error={errors.description}
+      />
+      <CardField
+        label="Address"
+        name="address"
+        defaultValue={plant?.address}
+        placeholder="Optional"
+        error={errors.address}
+      />
+    </>
+  );
+}
+
+function locationEdit(location: StorageLocation | null, errors: Errors) {
+  return (
+    <>
+      <CardField
+        label="Code"
+        name="code"
+        defaultValue={location?.code}
+        placeholder="e.g. A1"
+        error={errors.code}
+      />
+      <CardField
+        label="Description"
+        name="description"
+        defaultValue={location?.description}
+        placeholder="e.g. Warehouse A"
+        error={errors.description}
+      />
+    </>
+  );
+}
+
+/**
+ * One plant on a full-width record page, laid out like the other master data records: the menu
+ * General / Storage locations. General is one card (Edit opens it as a form); Storage locations
+ * stacks one card per location, each edited in place, and + Add storage location opens a new card.
+ * A new plant is one create form; its storage locations come once it is saved.
+ */
 export function PlantRecord({
   plant,
   companies,
-  companyId,
+  companyId = null,
   errors = {},
 }: {
   plant: Plant | null;
@@ -69,145 +153,124 @@ export function PlantRecord({
   companyId?: string | null;
   errors?: Errors;
 }) {
-  const marked = tabsWithErrors(errors, plantTabFields);
-  const title = plant ? `${plant.code} · ${plant.description}` : 'New plant';
-  const company = plant ? companies.find((c) => c.id === plant.companyId) : undefined;
-  const locationColumns: Column<StorageLocation>[] = [
-    { key: 'code', header: 'Code', primary: true, render: (l) => l.code },
-    { key: 'description', header: 'Description', render: (l) => l.description },
-  ];
-  return (
-    <Form method="post" id="plant-form" noValidate key={plant?.id ?? 'new'}>
-      {plant && <input type="hidden" name="id" value={plant.id} />}
-      <RecordPage
-        breadcrumb={[
-          { label: 'Master data' },
-          { label: 'Plants and storage locations', to: PLANTS_URL },
-          { label: title },
-        ]}
-        title={title}
-        listUrl={PLANTS_URL}
-        formId="plant-form"
-        saveLabel={plant ? 'Save changes' : 'Create plant'}
-        hasErrors={Object.keys(errors).length > 0}
-        {...(plant
-          ? {
-              summary: [
-                { label: 'Company', value: company?.name ?? plant.companyId },
-                { label: 'Plant number', value: String(plant.internalNumber) },
-                { label: 'Storage locations', value: String(plant.storageLocations.length) },
-              ],
-            }
-          : {})}
-        tabs={[
-          { id: 'general', label: 'General', hasError: marked.has('general') },
-          { id: 'locations', label: 'Storage locations', locked: !plant },
-        ]}
-        lockedNote="Storage locations open once the plant is saved."
-        panel={(id) =>
-          id === 'general' ? (
-            <FormSection title="General">
-              {!plant && (
-                <div>
-                  <Combobox
-                    label="Company"
-                    name="companyId"
-                    options={companies.map((c) => ({ value: c.id, label: c.name }))}
-                    defaultValue={companyId ?? undefined}
-                    placeholder="Type to search"
-                    required
-                  />
-                  {errors.companyId && <p className="field__error">{errors.companyId}</p>}
-                </div>
-              )}
-              <Field
-                label="Code"
-                name="code"
-                defaultValue={plant?.code}
-                error={errors.code}
-                required
-              />
-              <Field
-                label="Description"
-                name="description"
-                defaultValue={plant?.description}
-                error={errors.description}
-                required
-              />
-              <Field
-                label="Address"
-                name="address"
-                defaultValue={plant?.address}
-                error={errors.address}
-              />
-            </FormSection>
-          ) : plant ? (
-            <section className="form-section" aria-label="Storage locations">
-              <div className="form-section__head">
-                <h2>Storage locations</h2>
-                <div className="form-section__aside">
-                  <NewButton to={`${PLANTS_URL}/${plant.id}/locations/new`}>
-                    Add storage location
-                  </NewButton>
-                </div>
-              </div>
-              <DataTable
-                caption={`Storage locations of ${plant.code}`}
-                columns={locationColumns}
-                rows={plant.storageLocations}
-                rowKey={(l) => l.id}
-                rowHref={(l) => `${PLANTS_URL}/${plant.id}/locations/${l.id}`}
-                empty="No storage locations yet."
-              />
-            </section>
-          ) : null
-        }
-      />
-    </Form>
+  const [params] = useSearchParams();
+  const [menu, setMenu] = useState<'general' | 'related'>(
+    params.get('tab') === 'locations' ? 'related' : 'general'
   );
-}
+  const [editing, setEditing] = useState<string | null>(
+    tabsWithErrors(errors, plantCardFields).size > 0 ? 'general' : null
+  );
+  const company = companies.find((c) => c.id === (plant?.companyId ?? companyId));
+  const back = company ? companyPlantsUrl(company.id) : COMPANIES_URL;
+  const section = company?.name ?? 'Companies';
 
-/** A storage location on its own full-width page (`plants/:plantId/locations/new` and `.../:locationId`). */
-export function LocationForm({
-  plant,
-  location,
-  errors = {},
-}: {
-  plant: Plant;
-  location: StorageLocation | null;
-  errors?: Errors;
-}) {
-  const listUrl = `${PLANTS_URL}/${plant.id}`;
-  const title = location ? `Edit ${location.code}` : 'New storage location';
+  if (!plant) {
+    return (
+      <RecordPageShell>
+        <RecordHeader section={section} sectionUrl={back} title="New plant" />
+        <CreateForm
+          formId="plant-form"
+          createLabel="Create plant"
+          cancelTo={back}
+          hasErrors={Object.keys(errors).length > 0}
+        >
+          <InfoCard
+            cardId="general"
+            title="General"
+            values={[]}
+            editing
+            create
+            onEdit={() => undefined}
+            onClose={() => undefined}
+            errors={errors}
+            edit={(shown) => plantEdit(null, companies, companyId, shown)}
+          />
+        </CreateForm>
+      </RecordPageShell>
+    );
+  }
+
   return (
-    <FormPage
-      breadcrumb={[
-        { label: 'Master data' },
-        { label: 'Plants and storage locations', to: PLANTS_URL },
-        { label: plant.code, to: listUrl },
-        { label: title },
-      ]}
-      title={title}
-      listUrl={listUrl}
-      formId="location-form"
-      saveLabel={location ? 'Save changes' : 'Create storage location'}
-      sectionTitle={`Storage location of plant ${plant.code}`}
-      hasErrors={Object.keys(errors).length > 0}
-    >
-      <input type="hidden" name="intent" value="location" />
-      {location ? (
-        <input type="hidden" name="id" value={location.id} />
-      ) : (
-        <input type="hidden" name="plantId" value={plant.id} />
-      )}
-      <Field label="Code" name="code" defaultValue={location?.code} error={errors.code} required />
-      <Field
-        label="Description"
-        name="description"
-        defaultValue={location?.description}
-        error={errors.description}
-        required
+    <RecordPageShell>
+      <RecordHeader
+        section={section}
+        sectionUrl={back}
+        title={plant.description}
+        code={plant.code}
       />
-    </FormPage>
+      <RecordMenu
+        label="Plant"
+        related="Storage locations"
+        active={menu}
+        onChange={(id) => {
+          setMenu(id);
+          setEditing(null);
+        }}
+      />
+      {menu === 'general' ? (
+        <CardStack>
+          <InfoCard
+            cardId="general"
+            title="General"
+            recordId={plant.id}
+            values={[
+              { label: 'Company', value: company?.name ?? plant.companyId },
+              { label: 'Code', value: plant.code },
+              { label: 'Plant number', value: String(plant.internalNumber) },
+              { label: 'Address', value: plant.address },
+            ]}
+            editing={editing === 'general'}
+            onEdit={() => setEditing('general')}
+            onClose={() => setEditing(null)}
+            errors={editing === 'general' ? errors : {}}
+            edit={(shown) => plantEdit(plant, companies, null, shown)}
+          />
+        </CardStack>
+      ) : (
+        <CardStack>
+          <div className="mdr-toolbar">
+            <button
+              type="button"
+              className="mdr-button"
+              onClick={() => setEditing(locationCard('new'))}
+              disabled={editing === locationCard('new')}
+            >
+              + Add storage location
+            </button>
+          </div>
+          {editing === locationCard('new') && (
+            <InfoCard
+              cardId={locationCard('new')}
+              title="New storage location"
+              recordId={plant.id}
+              values={[]}
+              editing
+              onEdit={() => undefined}
+              onClose={() => setEditing(null)}
+              edit={(shown) => locationEdit(null, shown)}
+            />
+          )}
+          {plant.storageLocations.length === 0 && editing !== locationCard('new') && (
+            <p className="muted">No storage locations yet for this plant.</p>
+          )}
+          {plant.storageLocations.map((l) => (
+            <InfoCard
+              key={l.id}
+              cardId={locationCard(l.id)}
+              title={l.description}
+              recordId={plant.id}
+              values={[
+                { label: 'Code', value: l.code },
+                { label: 'Description', value: l.description },
+              ]}
+              editing={editing === locationCard(l.id)}
+              onEdit={() => setEditing(locationCard(l.id))}
+              onClose={() => setEditing(null)}
+              edit={(shown) => locationEdit(l, shown)}
+            />
+          ))}
+        </CardStack>
+      )}
+    </RecordPageShell>
   );
 }

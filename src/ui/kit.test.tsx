@@ -221,3 +221,19 @@ describe('badges and rows', () => {
     expect(rowClassName({})).toBe('row');
   });
 });
+
+describe('Sidebar on plant pages', () => {
+  it('opens Master Data and marks Companies, as on a company page', () => {
+    for (const path of [
+      '/master-data/plants/pl_1',
+      '/master-data/plants',
+      '/master-data/plants/new',
+    ]) {
+      inRouter(<Sidebar menu={buildMenu([])} />, path);
+      expect(screen.getByText('Master Data').closest('details')?.open).toBe(true);
+      expect(screen.getByRole('link', { name: 'Companies' })).toHaveClass('is-active');
+      expect(screen.getByRole('link', { name: 'Materials' })).not.toHaveClass('is-active');
+      cleanup();
+    }
+  });
+});

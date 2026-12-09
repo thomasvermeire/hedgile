@@ -17,6 +17,8 @@ export interface MenuItem {
   exact?: boolean;
   /** A group at the top level that stays folded unless one of its pages is open. */
   foldedUnlessActive?: boolean;
+  /** Other paths whose pages belong to this entry (a plant's pages belong to Companies). */
+  also?: string[];
   /** The `data-tour` target the help tours point at. */
   tour?: string;
   children?: MenuItem[];
@@ -153,7 +155,7 @@ export function buildMenu(activeReferences: MetalReference[], isAdmin = false): 
       label: 'Master Data',
       icon: 'masterData',
       children: [
-        entry('/master-data', 'Companies'),
+        { ...entry('/master-data', 'Companies'), also: ['/master-data/plants'] },
         entry('/master-data', 'Materials'),
         entry('/master-data', 'Customers'),
         entry('/master-data', 'Vendors'),
