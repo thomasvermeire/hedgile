@@ -11,6 +11,7 @@ import {
   updatePartner,
 } from '../partners/partners.server.js';
 import { partnerRoleSchema } from '../partners/partners.js';
+import { listContractsOfPartner } from '../master-data/related-contracts.server.js';
 
 const api = new Hono<AppEnv>();
 
@@ -27,6 +28,12 @@ api.get('/:id', async (c) => {
   const partner = await getPartner(c.var.tenant, c.req.param('id'));
   if (!partner) throw notFound();
   return c.json(partner);
+});
+
+/** The contracts of this vendor or customer (what the page's Contracts menu item shows). */
+api.get('/:id/contracts', async (c) => {
+  if (!(await getPartner(c.var.tenant, c.req.param('id')))) throw notFound();
+  return c.json({ contracts: await listContractsOfPartner(c.var.tenant, c.req.param('id')) });
 });
 
 api.post('/', async (c) => {

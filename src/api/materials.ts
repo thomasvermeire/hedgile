@@ -13,6 +13,7 @@ import {
   materialInput,
   updateMaterial,
 } from '../master-data/materials.server.js';
+import { listContractsOfMaterial } from '../master-data/related-contracts.server.js';
 
 const api = new Hono<AppEnv>();
 
@@ -30,6 +31,12 @@ api.get('/:id', async (c) => {
   const material = await getMaterial(c.var.tenant, c.req.param('id'));
   if (!material) throw notFound();
   return c.json(material);
+});
+
+/** The contracts that have an item of this material (what the page's "Used in contracts" shows). */
+api.get('/:id/contracts', async (c) => {
+  if (!(await getMaterial(c.var.tenant, c.req.param('id')))) throw notFound();
+  return c.json({ contracts: await listContractsOfMaterial(c.var.tenant, c.req.param('id')) });
 });
 
 /** The quality a contract item defaults to when this material is picked: its typical analysis as TA. */

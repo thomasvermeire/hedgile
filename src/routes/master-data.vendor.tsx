@@ -9,7 +9,9 @@ export const action = partnersAction('vendor');
 
 /** `vendors/new` and `vendors/:partnerId`: one vendor on a full-width record page. */
 export default function VendorRecord() {
-  const { partner } = useLoaderData<typeof loader>();
+  const { partner, contracts } = useLoaderData<typeof loader>();
   const errors = actionErrors(useActionData());
-  return <PartnerRecord role="vendor" partner={partner} errors={errors ?? {}} />;
+  return (
+    <PartnerRecord role="vendor" partner={partner} contracts={contracts} errors={errors ?? {}} />
+  );
 }
