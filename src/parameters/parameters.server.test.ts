@@ -7,6 +7,7 @@ import {
   InvalidParameterError,
   parameterHistory,
   setParameter,
+  setParameters,
   threeWayMatchTolerance,
 } from './parameters.server';
 
@@ -112,5 +113,40 @@ describe('organisation parameters', () => {
     expect(await threeWayMatchTolerance(reader)).toBe(2);
     await db.execute('UPDATE organisation_parameters SET value = $1 WHERE key = $2', ['11', KEY]);
     expect(await threeWayMatchTolerance(reader)).toBe(11);
+  });
+});
+
+describe('setParameters (several values, one batch)', () => {
+  let db: TestDb;
+  beforeEach(async () => {
+    db = await createTestDb();
+    await seedOrgWithUser(db, {
+      orgId: 'org_hedgile',
+      orgName: 'Hedgile',
+      userId: 'u_h',
+      email: 'u_h@x.test',
+      role: 'admin',
+    });
+  });
+
+  it('AC5: writes every value with its own parameter.changed audit row', async () => {
+    const admin = tenant(db, 'admin');
+    await setParameters(admin, { [KEY]: '6', receipt_deviation_threshold_pct: 12 });
+    expect(await getParameter(admin, KEY)).toBe(6);
+    expect(await getParameter(admin, 'receipt_deviation_threshold_pct')).toBe(12);
+    expect(await parameterHistory(admin, KEY)).toHaveLength(1);
+    expect(await parameterHistory(admin, 'receipt_deviation_threshold_pct')).toHaveLength(1);
+  });
+
+  it('AC5: one invalid value writes nothing and names the key; a member is refused', async () => {
+    const admin = tenant(db, 'admin');
+    await expect(
+      setParameters(admin, { [KEY]: '6', price_outlier_threshold_pct: 0 })
+    ).rejects.toMatchObject({ issues: { price_outlier_threshold_pct: expect.any(String) } });
+    expect(await getParameter(admin, KEY)).toBe(5);
+    expect(await parameterHistory(admin, KEY)).toHaveLength(0);
+    await expect(setParameters(tenant(db, 'user'), { [KEY]: 6 })).rejects.toBeInstanceOf(
+      ForbiddenError
+    );
   });
 });

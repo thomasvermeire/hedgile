@@ -30,6 +30,7 @@ const decimals = z
  */
 export const parameterDefinitions = {
   three_way_match_tolerance_pct: {
+    hint: 'Largest deviation the three-way match accepts.',
     label: 'Three-way-match tolerance',
     description:
       'The three-way match flags a field (quantity, assay, price, amount) when it deviates by more than this percentage.',
@@ -38,6 +39,7 @@ export const parameterDefinitions = {
     default: 5,
   },
   receipt_deviation_threshold_pct: {
+    hint: 'Goods receipt deviation that Laimon flags.',
     label: 'Goods receipt deviation threshold',
     description:
       'Laimon flags a goods receipt when the received product or metal quantity deviates from the contract by more than this percentage.',
@@ -46,6 +48,7 @@ export const parameterDefinitions = {
     default: 10,
   },
   value_decimals: {
+    hint: 'Decimals for values.',
     label: 'Decimals for values',
     description:
       'Values (money) are rounded to this many decimals, once, at the end of a calculation. Set in Settings > Units of measure.',
@@ -54,6 +57,7 @@ export const parameterDefinitions = {
     default: 2,
   },
   quantity_decimals: {
+    hint: 'Decimals for quantities.',
     label: 'Decimals for quantities',
     description:
       'Quantities are rounded to this many decimals, once, at the end of a calculation. Set in Settings > Units of measure.',
@@ -62,6 +66,7 @@ export const parameterDefinitions = {
     default: 5,
   },
   rounding_tie: {
+    hint: 'How a value exactly halfway is rounded.',
     label: 'Rounding of ties',
     description:
       'How a value exactly halfway is rounded: half_up (away from zero), half_even (to the even digit) or half_down (towards zero).',
@@ -72,6 +77,7 @@ export const parameterDefinitions = {
     default: 'half_up' as TieRule,
   },
   price_outlier_threshold_pct: {
+    hint: 'Distance from the previous price that flags a new price.',
     label: 'Price outlier threshold',
     description:
       'Laimon flags a newly entered price when it is further than this percentage from the previous price of the reference; a flagged price stays out of valuation until it is accepted or corrected.',
