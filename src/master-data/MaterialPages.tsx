@@ -1,19 +1,29 @@
-import { Form } from 'react-router';
+import { useState } from 'react';
+import { elements } from '../books/elements';
 import { uomOptions } from '../books/lists';
-import { Combobox } from '../ui/Combobox';
 import type { Column } from '../ui/DataTable';
-import { Field } from '../ui/Field';
-import { FormSection } from '../ui/FormTemplate';
+import { formatNumber } from '../ui/format';
 import { ListPage } from '../ui/ListPage';
 import type { ListRules } from '../ui/list-view';
-import { Lock } from '../ui/Lock';
-import { fieldError, RecordPage, tabsWithErrors } from '../ui/RecordPage';
-import { metalOptions } from './metals';
-import type { MaterialDetail, MaterialRow } from './materials';
+import {
+  CardField,
+  CardSelect,
+  CardStack,
+  CreateForm,
+  InfoCard,
+  RecordHeader,
+  RecordMenu,
+  RecordPageShell,
+  type CardValue,
+  type Errors,
+} from '../ui/RecordCards';
+import { fieldError, tabsWithErrors } from '../ui/RecordPage';
+import { ContractCards } from './ContractCards';
+import { METALS, metalOptions } from './metals';
+import type { AnalysisLine, MaterialDetail, MaterialRow } from './materials';
+import type { RelatedContract } from './related-contracts';
 import { TypicalAnalysis } from './TypicalAnalysis';
-import { TypicalAnalysisEditor } from './TypicalAnalysisEditor';
-
-type Errors = Partial<Record<string, string>>;
+import { TypicalAnalysisTable, useTypicalAnalysis } from './TypicalAnalysisEditor';
 
 export const MATERIALS_URL = '/master-data/materials';
 
@@ -25,8 +35,8 @@ export const materialRules: ListRules<MaterialRow> = {
   stampOf: (m) => m.code,
 };
 
-/** The form fields of each tab, so an error on one of them marks its tab. */
-export const materialTabFields = {
+/** The form fields of each card, so an error on one of them opens that card. */
+export const materialCardFields = {
   general: [
     'code',
     'name',
@@ -35,13 +45,53 @@ export const materialTabFields = {
     'productFamily',
     'subgroup',
     'payableMetals',
-    'stockUom',
-    'minStock',
-    'leadTimeDays',
-    'minReorder',
   ],
+  stock: ['stockUom', 'minStock', 'minReorder', 'leadTimeDays'],
   analysis: ['typicalAnalysis'],
 } as const;
+
+type CardId = keyof typeof materialCardFields;
+
+/** The body the update API takes, from the stored material: a card's Save lays its fields over this. */
+export function materialBody(m: MaterialDetail): Record<string, unknown> {
+  return {
+    code: m.code,
+    name: m.name,
+    metal: m.metal,
+    internalNumber: m.internalNumber ?? '',
+    productFamily: m.productFamily ?? '',
+    subgroup: m.subgroup ?? '',
+    payableMetals: m.payableMetals,
+    typicalAnalysis: m.typicalAnalysis,
+    stockUom: m.stockUom,
+    minStock: m.minStock ?? '',
+    leadTimeDays: m.leadTimeDays === null ? '' : m.leadTimeDays,
+    minReorder: m.minReorder ?? '',
+  };
+}
+
+function parseLines(json: string | undefined): unknown[] {
+  try {
+    const parsed: unknown = JSON.parse(json ?? '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+/** What a material form (or one card of it) sent, as API body fields: only the fields that were sent. */
+export function materialFields(values: Record<string, string>): Record<string, unknown> {
+  const { payableMetals, typicalAnalysis, ...rest } = values;
+  const body: Record<string, unknown> = { ...rest };
+  if (payableMetals !== undefined) {
+    body.payableMetals = payableMetals
+      .split(/[\s,]+/)
+      .filter(Boolean)
+      .map((symbol) => symbol.charAt(0).toUpperCase() + symbol.slice(1).toLowerCase());
+  }
+  if (typicalAnalysis !== undefined) body.typicalAnalysis = parseLines(typicalAnalysis);
+  return body;
+}
 
 /** The Materials list of the standard: 10 most recent, search, metal and payable metal filters. */
 export function MaterialsList({ materials }: { materials: MaterialRow[] }) {
@@ -91,142 +141,327 @@ export function MaterialsList({ materials }: { materials: MaterialRow[] }) {
   );
 }
 
-/** One material on a full-width record page: General and Typical analysis tabs. */
+const uomLabel = (uom: string) => uomOptions.find((u) => u.value === uom)?.label ?? uom;
+
+/** The metals a material can pay for, as "Ni · Nickel" (alphabetical by name). */
+const payableChoices = METALS.flatMap((name) => {
+  const element = elements.find((e) => e.name === name);
+  return element ? [{ symbol: element.symbol, label: `${element.symbol} · ${name}` }] : [];
+});
+
+/** Payable metals as toggle chips; submitted as the hidden field `payableMetals` ("Ni, Co"). */
+function PayableMetalChips({ initial, error }: { initial: string[]; error?: string | undefined }) {
+  const [chosen, setChosen] = useState<string[]>(initial);
+  const choices = [
+    ...payableChoices,
+    ...initial
+      .filter((s) => !payableChoices.some((c) => c.symbol === s))
+      .map((symbol) => ({ symbol, label: symbol })),
+  ];
+  const toggle = (symbol: string) =>
+    setChosen((all) => (all.includes(symbol) ? all.filter((s) => s !== symbol) : [...all, symbol]));
+  return (
+    <fieldset className="mdr-fieldset mdr-span">
+      <legend>Payable metals</legend>
+      <input type="hidden" name="payableMetals" value={chosen.join(', ')} />
+      <div className="mdr-chips">
+        {choices.map((c) => (
+          <label
+            key={c.symbol}
+            className={
+              chosen.includes(c.symbol) ? 'mdr-togglechip mdr-togglechip--on' : 'mdr-togglechip'
+            }
+          >
+            <input
+              type="checkbox"
+              checked={chosen.includes(c.symbol)}
+              onChange={() => toggle(c.symbol)}
+            />
+            {c.label}
+          </label>
+        ))}
+      </div>
+      {error && <small className="field__error">{error}</small>}
+    </fieldset>
+  );
+}
+
+function materialEdit(card: Exclude<CardId, 'analysis'>, m: MaterialDetail | null, errors: Errors) {
+  if (card === 'general') {
+    return (
+      <>
+        <CardField label="Code" name="code" defaultValue={m?.code} error={errors.code} />
+        <CardField label="Name" name="name" defaultValue={m?.name} error={errors.name} />
+        <CardSelect
+          label="Metal"
+          name="metal"
+          defaultValue={m?.metal}
+          options={metalOptions}
+          blank="Choose a metal"
+          error={errors.metal}
+        />
+        <CardField
+          label="Internal number"
+          name="internalNumber"
+          defaultValue={m?.internalNumber}
+          placeholder="Optional"
+          error={errors.internalNumber}
+        />
+        <CardField
+          label="Product family"
+          name="productFamily"
+          defaultValue={m?.productFamily}
+          placeholder="e.g. Ni"
+          error={errors.productFamily}
+        />
+        <CardField
+          label="Subgroup"
+          name="subgroup"
+          defaultValue={m?.subgroup}
+          placeholder="e.g. Int"
+          error={errors.subgroup}
+        />
+        <PayableMetalChips
+          initial={m?.payableMetals ?? []}
+          error={fieldError(errors, 'payableMetals')}
+        />
+      </>
+    );
+  }
+  return (
+    <>
+      <CardSelect
+        label="Stock unit"
+        name="stockUom"
+        defaultValue={m?.stockUom ?? 'kg'}
+        options={uomOptions}
+        error={errors.stockUom}
+      />
+      <CardField
+        label="Min stock"
+        name="minStock"
+        defaultValue={m?.minStock}
+        placeholder="e.g. 750,000"
+        error={errors.minStock}
+      />
+      <CardField
+        label="Min re-order"
+        name="minReorder"
+        defaultValue={m?.minReorder}
+        placeholder="e.g. 750,000"
+        error={errors.minReorder}
+      />
+      <CardField
+        label="Standard lead time (days)"
+        name="leadTimeDays"
+        defaultValue={m?.leadTimeDays?.toString()}
+        placeholder="e.g. 90"
+        error={errors.leadTimeDays}
+      />
+      <label className="mdr-check">
+        <input type="checkbox" disabled checked={false} readOnly />
+        Dangerous goods
+        <small className="mdr-hint">Not available yet</small>
+      </label>
+    </>
+  );
+}
+
+/** The Typical analysis card: its table and "+ Add element" share one list of rows. */
+function AnalysisCard({
+  material,
+  editing,
+  onEdit,
+  onClose,
+  errors,
+  create = false,
+}: {
+  material: MaterialDetail | null;
+  editing: boolean;
+  onEdit: () => void;
+  onClose: () => void;
+  errors: Errors;
+  create?: boolean;
+}) {
+  const state = useTypicalAnalysis(material?.typicalAnalysis ?? []);
+  const lines = material?.typicalAnalysis ?? [];
+  const values: CardValue[] = lines.map((l: AnalysisLine) => ({
+    label: `${l.element} · ${l.basis}`,
+    value: `${formatNumber(l.percentage)} %`,
+  }));
+  return (
+    <InfoCard
+      cardId="analysis"
+      title="Typical analysis"
+      recordId={material?.id}
+      values={values.length > 0 ? values : [{ label: 'Typical analysis', value: null }]}
+      editing={editing}
+      create={create}
+      onEdit={onEdit}
+      onClose={() => {
+        state.reset();
+        onClose();
+      }}
+      errors={errors}
+      editFooter={
+        <button type="button" className="mdr-button" onClick={state.add}>
+          + Add element
+        </button>
+      }
+      edit={(shown) => (
+        <div className="mdr-span">
+          <TypicalAnalysisTable state={state} error={fieldError(shown, 'typicalAnalysis')} />
+        </div>
+      )}
+    />
+  );
+}
+
+/**
+ * One material on a full-width record page: the menu General / Used in contracts. General stacks
+ * three cards (General, Stock and planning, Typical analysis); Edit opens one of them as a form. A
+ * new material is one create form with the same three cards open.
+ */
 export function MaterialRecord({
   material,
+  contracts = [],
   errors = {},
 }: {
   material: MaterialDetail | null;
+  contracts?: RelatedContract[];
   errors?: Errors;
 }) {
-  const marked = tabsWithErrors(errors, materialTabFields);
-  const title = material ? material.name : 'New material';
+  const firstError = [...tabsWithErrors(errors, materialCardFields)][0] ?? null;
+  const [editing, setEditing] = useState<string | null>(firstError);
+  const [menu, setMenu] = useState<'general' | 'related'>('general');
+
+  if (!material) {
+    return (
+      <RecordPageShell>
+        <RecordHeader section="Materials" sectionUrl={MATERIALS_URL} title="New material" />
+        <CreateForm
+          formId="material-form"
+          createLabel="Create material"
+          cancelTo={MATERIALS_URL}
+          hasErrors={Object.keys(errors).length > 0}
+        >
+          <InfoCard
+            cardId="general"
+            title="General"
+            values={[]}
+            editing
+            create
+            onEdit={() => undefined}
+            onClose={() => undefined}
+            errors={errors}
+            edit={(shown) => materialEdit('general', null, shown)}
+          />
+          <InfoCard
+            cardId="stock"
+            title="Stock and planning"
+            values={[]}
+            editing
+            create
+            onEdit={() => undefined}
+            onClose={() => undefined}
+            errors={errors}
+            edit={(shown) => materialEdit('stock', null, shown)}
+          />
+          <AnalysisCard
+            material={null}
+            editing
+            create
+            onEdit={() => undefined}
+            onClose={() => undefined}
+            errors={errors}
+          />
+        </CreateForm>
+      </RecordPageShell>
+    );
+  }
+
+  const minimums = [material.minStock, material.minReorder];
+  const general: CardValue[] = [
+    { label: 'Code', value: material.code },
+    { label: 'Metal', value: material.metal },
+    {
+      label: 'Product family · subgroup',
+      value: [material.productFamily, material.subgroup].filter(Boolean).join(' · '),
+    },
+    { label: 'Payable metals', value: material.payableMetals.join(', ') },
+  ];
+  const stock: CardValue[] = [
+    { label: 'Stock unit', value: uomLabel(material.stockUom) },
+    {
+      label: 'Min stock · min re-order',
+      value: minimums.some(Boolean)
+        ? minimums.map((v) => (v ? formatNumber(v) : '—')).join(' · ')
+        : null,
+    },
+    {
+      label: 'Standard lead time',
+      value: material.leadTimeDays === null ? null : `${material.leadTimeDays} days`,
+    },
+    { label: 'Dangerous goods', value: material.dangerousGoods ? 'Yes' : 'No' },
+  ];
+  const own = (card: CardId) => (editing === card ? errors : {});
   return (
-    <Form method="post" id="material-form" noValidate key={material?.id ?? 'new'}>
-      {material && <input type="hidden" name="id" value={material.id} />}
-      <RecordPage
-        breadcrumb={[
-          { label: 'Master data' },
-          { label: 'Materials', to: MATERIALS_URL },
-          { label: title },
-        ]}
-        title={title}
-        listUrl={MATERIALS_URL}
-        formId="material-form"
-        saveLabel={material ? 'Save changes' : 'Create material'}
-        hasErrors={Object.keys(errors).length > 0}
-        {...(material
-          ? {
-              summary: [
-                { label: 'Code', value: material.code },
-                { label: 'Metal', value: material.metal },
-                { label: 'Payable metals', value: material.payableMetals.join(', ') || 'None' },
-              ],
-            }
-          : {})}
-        tabs={[
-          { id: 'general', label: 'General', hasError: marked.has('general') },
-          { id: 'analysis', label: 'Typical analysis', hasError: marked.has('analysis') },
-        ]}
-        panel={(id) =>
-          id === 'general' ? (
-            <FormSection title="General">
-              <Field
-                label="Code"
-                name="code"
-                defaultValue={material?.code}
-                error={errors.code}
-                required
-              />
-              <Field
-                label="Name"
-                name="name"
-                defaultValue={material?.name}
-                error={errors.name}
-                required
-              />
-              <div>
-                <Combobox
-                  label="Metal"
-                  name="metal"
-                  options={metalOptions}
-                  defaultValue={material?.metal}
-                  placeholder="Type to search, e.g. kel"
-                  required
-                />
-                {errors.metal && <p className="field__error">{errors.metal}</p>}
-              </div>
-              <Field
-                label="Internal number"
-                name="internalNumber"
-                defaultValue={material?.internalNumber}
-                error={errors.internalNumber}
-                placeholder="M-0001"
-              />
-              <Field
-                label="Product family"
-                name="productFamily"
-                defaultValue={material?.productFamily}
-                placeholder="Ni"
-              />
-              <Field
-                label="Subgroup"
-                name="subgroup"
-                defaultValue={material?.subgroup}
-                placeholder="Int"
-              />
-              <Field
-                label="Payable metals (symbols, separated by commas)"
-                name="payableMetals"
-                defaultValue={material?.payableMetals.join(', ')}
-                error={fieldError(errors, 'payableMetals')}
-                placeholder="Ni, Co"
-              />
-              <Combobox
-                label="Stock unit"
-                name="stockUom"
-                options={uomOptions}
-                defaultValue={material?.stockUom ?? 'kg'}
-              />
-              <Field
-                label="Min stock"
-                name="minStock"
-                defaultValue={material?.minStock}
-                error={errors.minStock}
-                placeholder="750000"
-              />
-              <Field
-                label="Standard lead time (days)"
-                name="leadTimeDays"
-                defaultValue={material?.leadTimeDays?.toString()}
-                error={errors.leadTimeDays}
-                placeholder="90"
-              />
-              <Field
-                label="Min re-order"
-                name="minReorder"
-                defaultValue={material?.minReorder}
-                error={errors.minReorder}
-                placeholder="750000"
-              />
-              <p>
-                Dangerous goods <Lock label="Dangerous goods is not available yet" />
-              </p>
-            </FormSection>
-          ) : (
-            <FormSection
-              title="Typical analysis"
-              columns={1}
-              note="Shown as quality stage TA; a contract item starts from it. Each element has its basis: NWW (wet) or NDW (dry)."
-            >
-              <TypicalAnalysisEditor
-                initial={material?.typicalAnalysis ?? []}
-                error={fieldError(errors, 'typicalAnalysis')}
-              />
-            </FormSection>
-          )
-        }
+    <RecordPageShell>
+      <RecordHeader
+        section="Materials"
+        sectionUrl={MATERIALS_URL}
+        title={material.name}
+        code={material.code}
       />
-    </Form>
+      <RecordMenu
+        label="Material"
+        related="Used in contracts"
+        active={menu}
+        onChange={(id) => {
+          setMenu(id);
+          setEditing(null);
+        }}
+        errorOn={menu === 'related' && firstError !== null}
+      />
+      {menu === 'general' ? (
+        <CardStack>
+          <InfoCard
+            cardId="general"
+            title="General"
+            recordId={material.id}
+            values={general}
+            editing={editing === 'general'}
+            onEdit={() => setEditing('general')}
+            onClose={() => setEditing(null)}
+            errors={own('general')}
+            edit={(shown) => materialEdit('general', material, shown)}
+          />
+          <InfoCard
+            cardId="stock"
+            title="Stock and planning"
+            recordId={material.id}
+            values={stock}
+            editing={editing === 'stock'}
+            onEdit={() => setEditing('stock')}
+            onClose={() => setEditing(null)}
+            errors={own('stock')}
+            edit={(shown) => materialEdit('stock', material, shown)}
+          />
+          <AnalysisCard
+            material={material}
+            editing={editing === 'analysis'}
+            onEdit={() => setEditing('analysis')}
+            onClose={() => setEditing(null)}
+            errors={own('analysis')}
+          />
+        </CardStack>
+      ) : (
+        <ContractCards
+          contracts={contracts}
+          show="partner"
+          empty="This material is not used in a contract yet."
+        />
+      )}
+    </RecordPageShell>
   );
 }

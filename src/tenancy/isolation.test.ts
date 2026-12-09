@@ -131,6 +131,10 @@ import {
   updateContract,
 } from '../contracts/contracts.server';
 import { sampleContract } from '../contracts/test-support';
+import {
+  listContractsOfMaterial,
+  listContractsOfPartner,
+} from '../master-data/related-contracts.server';
 import { attachDocument, DocumentInputError, listDocuments } from '../contracts/documents.server';
 import {
   createInvoice,
@@ -686,6 +690,11 @@ describe('AC6 organisation isolation', () => {
     expect(await listPricingConditions(other, id)).toEqual([]);
     expect(await listPricingLines(other, id)).toEqual([]);
     expect(await updateContract(other, id, sampleContract())).toBe(false);
+    // The contracts shown on a partner's and a material's page are Hedgile's own only.
+    expect(await listContractsOfPartner(hedgile, 'bp_glencore')).toHaveLength(1);
+    expect(await listContractsOfMaterial(hedgile, 'mat_m0001')).toHaveLength(1);
+    expect(await listContractsOfPartner(other, 'bp_glencore')).toEqual([]);
+    expect(await listContractsOfMaterial(other, 'mat_m0001')).toEqual([]);
     // Hedgile's partner, material and metal references cannot be used from the other organisation.
     await expect(createContract(other, sampleContract(), '2026-12-08')).rejects.toBeInstanceOf(
       ContractInputError

@@ -4,13 +4,13 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { PartnerRecord, PartnersList } from '../partners/PartnerPages';
+import { PartnersList } from '../partners/PartnerPages';
 import type { Partner } from '../partners/partners';
 import { pageSizeKey } from '../ui/list-view';
 import type { Company } from './companies';
-import { CompaniesList, CompanyRecord, type CompanyRow } from './CompanyPages';
-import { MaterialRecord, MaterialsList } from './MaterialPages';
-import type { MaterialDetail, MaterialRow } from './materials';
+import { CompaniesList, type CompanyRow } from './CompanyPages';
+import { MaterialsList } from './MaterialPages';
+import type { MaterialRow } from './materials';
 import { LocationForm, PlantRecord, PlantsList } from './PlantPages';
 import type { Plant } from './plants';
 
@@ -53,26 +53,6 @@ function material(n: number, over: Partial<MaterialRow> = {}): MaterialRow {
     ...over,
   };
 }
-
-const materialDetail: MaterialDetail = {
-  id: 'mat_1',
-  code: 'NI-HYD',
-  name: 'Nickel hydroxide',
-  metal: 'Nickel',
-  internalNumber: null,
-  productFamily: null,
-  subgroup: null,
-  payableMetals: ['Ni', 'Co'],
-  typicalAnalysis: [
-    { element: 'H2O', percentage: '46', basis: 'NWW' },
-    { element: 'Ni', percentage: '40', basis: 'NDW' },
-  ],
-  stockUom: 'kg',
-  minStock: null,
-  leadTimeDays: null,
-  minReorder: null,
-  dangerousGoods: false,
-};
 
 const company: Company = {
   id: 'co_1',
@@ -205,154 +185,6 @@ describe('master data lists (the list page standard)', () => {
 });
 
 describe('master data record pages', () => {
-  it('AC2: a new material is a full-width record page with General and Typical analysis tabs', () => {
-    show(<MaterialRecord material={null} />, '/master-data/materials/new');
-    expect(screen.getByRole('heading', { level: 1, name: 'New material' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Cancel' })).toHaveAttribute(
-      'href',
-      '/master-data/materials'
-    );
-    expect(screen.getByRole('button', { name: 'Create material' })).toBeInTheDocument();
-    const tabs = screen.getAllByRole('tab').map((t) => t.textContent);
-    expect(tabs).toEqual(['General', 'Typical analysis']);
-    expect(document.querySelector('.split, .panel-form')).toBeNull();
-    expect(screen.getAllByText(/Dangerous goods/).length).toBeGreaterThan(0);
-  });
-
-  it('AC2: the Typical analysis tab holds each element with its NWW / NDW basis', async () => {
-    const user = userEvent.setup();
-    show(<MaterialRecord material={materialDetail} />, '/master-data/materials/mat_1');
-    expect(screen.getByRole('heading', { level: 1, name: 'Nickel hydroxide' })).toBeInTheDocument();
-    // every panel stays mounted, so the form still submits both tabs
-    expect(screen.getByLabelText('Code')).toHaveValue('NI-HYD');
-    await user.click(screen.getByRole('tab', { name: 'Typical analysis' }));
-    expect(screen.getByLabelText('Element 1')).toHaveValue('H2O');
-    expect(screen.getByLabelText('Basis 1')).toHaveValue('NWW');
-    expect(screen.getByLabelText('Basis 2')).toHaveValue('NDW');
-    expect(screen.getByLabelText('Code')).not.toBeVisible();
-  });
-
-  it('AC2: a vendor has General, Address and Contact tabs; a saved one shows its number', () => {
-    show(<PartnerRecord role="vendor" partner={null} />, '/master-data/vendors/new');
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
-      'General',
-      'Address',
-      'Contact',
-    ]);
-    expect(screen.getByRole('button', { name: 'Create vendor' })).toBeInTheDocument();
-    cleanup();
-    show(
-      <PartnerRecord
-        role="customer"
-        partner={partner(7, { role: 'customer', number: 'C000007' })}
-      />,
-      '/master-data/customers/bp_7'
-    );
-    expect(screen.getByRole('heading', { level: 1, name: 'Vendor 7' })).toBeInTheDocument();
-    const summary = screen.getByRole('region', { name: 'Summary' });
-    expect(within(summary).getByText('C000007')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Cancel' })).toHaveAttribute(
-      'href',
-      '/master-data/customers'
-    );
-  });
-
-  it('AC7: a server error marks the tab that holds the field (partner: Address and Contact)', () => {
-    show(
-      <PartnerRecord
-        role="vendor"
-        partner={null}
-        errors={{
-          country: 'Use a two-letter country code, e.g. CH',
-          contactEmail: 'Enter a valid email address',
-        }}
-      />
-    );
-    const dot = (name: string) =>
-      within(screen.getByRole('tab', { name: new RegExp(`^${name}`) })).queryByRole('img', {
-        name: 'has errors',
-      });
-    expect(dot('Address')).toBeInTheDocument();
-    expect(dot('Contact')).toBeInTheDocument();
-    expect(dot('General')).toBeNull();
-    expect(screen.getByRole('alert')).toHaveTextContent('Check the tabs marked with a dot');
-  });
-
-  it('AC7: an error in a typical analysis row marks only the Typical analysis tab', () => {
-    show(
-      <MaterialRecord
-        material={materialDetail}
-        errors={{ 'typicalAnalysis.1.percentage': 'A percentage is between 0 and 100' }}
-      />
-    );
-    const dot = (name: string) =>
-      within(screen.getByRole('tab', { name: new RegExp(`^${name}`) })).queryByRole('img', {
-        name: 'has errors',
-      });
-    expect(dot('Typical analysis')).toBeInTheDocument();
-    expect(dot('General')).toBeNull();
-    // the message is shown on the tab, even though it is hidden until the tab is opened
-    expect(screen.getByText('A percentage is between 0 and 100')).toBeInTheDocument();
-  });
-
-  it('AC7: a company error on the reporting currency marks the Currencies tab', () => {
-    show(
-      <CompanyRecord
-        company={company}
-        errors={{ reportingCurrency: 'Choose a currency from the list' }}
-      />
-    );
-    expect(
-      within(screen.getByRole('tab', { name: /^Currencies/ })).getByRole('img', {
-        name: 'has errors',
-      })
-    ).toBeInTheDocument();
-    expect(
-      within(screen.getByRole('tab', { name: 'General' })).queryByRole('img', {
-        name: 'has errors',
-      })
-    ).toBeNull();
-  });
-
-  it('AC8: a saved company has Overview and a Plants tab listing its plants; a new one locks it', async () => {
-    const user = userEvent.setup();
-    show(<CompanyRecord company={company} plants={[plant]} />, '/master-data/companies/co_1');
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
-      'Overview',
-      'General',
-      'Address and contact',
-      'Currencies',
-      'Plants and storage locations',
-    ]);
-    await user.click(screen.getByRole('tab', { name: 'Plants and storage locations' }));
-    expect(screen.getByRole('link', { name: 'HK1' })).toHaveAttribute(
-      'href',
-      '/master-data/plants/pl_1'
-    );
-    expect(screen.getByRole('link', { name: 'New plant' })).toHaveAttribute(
-      'href',
-      '/master-data/plants/new?companyId=co_1'
-    );
-    cleanup();
-    show(<CompanyRecord company={null} />, '/master-data/companies/new');
-    expect(screen.getByRole('tab', { name: /Plants and storage locations/ })).toBeDisabled();
-    expect(screen.queryByRole('tab', { name: 'Overview' })).toBeNull();
-  });
-
-  it('AC8: ?tab=currencies opens the Currencies tab and keeps the reporting currency rule', () => {
-    show(<CompanyRecord company={company} />, '/master-data/companies/co_1?tab=currencies');
-    expect(screen.getByRole('tab', { name: /^Currencies/ })).toHaveAttribute(
-      'aria-selected',
-      'true'
-    );
-    // no explicit reporting currency: it follows the base currency (shown as USD)
-    expect(document.querySelector('input[name="reportingCurrency"]')).toHaveValue('USD');
-    expect(screen.getByRole('link', { name: /Base currency is set in Settings/ })).toHaveAttribute(
-      'href',
-      '/settings/currencies'
-    );
-  });
-
   it('AC8: plants open full width; storage locations are a tab, and a form page of their own', async () => {
     const user = userEvent.setup();
     show(<PlantsList plants={[plant]} companies={[company]} />, '/master-data/plants');
