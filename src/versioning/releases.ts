@@ -20,6 +20,24 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.7',
+    date: '2026-12-09',
+    changes: [
+      {
+        type: 'improvement',
+        title:
+          'Home: a welcome by first name, Get started cards, and documents go to Process › Documents',
+        laimonadeId: null,
+      },
+      {
+        type: 'improvement',
+        title:
+          'Plant page laid out like the other master data records, with storage locations as cards',
+        laimonadeId: null,
+      },
+    ],
+  },
+  {
     version: '0.3.6',
     date: '2026-12-09',
     changes: [
