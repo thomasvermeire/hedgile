@@ -10,11 +10,22 @@ import type { RecordTab, SummaryItem } from '../ui/RecordPage';
 import {
   directionLabels,
   partnerRoleOf,
+  pricingKindLabels,
+  pricingKinds,
+  qpEventLabels,
+  qpEvents,
   qpRuleLabels,
   qpRules,
+  quantityBasisLabels,
+  quantityBases,
+  toleranceHolderLabels,
+  toleranceHolders,
   type ContractDetail,
   type Direction,
+  type PricingKind,
+  type QpEvent,
   type QpRule,
+  type QuantityBasis,
 } from './contracts';
 import {
   formTabs,
@@ -151,10 +162,13 @@ interface PricingRow {
   /** The reference's own label when it is not among the pickable ones (no longer active). */
   known: { metal: string; name: string } | null;
   payablePct: string;
+  kind: PricingKind;
   qpRule: QpRule;
   qpN: string;
   qpOffset: string;
   qpMonth: string;
+  /** Empty: the month follows the delivery month; else the event whose date sets it. */
+  qpEvent: QpEvent | '';
 }
 
 interface ChargeRow {
@@ -205,16 +219,19 @@ function PricingConditions({
       referenceId: p.metalReferenceId,
       known: { metal: p.metal, name: p.referenceName },
       payablePct: p.payablePct,
+      kind: p.kind,
       qpRule: p.qpRule,
       qpN: p.qpN?.toString() ?? '',
       qpOffset: p.qpOffset?.toString() ?? '',
-      qpMonth: p.qpMonth ?? '',
+      // An event month is worked out from the event's date, so it is shown, not typed.
+      qpMonth: p.qpEvent ? '' : (p.qpMonth ?? ''),
+      qpEvent: p.qpEvent ?? '',
     }))
   );
   return (
     <FormSection
       title="Pricing conditions"
-      subtitle="One line per payable metal. The quotational period (QP) decides which prices are averaged."
+      subtitle="One line per payable metal. The quotational period (QP) decides which prices are averaged. Every metal needs a final line; a provisional line is optional."
       columns={1}
       aside={<AddButton onClick={() => add(blankPricing())}>+ Add metal</AddButton>}
     >
@@ -222,7 +239,8 @@ function PricingConditions({
       {rows.length === 0 && <p className="muted">No metal needs pricing yet.</p>}
       {rows.map((row, n) => {
         const picked = pickers.references.find((r) => r.id === row.referenceId);
-        const title = pricingRowTitle(row.referenceId ? (picked ?? row.known) : null);
+        const baseTitle = pricingRowTitle(row.referenceId ? (picked ?? row.known) : null);
+        const title = row.kind === 'provisional' ? `${baseTitle} (provisional)` : baseTitle;
         const used = qpFieldsUsed(row.qpRule);
         const err = (field: string) => errors[`items.0.pricing.${n}.${field}`];
         return (
@@ -245,6 +263,16 @@ function PricingConditions({
                     ? [{ value: row.referenceId, label: row.known.name }]
                     : []),
                 ]}
+              />
+              <Pick
+                label="Line"
+                name={`pricing.${n}.kind`}
+                value={row.kind}
+                onChange={(kind) =>
+                  update(row.key, { kind: pricingKinds.find((k) => k === kind) ?? 'final' })
+                }
+                options={pricingKinds.map((k) => ({ value: k, label: pricingKindLabels[k] }))}
+                error={err('kind')}
               />
               <Text
                 label="Payable %"
@@ -278,6 +306,17 @@ function PricingConditions({
                 disabled={!used.offset}
                 error={err('qpOffset')}
               />
+              <Pick
+                label="Month follows"
+                name={`pricing.${n}.qpEvent`}
+                value={used.offset ? row.qpEvent : ''}
+                onChange={(qpEvent) =>
+                  update(row.key, { qpEvent: qpEvents.find((e) => e === qpEvent) ?? '' })
+                }
+                blank="Delivery month"
+                options={qpEvents.map((e) => ({ value: e, label: qpEventLabels[e] }))}
+                error={err('qpEvent')}
+              />
               <Text
                 label="Fixed month"
                 name={`pricing.${n}.qpMonth`}
@@ -301,10 +340,12 @@ function blankPricing(): Omit<PricingRow, 'key'> {
     referenceId: '',
     known: null,
     payablePct: '',
+    kind: 'final',
     qpRule: 'spot',
     qpN: '',
     qpOffset: '',
     qpMonth: '',
+    qpEvent: '',
   };
 }
 
@@ -449,6 +490,7 @@ export function useContractForm({
   const [materialId, setMaterialId] = useState(item?.materialId ?? '');
   const [quantity, setQuantity] = useState(item?.quantity ?? '');
   const [unit, setUnit] = useState<string>(item?.unit ?? 'mt');
+  const [quantityBasis, setQuantityBasis] = useState<QuantityBasis | ''>(item?.quantityBasis ?? '');
   const multiItem = (contract?.items.length ?? 0) > 1;
   const labels = directionLabels[direction];
   const role = partnerRoleOf[direction] === 'vendor' ? 'Vendor' : 'Customer';
@@ -515,6 +557,7 @@ export function useContractForm({
                 label={`${role} contract number`}
                 name="externalNumber"
                 defaultValue={contract?.externalNumber}
+                hint="Their reference"
                 error={errors.externalNumber}
               />
               {contract ? (
@@ -551,6 +594,79 @@ export function useContractForm({
                 name="deliveryDate"
                 defaultValue={contract?.deliveryDate ?? ''}
                 error={errors.deliveryDate}
+              />
+            </FormSection>
+            <FormSection
+              title="Our reference"
+              subtitle="Our contract number as the buyer writes it; the number above is the counterparty's."
+              columns={3}
+            >
+              <Text
+                label="Our contract number"
+                name="ourReference"
+                defaultValue={contract?.ourReference}
+                hint="Our reference"
+                error={errors.ourReference}
+              />
+            </FormSection>
+            <FormSection
+              title="Delivery terms"
+              subtitle="When the goods are expected, and the date a pricing month can follow."
+              columns={3}
+            >
+              <Text
+                label="Expected delivery month"
+                name="expectedDeliveryMonth"
+                defaultValue={contract?.expectedDeliveryMonth}
+                placeholder="2018-12"
+                error={errors.expectedDeliveryMonth}
+              />
+              <Text
+                label="Expected shipment month"
+                name="expectedShipmentMonth"
+                defaultValue={contract?.expectedShipmentMonth}
+                placeholder="2019-01"
+                error={errors.expectedShipmentMonth}
+              />
+              <DateField
+                label="Holding title certificate date"
+                name="holdingTitleDate"
+                defaultValue={contract?.holdingTitleDate ?? ''}
+                error={errors.holdingTitleDate}
+              />
+            </FormSection>
+            <FormSection
+              title="Quantity terms"
+              subtitle="What the quantity is stated in, and who may use the tolerance."
+              columns={3}
+            >
+              <Pick
+                label="Quantity basis"
+                name="quantityBasis"
+                value={quantityBasis}
+                onChange={(v) => setQuantityBasis(quantityBases.find((b) => b === v) ?? '')}
+                blank="Not set"
+                options={quantityBases.map((b) => ({ value: b, label: quantityBasisLabels[b] }))}
+                error={errors['items.0.quantityBasis']}
+              />
+              <Text
+                label="Contained metal element"
+                name="quantityBasisElement"
+                defaultValue={item?.quantityBasisElement}
+                disabled={quantityBasis !== 'contained_metal'}
+                placeholder="Ni"
+                error={errors['items.0.quantityBasisElement']}
+              />
+              <Pick
+                label="Tolerance option holder"
+                name="toleranceOption"
+                defaultValue={item?.toleranceOption ?? ''}
+                blank="Not set"
+                options={toleranceHolders.map((h) => ({
+                  value: h,
+                  label: toleranceHolderLabels[h],
+                }))}
+                error={errors['items.0.toleranceOption']}
               />
             </FormSection>
             <FormSection
@@ -593,6 +709,26 @@ export function useContractForm({
                 name="freightReimbursement"
                 defaultValue={contract?.freightReimbursement}
                 error={errors.freightReimbursement}
+              />
+              <Text
+                label="Freight reimbursement cap"
+                placeholder="0.00"
+                name="freightReimbursementCap"
+                defaultValue={contract?.freightReimbursementCap}
+                hint="Most freight that is reimbursed"
+                error={errors.freightReimbursementCap}
+              />
+              <Text
+                label="Days to pay the provisional invoice"
+                name="paymentDaysProvisional"
+                defaultValue={contract?.paymentDaysProvisional?.toString()}
+                error={errors.paymentDaysProvisional}
+              />
+              <Text
+                label="Days to pay the final invoice"
+                name="paymentDaysFinal"
+                defaultValue={contract?.paymentDaysFinal?.toString()}
+                error={errors.paymentDaysFinal}
               />
             </FormSection>
           </>

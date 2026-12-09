@@ -30,9 +30,11 @@ function monthRange(month: string): { from: string; to: string } {
 
 /**
  * The quotational-period price of a pricing condition, from the prices published for its metal
- * reference (read now, never cached). For a final invoice the contract's rule applies as written
- * (QP month = delivery month + offset). For a provisional invoice the same rule applies to the
- * delivery month itself (offset 0): the price known when the provisional invoice is made.
+ * reference (read now, never cached). For a final invoice the contract's final line applies as written
+ * (QP month = delivery month + offset, or the event month once known). For a provisional invoice the
+ * provisional line applies as written (`kind: 'final'` here); with no provisional line the final line's
+ * rule applies to the delivery month itself (offset 0, `kind: 'provisional'`): the price known when the
+ * provisional invoice is made.
  *   spot                    the price of the delivery date (the latest earlier one when none)
  *   first_n_business_days   the average of the prices of the first n publication days of the month
  *   month_average           the average of the prices of the month
@@ -41,7 +43,10 @@ function monthRange(month: string): { from: string; to: string } {
  */
 export async function qpPrice(
   tenant: Tenant,
-  condition: Pick<PricingCondition, 'metalReferenceId' | 'qpRule' | 'qpN' | 'qpOffset' | 'qpMonth'>,
+  condition: Pick<
+    PricingCondition,
+    'metalReferenceId' | 'qpRule' | 'qpN' | 'qpOffset' | 'qpMonth' | 'qpEvent'
+  >,
   context: { kind: 'provisional' | 'final'; deliveryDate: string | null; invoiceDate: string }
 ): Promise<QpPrice | null> {
   const anchor = context.deliveryDate ?? context.invoiceDate;
@@ -51,8 +56,13 @@ export async function qpPrice(
       ? { priceKg: amount(price.value), from: price.date, to: price.date, count: 1 }
       : null;
   }
+  // An event month is known once the event's date is recorded (qpMonth then holds event month + offset);
+  // until then there is no period to average. A provisional invoice that falls back on the final line
+  // uses the delivery month itself, as for any other rule.
+  const eventBased = Boolean(condition.qpEvent) && context.kind === 'final';
+  if (eventBased && !condition.qpMonth) return null;
   const month =
-    condition.qpRule === 'fixed_month' && condition.qpMonth
+    (eventBased || condition.qpRule === 'fixed_month') && condition.qpMonth
       ? condition.qpMonth
       : addMonths(
           anchor.slice(0, 7),
