@@ -8,7 +8,7 @@ import {
   DuplicateCodeError,
   DuplicateInternalNumberError,
   getMaterial,
-  listMaterials,
+  listMaterialRows,
   listTypicalAnalyses,
   materialInput,
   updateMaterial,
@@ -18,7 +18,7 @@ const api = new Hono<AppEnv>();
 
 api.get('/', async (c) => {
   const [materials, analyses] = await Promise.all([
-    listMaterials(c.var.tenant),
+    listMaterialRows(c.var.tenant),
     listTypicalAnalyses(c.var.tenant),
   ]);
   return c.json({

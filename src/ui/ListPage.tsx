@@ -5,6 +5,7 @@ import { FilterBar } from './FilterBar';
 import { DateField } from './FormTemplate';
 import {
   emptyFilters,
+  type FilterOption,
   filterListRows,
   listFiltersActive,
   newestFirst,
@@ -117,7 +118,7 @@ export interface ListSelect<Row> {
   /** The empty choice ("All contracts"). */
   allLabel: string;
   /** The value and label a row contributes; the options are the distinct ones of the rows. */
-  pick: (row: Row) => { value: string; label: string } | null;
+  pick: (row: Row) => FilterOption | readonly FilterOption[] | null;
 }
 
 /**
@@ -225,8 +226,8 @@ export function ListPage<Row>({
   rules: ListRules<Row>;
   selects: ListSelect<Row>[];
   search: { label: string; placeholder: string };
-  /** "Delivered": the date filters read "Delivered from" and "Delivered to". */
-  dateLabel: string;
+  /** "Delivered": the date filters read "Delivered from" and "Delivered to"; without it there are none. */
+  dateLabel?: string;
   caption: string;
   columns: Column<Row>[];
   rowKey: (row: Row) => string;
@@ -300,20 +301,24 @@ export function ListPage<Row>({
         active={page.active}
         onClear={page.clear}
       >
-        <DateField
-          key={`from-${page.cleared}`}
-          label={`${dateLabel} from`}
-          name="from"
-          defaultValue=""
-          onValueChange={(from) => page.setRange({ from })}
-        />
-        <DateField
-          key={`to-${page.cleared}`}
-          label={`${dateLabel} to`}
-          name="to"
-          defaultValue=""
-          onValueChange={(to) => page.setRange({ to })}
-        />
+        {dateLabel && (
+          <>
+            <DateField
+              key={`from-${page.cleared}`}
+              label={`${dateLabel} from`}
+              name="from"
+              defaultValue=""
+              onValueChange={(from) => page.setRange({ from })}
+            />
+            <DateField
+              key={`to-${page.cleared}`}
+              label={`${dateLabel} to`}
+              name="to"
+              defaultValue=""
+              onValueChange={(to) => page.setRange({ to })}
+            />
+          </>
+        )}
       </FilterBar>
 
       <div className="list-toolbar">

@@ -29,6 +29,17 @@ export async function listCompanies(tenant: Tenant): Promise<Company[]> {
   );
 }
 
+/** The Companies page rows: the company and when it was created (the list is newest first). */
+export async function listCompanyRows(
+  tenant: Tenant
+): Promise<(Company & { createdAt: string })[]> {
+  return tenant.db.query<Company & { createdAt: string }>(
+    `SELECT ${columns}, created_at AS "createdAt" FROM companies
+      WHERE organisation_id = $1 ORDER BY name`,
+    [tenant.organisationId]
+  );
+}
+
 export async function getCompany(tenant: Tenant, id: string): Promise<Company | null> {
   return tenant.db.first<Company>(
     `SELECT ${columns} FROM companies WHERE organisation_id = $1 AND id = $2`,

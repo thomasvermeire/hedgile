@@ -46,6 +46,7 @@ describe('/api/companies', () => {
       attachments: unknown[];
     };
     expect(list.companies.map((c) => c.name)).toContain('Acme Holding');
+    expect(list.companies.every((c) => 'createdAt' in c)).toBe(true);
     expect(list.attachments).toEqual([]);
   });
 

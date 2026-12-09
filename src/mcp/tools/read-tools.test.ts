@@ -149,7 +149,7 @@ describe('Claude read tools: process objects', () => {
     const byPartner = await h.callTool<{ partners: Item[]; contracts: Item[] }>(token, 'search', {
       query: 'glencore',
     });
-    expect(byPartner.data.partners[0]?.url).toMatch(/\/master-data\/vendors\?edit=bp_glencore/);
+    expect(byPartner.data.partners[0]?.url).toMatch(/\/master-data\/vendors\/bp_glencore/);
     expect(byPartner.data.contracts).toHaveLength(1);
     const byMaterial = await h.callTool<{ materials: Item[] }>(token, 'search', {
       query: 'M-0001',
@@ -162,7 +162,7 @@ describe('Claude read tools: master data and settings', () => {
   it('AC1: lists companies, materials, vendors and customers with urls', async () => {
     const companies = await h.callTool<PageOf>(token, 'list_companies');
     expect(companies.data.items.length).toBeGreaterThan(0);
-    expect(companies.data.items[0]!.url).toMatch(/\/master-data\/companies\?edit=/);
+    expect(companies.data.items[0]!.url).toMatch(/\/master-data\/companies\//);
 
     const materials = await h.callTool<PageOf<Item & { typicalAnalysis: unknown[] }>>(
       token,

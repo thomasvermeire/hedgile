@@ -102,4 +102,26 @@ describe('list view rules', () => {
       'Showing the 10 most recent of 12 matches'
     );
   });
+
+  it('AC1: a row can have several values for one filter (payable metals), and the options list each once', () => {
+    interface M {
+      name: string;
+      metals: string[];
+    }
+    const rows: M[] = [
+      { name: 'Hydroxide', metals: ['Ni', 'Co'] },
+      { name: 'Matte', metals: ['Ni'] },
+      { name: 'Scrap', metals: [] },
+    ];
+    const multi = {
+      searchText: (r: M) => [r.name],
+      selects: { payable: (r: M) => r.metals },
+      dateOf: () => '',
+    };
+    const f = { ...emptyFilters(['payable']), select: { payable: 'Co' } };
+    expect(filterListRows(rows, f, multi).map((r) => r.name)).toEqual(['Hydroxide']);
+    expect(
+      optionsFrom(rows, (r) => r.metals.map((m) => ({ value: m, label: m }))).map((o) => o.value)
+    ).toEqual(['Co', 'Ni']);
+  });
 });

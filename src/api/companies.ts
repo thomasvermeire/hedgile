@@ -4,7 +4,7 @@ import { companyInput } from '../master-data/companies.js';
 import {
   createCompany,
   getCompany,
-  listCompanies,
+  listCompanyRows,
   updateCompany,
 } from '../master-data/companies.server.js';
 import { notFound } from '../server/http.js';
@@ -17,7 +17,7 @@ const api = new Hono<AppEnv>();
 api.get('/', async (c) => {
   const tenant = c.var.tenant;
   const [companies, attachments] = await Promise.all([
-    listCompanies(tenant),
+    listCompanyRows(tenant),
     listAttachments(tenant, 'company'),
   ]);
   return c.json({

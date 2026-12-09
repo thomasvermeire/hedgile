@@ -3,7 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
-import { initialTab, RecordPage, type RecordTab } from './RecordPage';
+import { initialTab, RecordPage, fieldError, tabsWithErrors, type RecordTab } from './RecordPage';
 
 afterEach(cleanup);
 
@@ -96,5 +96,27 @@ describe('RecordPage', () => {
     expect(initialTab(tabs, 'pricing')).toBe('pricing');
     expect(initialTab(tabs, 'invoices')).toBe('details');
     expect(initialTab(tabs, null)).toBe('details');
+  });
+
+  it('AC7: maps each field error to the tab that holds the field, unknown fields to the first tab', () => {
+    const fields = { general: ['name', 'code'], address: ['country'], contact: ['contactEmail'] };
+    expect([...tabsWithErrors({ country: 'Use a two-letter country code' }, fields)]).toEqual([
+      'address',
+    ]);
+    expect(
+      [
+        ...tabsWithErrors({ name: 'Enter a name', contactEmail: 'Enter a valid email' }, fields),
+      ].sort()
+    ).toEqual(['contact', 'general']);
+    expect([...tabsWithErrors({ other: 'x' }, fields)]).toEqual(['general']);
+    expect(tabsWithErrors({ name: undefined }, fields).size).toBe(0);
+    // A row of a list field (typicalAnalysis.0.percentage) marks the tab of the list.
+    expect([
+      ...tabsWithErrors({ 'analysis.0.percentage': 'x' }, { ...fields, analysis: ['analysis'] }),
+    ]).toEqual(['analysis']);
+    expect(fieldError({ 'analysis.1.element': 'Enter an element' }, 'analysis')).toBe(
+      'Enter an element'
+    );
+    expect(fieldError({}, 'analysis')).toBeUndefined();
   });
 });

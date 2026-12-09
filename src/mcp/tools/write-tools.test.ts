@@ -147,7 +147,7 @@ describe('Claude write tools: under the user own name', () => {
       partner: { name: 'Acme Metals', country: 'ch' },
     });
     expect(created.isError, created.text).toBe(false);
-    expect(created.data.url).toMatch(/\/master-data\/customers\?edit=bp_/);
+    expect(created.data.url).toMatch(/\/master-data\/customers\/bp_/);
     const list = await call(s.t.app, s.t.env, 'GET', `/api/partners/${created.data.id}`, {
       cookie: s.cookie,
     });

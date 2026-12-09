@@ -23,6 +23,36 @@ export function initialTab(tabs: RecordTab[], asked?: string | null): string {
   return open.find((t) => t.id === asked)?.id ?? open[0]?.id ?? '';
 }
 
+/** The message of a field, or of the first row of a list field (`typicalAnalysis.0.percentage`). */
+export function fieldError(
+  errors: Partial<Record<string, string>>,
+  field: string
+): string | undefined {
+  return errors[field] ?? Object.entries(errors).find(([key]) => key.startsWith(`${field}.`))?.[1];
+}
+
+/**
+ * The tabs that hold a field with an error: `fieldsByTab` lists the form fields of each tab and
+ * `errors` is what the server answered per field (a row of a list is `field.0.part`, it belongs to
+ * `field`). A field no tab claims marks the first tab, so an
+ * error is never hidden.
+ */
+export function tabsWithErrors(
+  errors: Partial<Record<string, string>>,
+  fieldsByTab: Record<string, readonly string[]>
+): Set<string> {
+  const tabs = Object.keys(fieldsByTab);
+  const marked = new Set<string>();
+  for (const [field, message] of Object.entries(errors)) {
+    if (!message) continue;
+    const owner =
+      tabs.find((tab) => fieldsByTab[tab]?.some((f) => field === f || field.startsWith(`${f}.`))) ??
+      tabs[0];
+    if (owner) marked.add(owner);
+  }
+  return marked;
+}
+
 /**
  * One record (a contract, a material, a vendor ...) on a full-width page: header with breadcrumb,
  * title, status chip and the actions (Back to list, Cancel, Save), an optional summary strip and

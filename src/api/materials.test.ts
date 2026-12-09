@@ -22,7 +22,7 @@ describe('/api/materials', () => {
   it('creates, reads, edits and lists materials', async () => {
     const created = await call(t.app, t.env, 'POST', '/api/materials', {
       cookie,
-      body: { code: 'ni-1', name: 'Nickel 1', metal: 'Nickel' },
+      body: { code: 'ni-1', name: 'Nickel 1', metal: 'Nickel', payableMetals: ['Ni', 'Co'] },
     });
     expect(created.status).toBe(201);
     const { id } = (await created.json()) as { id: string };
@@ -30,14 +30,17 @@ describe('/api/materials', () => {
       (
         await call(t.app, t.env, 'PUT', `/api/materials/${id}`, {
           cookie,
-          body: { code: 'NI-1', name: 'Nickel one', metal: 'Nickel' },
+          body: { code: 'NI-1', name: 'Nickel one', metal: 'Nickel', payableMetals: ['Ni', 'Co'] },
         })
       ).status
     ).toBe(200);
     const list = (await (await call(t.app, t.env, 'GET', '/api/materials', { cookie })).json()) as {
       materials: { code: string; name: string }[];
     };
-    expect(list.materials).toMatchObject([{ code: 'NI-1', name: 'Nickel one' }]);
+    expect(list.materials).toMatchObject([
+      { code: 'NI-1', name: 'Nickel one', payableMetals: ['Ni', 'Co'] },
+    ]);
+    expect(list.materials[0]).toHaveProperty('createdAt');
     expect((await call(t.app, t.env, 'GET', `/api/materials/${id}`, { cookie })).status).toBe(200);
   });
 

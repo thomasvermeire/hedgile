@@ -18,9 +18,9 @@ export function urls(baseUrl: string) {
     lot: (direction: Side, id: string) => at(`/process/${sideSlug(direction)}/lots?lot=${enc(id)}`),
     analyses: () => at('/process/quality/analysis'),
     partner: (role: 'vendor' | 'customer', id: string) =>
-      at(`/master-data/${role === 'vendor' ? 'vendors' : 'customers'}?edit=${enc(id)}`),
-    material: (id: string) => at(`/master-data/materials?edit=${enc(id)}`),
-    company: (id: string) => at(`/master-data/companies?edit=${enc(id)}`),
+      at(`/master-data/${role === 'vendor' ? 'vendors' : 'customers'}/${enc(id)}`),
+    material: (id: string) => at(`/master-data/materials/${enc(id)}`),
+    company: (id: string) => at(`/master-data/companies/${enc(id)}`),
     metalReference: (referenceId: string) => at(`/market-data/metals/${enc(referenceId)}`),
     metalReport: (runId: string) => at(`/process/hedging/reporting?run=${enc(runId)}`),
     /** The page where the person checks what Claude read, attaches the PDF and confirms. */

@@ -75,20 +75,68 @@ export const routes: RouteObject[] = [
             ...page(() => import('../routes/master-data.companies')),
           },
           {
+            path: 'master-data/companies/new',
+            ...page(() => import('../routes/master-data.company')),
+          },
+          {
+            path: 'master-data/companies/:companyId',
+            ...page(() => import('../routes/master-data.company')),
+          },
+          {
             path: 'master-data/plants',
             ...page(() => import('../routes/master-data.plants')),
+          },
+          {
+            path: 'master-data/plants/new',
+            ...page(() => import('../routes/master-data.plant')),
+          },
+          {
+            path: 'master-data/plants/:plantId',
+            ...page(() => import('../routes/master-data.plant')),
+          },
+          {
+            path: 'master-data/plants/:plantId/locations/new',
+            ...page(() => import('../routes/master-data.plant-location')),
+          },
+          {
+            path: 'master-data/plants/:plantId/locations/:locationId',
+            ...page(() => import('../routes/master-data.plant-location')),
           },
           {
             path: 'master-data/materials',
             ...page(() => import('../routes/master-data.materials')),
           },
           {
+            path: 'master-data/materials/new',
+            ...page(() => import('../routes/master-data.material')),
+          },
+          {
+            path: 'master-data/materials/:materialId',
+            ...page(() => import('../routes/master-data.material')),
+          },
+          {
             path: 'master-data/vendors',
             ...page(() => import('../routes/master-data.vendors')),
           },
           {
+            path: 'master-data/vendors/new',
+            ...page(() => import('../routes/master-data.vendor')),
+          },
+          {
+            path: 'master-data/vendors/:partnerId',
+            ...page(() => import('../routes/master-data.vendor')),
+          },
+          {
             path: 'master-data/customers',
             ...page(() => import('../routes/master-data.customers')),
+          },
+          {
+            path: 'master-data/customers/new',
+            ...page(() => import('../routes/master-data.customer')),
+          },
+          {
+            path: 'master-data/customers/:partnerId',
+            ...page(() => import('../routes/master-data.customer')),
           },
           {
             path: 'market-data/metals/:referenceId',
