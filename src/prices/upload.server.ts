@@ -38,7 +38,7 @@ interface Column {
   reference: PriceReference;
   calendar: PublicationCalendar | null;
   /** The prices the reference already has, by date. */
-  existing: Map<string, { kg: string; sourceType: SourceType }>;
+  existing: Map<string, { kg: string; sourceType: SourceType; adjusted: boolean }>;
 }
 
 function isPublicationDate(calendar: PublicationCalendar | null, date: string): boolean {
@@ -123,12 +123,20 @@ async function resolveColumns(
     } else {
       const existing = new Map(
         (
-          await tenant.db.query<{ date: string; kg: string; sourceType: SourceType }>(
-            `SELECT price_date AS date, value::text AS kg, source_type AS "sourceType"
+          await tenant.db.query<{
+            date: string;
+            kg: string;
+            sourceType: SourceType;
+            adjusted: boolean;
+          }>(
+            `SELECT price_date AS date, value::text AS kg, source_type AS "sourceType",
+                    (original_value IS NOT NULL) AS adjusted
                FROM prices WHERE organisation_id = $1 AND metal_reference_id = $2`,
             [tenant.organisationId, match.id]
           )
-        ).map((r) => [r.date, { kg: r.kg, sourceType: r.sourceType }] as const)
+        ).map(
+          (r) => [r.date, { kg: r.kg, sourceType: r.sourceType, adjusted: r.adjusted }] as const
+        )
       );
       columns.push({
         index,
@@ -209,7 +217,11 @@ export async function uploadPrices(
       } else if (column.existing.has(date)) {
         // A date that already has a price is never overwritten: the same price is kept as it is,
         // a different one is listed for the user to decide.
-        const current = column.existing.get(date) as { kg: string; sourceType: SourceType };
+        const current = column.existing.get(date) as {
+          kg: string;
+          sourceType: SourceType;
+          adjusted: boolean;
+        };
         if (equals(amount(current.kg), amount(priceToKg(value, column.reference.unit)))) kept++;
         else {
           conflicts.push({
@@ -218,6 +230,7 @@ export async function uploadPrices(
             line: row.line,
             existing: priceFromKg(current.kg, column.reference.unit),
             existingSource: current.sourceType,
+            existingAdjusted: current.adjusted,
             incoming: value,
           });
         }

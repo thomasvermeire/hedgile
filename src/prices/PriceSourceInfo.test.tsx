@@ -22,7 +22,7 @@ describe('AC3 source and last update', () => {
       'href',
       '/attachments/att_1'
     );
-    expect(screen.getByText('2026-12-08 09:30 UTC')).toBeInTheDocument();
+    expect(screen.getByText(/^08 Dec 2026, \d\d:\d\d$/)).toBeInTheDocument();
   });
 
   it('AC3: a manual entry shows Manual and no file link', () => {
@@ -36,7 +36,7 @@ describe('AC3 source and last update', () => {
         }}
       />
     );
-    expect(screen.getByText('Manual')).toBeInTheDocument();
+    expect(screen.getByText('Source: Manual')).toBeInTheDocument();
     expect(screen.queryByRole('link')).toBeNull();
   });
 
@@ -57,6 +57,6 @@ describe('AC3 source and last update', () => {
 
   it('AC3: says so when nothing was ever written', () => {
     render(<PriceSourceInfo source={null} />);
-    expect(screen.getByText('none yet')).toBeInTheDocument();
+    expect(screen.getByText('Last update none yet')).toBeInTheDocument();
   });
 });

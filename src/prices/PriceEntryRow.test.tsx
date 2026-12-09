@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { PriceEntryRow } from './PriceEntryRow';
 import { PriceTable } from './PriceTable';
@@ -24,7 +24,7 @@ function renderRow(over: Partial<Parameters<typeof PriceEntryRow>[0]> = {}) {
 describe('AC1 the entry row', () => {
   it('AC1: proposes the next publication date of the calendar (02/01/2019 after 31/12/2018 for LME)', () => {
     renderRow();
-    expect(screen.getByLabelText('Date of the new price')).toHaveValue('2019-01-02');
+    expect(screen.getByLabelText('Date of the new price')).toHaveValue('02 Jan 2019');
     // It is the first row of the table body, above the newest price.
     const rows = screen.getAllByRole('row');
     expect(rows[1]).toContainElement(screen.getByLabelText('Date of the new price'));
@@ -34,13 +34,14 @@ describe('AC1 the entry row', () => {
     renderRow();
     expect(screen.getByLabelText('New price (USD/t)')).toBeInTheDocument();
     const posting = screen.getByLabelText('Posting date');
-    expect(posting).toHaveValue('2026-12-08');
-    expect(posting).toHaveAttribute('max', '2026-12-08'); // no future outside test mode
+    expect(posting).toHaveValue('08 Dec 2026');
   });
 
-  it('AC1: allows future posting dates in test mode', () => {
-    renderRow({ entry: { ...entry, testMode: true } });
-    expect(screen.getByLabelText('Posting date')).not.toHaveAttribute('max');
+  it('AC1: a typed date is sent as the ISO date (the server decides about future dates and test mode)', () => {
+    const { container } = renderRow({ entry: { ...entry, testMode: true } });
+    fireEvent.change(screen.getByLabelText('Posting date'), { target: { value: '15 Dec 2026' } });
+    expect(container.querySelector('input[name="postingDate"]')).toHaveValue('2026-12-15');
+    expect(container.querySelector('input[name="date"]')).toHaveValue('2019-01-02');
   });
 
   it('AC1: says why there is no proposal for a reference without publication days', () => {

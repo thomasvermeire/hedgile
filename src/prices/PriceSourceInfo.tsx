@@ -1,11 +1,14 @@
 import { sourceTypeLabels } from '../markets/markets';
+import { formatDate } from '../ui/format';
 import type { PriceSource } from './types';
 
+/** "09 Dec 2026, 13:08" in the user's time zone; anything that is not a time comes back unchanged. */
 function when(iso: string): string {
   const date = new Date(iso);
-  return Number.isNaN(date.getTime())
-    ? iso
-    : `${date.toISOString().replace('T', ' ').slice(0, 16)} UTC`;
+  if (Number.isNaN(date.getTime())) return iso;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return `${formatDate(day)}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 /**
@@ -15,40 +18,32 @@ function when(iso: string): string {
 export function PriceSourceInfo({ source }: { source: PriceSource | null }) {
   if (!source) {
     return (
-      <dl className="price-source" aria-label="Source and last update">
-        <div>
-          <dt>Last update</dt>
-          <dd>none yet</dd>
-        </div>
-      </dl>
+      <p className="mp-source" aria-label="Source and last update">
+        Last update none yet
+      </p>
     );
   }
   return (
-    <dl className="price-source" aria-label="Source and last update">
-      <div>
-        <dt>Source</dt>
-        <dd>
-          {sourceTypeLabels[source.type]}
-          {source.type === 'upload' && source.fileName ? (
-            <>
-              {' · '}
-              {source.attachmentId ? (
-                <a href={`/attachments/${encodeURIComponent(source.attachmentId)}`}>
-                  {source.fileName}
-                </a>
-              ) : (
-                source.fileName
-              )}
-            </>
-          ) : null}
-        </dd>
-      </div>
-      <div>
-        <dt>Last update</dt>
-        <dd>
-          <time dateTime={source.updatedAt}>{when(source.updatedAt)}</time>
-        </dd>
-      </div>
-    </dl>
+    <p className="mp-source" aria-label="Source and last update">
+      <span>
+        Source: {sourceTypeLabels[source.type]}
+        {source.type === 'upload' && source.fileName ? (
+          <>
+            {' · '}
+            {source.attachmentId ? (
+              <a href={`/attachments/${encodeURIComponent(source.attachmentId)}`}>
+                {source.fileName}
+              </a>
+            ) : (
+              source.fileName
+            )}
+          </>
+        ) : null}
+      </span>
+      <br />
+      <span>
+        Last update <time dateTime={source.updatedAt}>{when(source.updatedAt)}</time>
+      </span>
+    </p>
   );
 }

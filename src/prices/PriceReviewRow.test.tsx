@@ -17,6 +17,8 @@ function row(date: string, value: string, review: PriceRow['review'] = null): Pr
     postingDate: '2026-12-08',
     systemDate: '2026-12-08T10:00:00.000Z',
     review,
+    enteredBy: null,
+    adjustment: null,
   };
 }
 

@@ -17,6 +17,7 @@ import { provenanceStatement } from '../provenance/provenance.server.js';
 import { snapshotAfterPrices } from '../snapshots/snapshots.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import { amount, equals } from '../units/decimal.js';
+import type { SourceType } from '../markets/markets.js';
 import type { Unit } from '../units/units.js';
 import { explanationPrompt } from './outliers.js';
 import { priceFromKg, priceToKg, priceUnitLabel, priceValueSchema } from './price-units.js';
@@ -44,6 +45,7 @@ interface FlaggedRow {
   thresholdPct: string;
   explanation: string | null;
   explanationSource: 'rules' | 'laimon' | null;
+  sourceType: SourceType;
 }
 
 async function flaggedPrice(tenant: Tenant, priceId: string): Promise<FlaggedRow | null> {
@@ -52,7 +54,8 @@ async function flaggedPrice(tenant: Tenant, priceId: string): Promise<FlaggedRow
             r.price_unit AS unit, p.price_date AS date, p.value::text AS "valueKg",
             p.review_previous_date AS "previousDate", p.review_previous_value::text AS "previousKg",
             p.review_deviation_pct AS "deviationPct", p.review_threshold_pct AS "thresholdPct",
-            p.review_explanation AS explanation, p.review_explanation_source AS "explanationSource"
+            p.review_explanation AS explanation, p.review_explanation_source AS "explanationSource",
+            p.source_type AS "sourceType"
        FROM prices p JOIN metal_references r ON r.id = p.metal_reference_id
       WHERE p.organisation_id = $1 AND p.id = $2 AND p.review_status = 'flagged'`,
     [tenant.organisationId, priceId]
@@ -190,13 +193,16 @@ export async function correctPrice(
   }
   await tenant.db.batch([
     sql(
-      `UPDATE prices SET value = $3, review_status = 'corrected', reviewed_by = $4, reviewed_at = $5
+      `UPDATE prices SET value = $3, review_status = 'corrected', reviewed_by = $4, reviewed_at = $5,
+                         original_value = $6, adjusted_by = $4, adjusted_at = $5
         WHERE organisation_id = $1 AND id = $2 AND review_status = 'flagged'`,
       tenant.organisationId,
       priceId,
       valueKg,
       tenant.userId,
-      now.toISOString()
+      now.toISOString(),
+      // the value the file had, kept for the "Adjusted" mark; a price typed by hand stays "Manual"
+      row.sourceType !== 'manual' ? row.valueKg : null
     ),
     provenanceStatement(tenant, {
       objectType: 'price',

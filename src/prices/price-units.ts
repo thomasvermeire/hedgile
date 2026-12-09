@@ -3,7 +3,7 @@
  * Browser-safe and pure: exact decimals, rounded only at the end, only for display.
  */
 import { z } from 'zod';
-import { amount, div, mul, roundTo, toDecimalString, type Amount } from '../units/decimal';
+import { amount, div, mul, roundTo, sub, toDecimalString, type Amount } from '../units/decimal';
 import { unitsPerKg, type Unit } from '../units/units';
 
 /** Decimals a price is shown (and uploaded, downloaded) with, per unit. */
@@ -47,6 +47,23 @@ export function trend(current: string, previous: string | null): Trend {
   if (left > right) return 'up';
   if (left < right) return 'down';
   return 'same';
+}
+
+/**
+ * The size of the change between two prices as shown (`value` and `previous` in the unit), without
+ * sign, with the decimals the prices have: 14.2882 after 14.0614 is "0.2268".
+ */
+export function priceDifference(value: string, previous: string): string {
+  const places = (value.split('.')[1] ?? '').length;
+  const diff = sub(amount(value), amount(previous));
+  const size = diff.num < 0n ? sub(amount('0'), diff) : diff;
+  return toDecimalString(roundTo(size, places), places);
+}
+
+/** A reference name such as "Metal Bulletin Low Grade Low (MBLL)" as its title and its code. */
+export function splitReferenceName(name: string): { title: string; code: string | null } {
+  const m = /^(.*\S)\s+\(([^()]+)\)$/.exec(name);
+  return m ? { title: m[1] as string, code: m[2] as string } : { title: name, code: null };
 }
 
 /** What a person types as a price in `unit`: a positive decimal with at most the unit's decimals. */
