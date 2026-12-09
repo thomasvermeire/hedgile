@@ -210,18 +210,16 @@ describe('Contract record page', () => {
     expect(within(details).getByText('Share paid on the provisional invoice')).toBeInTheDocument();
   });
 
-  it('AC3: on a new contract the overview tabs are locked with a note until it is saved', () => {
+  it('AC3: on a new contract the activity sections are not shown, a note says how many open after saving', () => {
     renderNew();
-    const locked = overviewTabs.filter((t) => t.id !== 'overview').map((t) => t.label);
-    for (const label of locked) expect(tab(label)).toBeDisabled();
-    expect(
-      screen.getByText(
-        'Deliveries, invoices, hedging lines, waterfall and documents open once the contract is saved.'
-      )
-    ).toBeInTheDocument();
+    expect(screen.queryByRole('tablist', { name: 'Contract activity' })).toBeNull();
+    for (const t of overviewTabs) {
+      expect(screen.queryByRole('tab', { name: new RegExp(`^${t.label}`) })).toBeNull();
+    }
+    expect(screen.getByText(`${overviewTabs.length} more after saving`)).toBeInTheDocument();
   });
 
-  it('AC3: on a saved contract the edit tabs sit beside the overview tabs, all open', () => {
+  it('AC3: on a saved contract the edit tabs come first, then Overview and the pinned sections', () => {
     renderSaved();
     const names = screen.getAllByRole('tab').map((t) => t.textContent);
     expect(names).toEqual([
@@ -229,10 +227,13 @@ describe('Contract record page', () => {
       'Item and quality',
       'Pricing conditions',
       'Charges and limits',
-      ...overviewTabs.map((t) => t.label),
+      'Overview',
+      'Deliveries and lots',
+      'Invoices',
     ]);
     for (const t of screen.getAllByRole('tab')) expect(t).toBeEnabled();
-    expect(screen.queryByText(/open once the contract is saved/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'More' })).toBeInTheDocument();
+    expect(screen.queryByText(/more after saving/)).toBeNull();
   });
 
   it('AC3: the Item and quality tab has the Item card and the quality table with its hint', async () => {

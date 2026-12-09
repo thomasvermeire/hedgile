@@ -15,10 +15,11 @@ import { ProvenanceValue } from '../ui/ProvenanceValue';
 import { WaterfallTab } from '../snapshots/WaterfallTab';
 import { StatusChip } from '../ui/DataTable';
 import { formatNumber } from '../ui/format';
-import { RecordPage, type RecordTab } from '../ui/RecordPage';
+import { RecordPage } from '../ui/RecordPage';
 import { useTestMode } from '../deliveries/ProcessPages';
 import { directionLabels } from './contracts';
 import { useContractForm, type ContractPickers } from './ContractForm';
+import { ContractTabBar } from './ContractTabBar';
 import { formTabs, tabsWithErrors } from './form-view';
 import { overviewTabs, type ContractOverview, type OverviewTabId } from './overview';
 
@@ -441,8 +442,6 @@ function DocumentsTab({ o }: { o: ContractOverview }) {
 }
 
 const FORM_ID = 'contract-form';
-const LOCKED_NOTE =
-  'Deliveries, invoices, hedging lines, waterfall and documents open once the contract is saved.';
 
 type Errors = Partial<Record<string, string>>;
 
@@ -495,7 +494,6 @@ export function NewContractPage({
     contractValue: 'After save',
   });
   const [tab, setTab] = useTabOnErrors(errors);
-  const locked: RecordTab[] = overviewTabs.map((t) => ({ id: t.id, label: t.label, locked: true }));
   return (
     <Form method="post" id={FORM_ID} noValidate>
       <RecordPage
@@ -506,10 +504,12 @@ export function NewContractPage({
         formId={FORM_ID}
         saveLabel="Create contract"
         summary={form.summary}
-        tabs={[...form.tabs, ...locked]}
+        tabs={form.tabs}
         activeTab={tab}
         onTabChange={setTab}
-        lockedNote={LOCKED_NOTE}
+        tabBar={
+          <ContractTabBar formTabs={form.tabs} current={tab} onSelect={setTab} saved={false} />
+        }
         hasErrors={form.hasErrors}
         panel={(id) => form.panel(id)}
       />
@@ -575,6 +575,7 @@ export function ContractOverviewPage({
         tabs={[...form.tabs, ...overviewTabs.map((t) => ({ id: t.id, label: t.label }))]}
         activeTab={tab}
         onTabChange={setTab}
+        tabBar={<ContractTabBar formTabs={form.tabs} current={tab} onSelect={setTab} saved />}
         hasErrors={form.hasErrors}
         panel={(id) => form.panel(id) ?? panels[id as OverviewTabId]}
       />
