@@ -13,8 +13,4 @@ export interface SessionInfo {
   laimonEnabled: boolean;
 }
 
-/** The body of GET /api/session/home: the counts on the home page. */
-export interface HomeCounts {
-  companies: number;
-  materials: number;
-}
+export type { HomeCounts, HomeSummary } from '../home/home';

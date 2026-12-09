@@ -219,6 +219,7 @@ import {
 import { draftMemo, getPipeline } from '../strategic/memo.server';
 import { listEligibleLots, StrategicInputError } from '../strategic/eligible.server';
 import { makeLot } from '../strategic/test-support';
+import { getHomeSummary } from '../home/home.server';
 import { listAccess, revokeInvitation, setDisabled } from '../access/access.server';
 import { listRecentChanges } from '../access/changes.server';
 import { sql } from '../db/client';
@@ -1173,6 +1174,24 @@ describe('AC6 organisation isolation', () => {
       resetDemoData(other, { userId: 'u_r', email: 'r@x.test' }, createTestR2())
     ).rejects.toBeInstanceOf(NotDemoOrganisationError);
     expect(await getAttachment(hedgile, 'att_h2')).not.toBeNull();
+  });
+  it("AC8 the home summary holds only the signed-in organisation: another organisation sees none of Hedgile's figures", async () => {
+    const ownSummary = await getHomeSummary(hedgile);
+    expect(ownSummary.counts.companies).toBe(1);
+    expect(ownSummary.prices.length).toBeGreaterThan(0);
+    expect(ownSummary.waiting.find((w) => w.key === 'drafts')?.count).toBe(1);
+    expect(ownSummary.activity?.length).toBeGreaterThan(0);
+
+    const empty = await getHomeSummary(other);
+    expect(empty.counts).toEqual({ companies: 0, materials: 0, customers: 0, vendors: 0 });
+    expect(empty.setup.filter((s) => s.done)).toEqual([]);
+    expect(empty.waiting.map((w) => w.count)).toEqual([0, 0, 0]);
+    expect(empty.prices).toEqual([]);
+    expect(empty.hedging).toEqual([]);
+    expect(empty.contracts).toEqual({ purchase: 0, sales: 0, next: [] });
+    // Its activity is its own: none of Hedgile's audit rows (the demo reset) show.
+    expect(empty.activity?.some((a) => a.action === 'demo.reset')).toBe(false);
+    expect(JSON.stringify(empty)).not.toContain('Hedgile');
   });
   it('AC6 Claude connector: every tool has an isolation probe (run in src/mcp/tools/isolation.test.ts)', () => {
     const probes = toolProbes({
