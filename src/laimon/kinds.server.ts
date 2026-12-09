@@ -45,7 +45,25 @@ function documentKind(info: ExtractionKindInfo, what: string): ExtractionKind {
   };
 }
 
-export const purchaseContractKind = documentKind(purchaseContractKindInfo, 'purchase contract');
+/**
+ * How a purchase contract is read (returned by list_document_kinds). The line formats are the ones of
+ * `contract-draft.ts`; the conventions below are the owner's.
+ */
+export const CONTRACT_READING_RULES = [
+  'Reading conventions: every value is read from the document; the examples in these rules show the format only and are never copied.',
+  'Our contract number (ourReference) is the buyer\u2019s reference (printed as YOUR REFERENCE NO); their reference (theirReference) is the seller\u2019s own number (printed as SALES CONTRACT NO). Keep them apart.',
+  'Dates are ISO (YYYY-MM-DD), months YYYY-MM. When the document gives a delivery month only, the delivery date is the 15th of that month. The end date is the latest date in the contract (usually the end of the last quotational period).',
+  'Quantity (quantity: number and unit, e.g. "355 mt") with its basis: wet_product (WMT), dry_product (DMT) or contained_metal (then give the element in quantityBasisElement). tolerancePct is the plus/minus tolerance as a number; toleranceOption says who may use it (buyer or seller).',
+  'provisionalPct is the share paid on the provisional invoice as a number; paymentDaysProvisional and paymentDaysFinal are whole days.',
+  'charges: one line per charge, "name | unit cost | unit basis | currency", numbers plain (no thousands separators); the unit cost is negative when it is deducted from the value, e.g. "Treatment | -35 | WMT | USD".',
+  'pricingLines: one line per pricing line, "reference | kind | payable % | QP rule | n days | M+ | month or event". reference is the metal reference as the contract names it; kind is final or provisional; QP rule is spot, first_n_business_days, month_average or fixed_month; leave n days, M+ and the last part empty when they do not apply; the last part is a month (YYYY-MM) or an event (holding_title_certificate or delivery). Give a final line for each metal; a provisional line only when the contract has one.',
+  'contractualAnalysis: one line per element the contract limits, "element | min % | max %" (leave a limit empty when there is none); moisture is H2O.',
+].join(' ');
+
+export const purchaseContractKind: ExtractionKind = {
+  ...documentKind(purchaseContractKindInfo, 'purchase contract'),
+  instructions: `Read the purchase contract. ${DOCUMENT_RULES} ${CONTRACT_READING_RULES}`,
+};
 export const proformaInvoiceKind = documentKind(proformaInvoiceKindInfo, 'proforma invoice');
 export const certificateOfInspectionKind = documentKind(
   certificateOfInspectionKindInfo,

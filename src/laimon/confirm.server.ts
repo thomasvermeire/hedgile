@@ -15,11 +15,19 @@ import { createInvoice, getInvoice } from '../invoices/invoices.server.js';
 import { invoiceInput } from '../invoices/invoices.js';
 import { referencesFromDraft } from '../linking/draft-references.js';
 import { proposeLinks } from '../linking/linking.server.js';
+import { defaultQualityFromTypicalAnalysis } from '../master-data/materials.server.js';
+import { getReference } from '../master-data/references.server.js';
 import { getPartner } from '../partners/partners.server.js';
 import { parseCoaLots } from '../quality/coa-lots.js';
 import { registerCertificate } from '../quality/certificate-intake.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import { claimDraft, finishDraft, releaseDraft, type ClaimedDraft } from './drafts.server.js';
+import {
+  chargeCodes,
+  elementSymbol,
+  finalLineMessage,
+  metalsWithoutFinal,
+} from './contract-draft.js';
 import { matchPartner } from './partner-match.server.js';
 
 export interface Confirmed {
@@ -73,6 +81,106 @@ async function confirmWith(
   return { ...done.confirmed, details: done.details };
 }
 
+/** Each metal of the pricing lines needs a final line; a provisional line is optional. */
+async function requireFinalLines(tenant: Tenant, pricing: unknown): Promise<void> {
+  const lines = Array.isArray(pricing) ? (pricing as Record<string, unknown>[]) : [];
+  const rows: { metal: string; kind: string }[] = [];
+  for (const line of lines) {
+    const reference =
+      typeof line.metalReferenceId === 'string'
+        ? await getReference(tenant, line.metalReferenceId)
+        : null;
+    // An unknown reference is reported by the contract module on its own line.
+    if (reference) {
+      rows.push({
+        metal: reference.metal,
+        kind: line.kind === 'provisional' ? 'provisional' : 'final',
+      });
+    }
+  }
+  const missing = metalsWithoutFinal(rows);
+  if (missing.length > 0) throw new FieldInputError('items.0.pricing', finalLineMessage(missing));
+}
+
+/**
+ * The charge lines of the form (name, unit cost, unit basis, currency) as the contract stores charges
+ * today: a code, a description and a positive amount per WMT that is deducted. A negative unit cost is
+ * a deduction; a positive one (an addition), another basis and another currency are not stored yet and
+ * are refused on their line instead of being stored wrongly.
+ */
+function chargesToContract(raw: unknown, currency: string) {
+  const lines = Array.isArray(raw) ? (raw as Record<string, unknown>[]) : [];
+  const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const codes = chargeCodes(lines.map((l) => text(l.name)));
+  return lines.map((line, n) => {
+    const name = text(line.name);
+    const cost = text(line.unitCost);
+    const basis = text(line.unitBasis).toUpperCase() || 'WMT';
+    const lineCurrency = text(line.currency).toUpperCase();
+    if (!name) throw new FieldInputError(`charges.${n}.name`, 'Enter the name of the charge');
+    if (!/^-?\d+(\.\d+)?$/.test(cost)) {
+      throw new FieldInputError(`charges.${n}.unitCost`, 'Enter the unit cost as a number');
+    }
+    if (Number(cost) > 0) {
+      throw new FieldInputError(
+        `charges.${n}.unitCost`,
+        'Charges are stored as deductions: enter the unit cost as a negative number'
+      );
+    }
+    if (basis !== 'WMT') {
+      throw new FieldInputError(`charges.${n}.unitBasis`, 'Only charges per WMT are stored today');
+    }
+    if (lineCurrency && currency && lineCurrency !== currency) {
+      throw new FieldInputError(
+        `charges.${n}.currency`,
+        `Charges are in the contract currency (${currency}) today`
+      );
+    }
+    return { code: codes[n], description: name, amountPerWmt: cost.replace(/^-/, '') };
+  });
+}
+
+/** The material's typical analysis with the contract's min / max laid over it (the typical value stays). */
+async function qualityWithLimits(tenant: Tenant, materialId: unknown, analysis: unknown[]) {
+  const typical =
+    typeof materialId === 'string'
+      ? ((await defaultQualityFromTypicalAnalysis(tenant, materialId))?.lines ?? [])
+      : [];
+  const limits = new Map<string, { min: string; max: string }>();
+  for (const row of analysis as Record<string, unknown>[]) {
+    const element = typeof row.element === 'string' ? elementSymbol(row.element) : '';
+    if (!element) continue;
+    if (limits.has(element)) {
+      throw new FieldInputError(
+        'analysis',
+        `${element} has more than one analysis line: one per element`
+      );
+    }
+    limits.set(element, {
+      min: typeof row.min === 'string' ? row.min : '',
+      max: typeof row.max === 'string' ? row.max : '',
+    });
+  }
+  const lines = typical.map((line) => {
+    const limit = limits.get(line.element);
+    limits.delete(line.element);
+    return limit
+      ? { ...line, minPct: limit.min || null, maxPct: limit.max || null }
+      : { ...line, minPct: null, maxPct: null };
+  });
+  // An element with limits but no typical value: its typical value is not known, the nearer limit stands in
+  for (const [element, limit] of limits) {
+    lines.push({
+      element,
+      percentage: limit.min || limit.max || '0',
+      basis: element === 'H2O' ? 'NWW' : 'NDW',
+      minPct: limit.min || null,
+      maxPct: limit.max || null,
+    });
+  }
+  return lines;
+}
+
 /** A purchase contract: the vendor is a partner of the organisation, checked against what Laimon matched. */
 export function confirmContractDraft(
   tenant: Tenant,
@@ -89,10 +197,30 @@ export function confirmContractDraft(
     }
     const vendor = draft.fields.vendor?.value;
     const match = vendor ? await matchPartner(tenant, 'vendor', { name: vendor }) : null;
+    const read = (name: string): string | null => draft.fields[name]?.value?.trim() || null;
+    const { analysis, charges, ...rest } = entered;
+    const currency = typeof rest.currency === 'string' ? rest.currency.toUpperCase() : '';
+    const items = Array.isArray(rest.items) ? rest.items : [];
+    const first = (items[0] ?? {}) as Record<string, unknown>;
+    await requireFinalLines(tenant, first.pricing);
     const input = {
-      ...entered,
+      ...rest,
       direction: 'purchase',
-      externalNumber: entered.externalNumber ?? draft.fields.contractNumber?.value ?? null,
+      ourReference: rest.ourReference ?? read('ourReference') ?? null,
+      externalNumber:
+        rest.externalNumber ??
+        read('theirReference') ??
+        (read('ourReference') ? null : read('contractNumber')),
+      charges: chargesToContract(charges, currency),
+      items: [
+        {
+          ...first,
+          ...(Array.isArray(analysis) && analysis.length > 0
+            ? { quality: await qualityWithLimits(tenant, first.materialId, analysis) }
+            : {}),
+        },
+        ...items.slice(1),
+      ],
     };
     const id = await createContract(tenant, input, postingDate);
     return {
@@ -103,7 +231,18 @@ export function confirmContractDraft(
         created: [{ objectType: 'contract', objectId: id }],
       },
       details: {
-        changedFields: changedFields(draft, input, { externalNumber: 'contractNumber' }),
+        changedFields: changedFields(draft, input, {
+          ourReference: 'ourReference',
+          externalNumber: draft.fields.theirReference ? 'theirReference' : 'contractNumber',
+          startDate: 'startDate',
+          endDate: 'endDate',
+          deliveryDate: 'deliveryDate',
+          expectedDeliveryMonth: 'expectedDeliveryMonth',
+          expectedShipmentMonth: 'expectedShipmentMonth',
+          provisionalPct: 'provisionalPct',
+          paymentDaysProvisional: 'paymentDaysProvisional',
+          paymentDaysFinal: 'paymentDaysFinal',
+        }),
         partner: {
           chosenPartnerId: partner.id,
           matched: match?.status ?? null,

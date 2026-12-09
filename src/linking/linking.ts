@@ -41,6 +41,8 @@ export interface ContractRef {
   id: string;
   number: string;
   externalNumber: string | null;
+  /** Our contract number (the buyer's reference on a purchase), when it is set. */
+  ourReference?: string | null;
   counterpartyReference: string | null;
   partnerId: string;
   partnerName: string;

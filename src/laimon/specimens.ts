@@ -22,20 +22,50 @@ const lotLines = Array.from({ length: 20 }, (_, i) => {
   return `Lot ${n}: Ni 38.26%; Co 2.39%; Fe 0.40%; Cu 0.05%; Zn 0.10%`;
 }).join('\n');
 
+/** Shipping and handling -80 and treatment -35 USD per WMT (deducted, so negative). */
+const glencoreCharges = [
+  'Shipping and handling | -80 | WMT | USD',
+  'Treatment | -35 | WMT | USD',
+].join('\n');
+
+/**
+ * Four pricing lines, Ni and Co, provisional and final. The payable percentages (Ni 70, Co 46) and the
+ * final QP rules (first 10 / first 4 business days of M+1) are the ones the contract fixtures hold
+ * (`createSpecimen`); the repo has no provisional terms, so the provisional lines use the same rules
+ * on the delivery month itself (M), which is how the three-way match prices a provisional invoice.
+ */
+const glencorePricing = [
+  'LME Nickel Cash Settlement | provisional | 70 | first_n_business_days | 10 | 0 |',
+  'LME Nickel Cash Settlement | final | 70 | first_n_business_days | 10 | 1 |',
+  'Metal Bulletin Low Grade Low (MBLL) | provisional | 46 | first_n_business_days | 4 | 0 |',
+  'Metal Bulletin Low Grade Low (MBLL) | final | 46 | first_n_business_days | 4 | 1 |',
+].join('\n');
+
 export const specimens: Specimen[] = [
   {
     id: 'Contract P118317',
     kindId: 'purchase_contract',
     reference: {
       contractNumber: 'P118317',
+      ourReference: 'P118317',
+      theirReference: '54917731',
       vendor: 'Glencore International AG',
       // From the workbook, sheet PO, the "Contract Creation" line of P118317.
       contractDate: '2018-11-18',
       material: 'Intermediate Product of Nickel Metallurgy',
-      quantity: '1,643,518.52 kg',
       currency: 'USD',
       pricingPeriod: '2018-12-03 to 2018-12-14',
-      deliveryPeriod: '2018-12-13',
+      // The contract terms the owner gave for the Glencore specimen (story "purchase contract draft").
+      startDate: '2018-11-18',
+      endDate: '2019-04-30',
+      deliveryDate: '2018-12-15',
+      quantity: '355 mt',
+      quantityBasis: 'contained_metal',
+      quantityBasisElement: 'Ni',
+      tolerancePct: '20',
+      provisionalPct: '90',
+      charges: glencoreCharges,
+      pricingLines: glencorePricing,
     },
   },
   {
@@ -88,6 +118,9 @@ export const specimens: Specimen[] = [
 export const fixtures: Record<string, Record<string, string | null>> = {
   purchase_contract: {
     contractNumber: 'P118317',
+    // P118317 is OUR number (the buyer's YOUR REFERENCE NO), 54917731 the seller's SALES CONTRACT NO.
+    ourReference: 'P118317',
+    theirReference: '54917731',
     // Sheet PO of the owner's workbook, contract P118317 (Contract Creation line, material M-0001
     // in sheet Materials). The workbook has no buyer, payment terms or incoterm: those stay empty.
     // The vendor address is not in the workbook (it is the vendor's address as printed on the contract).
@@ -96,14 +129,30 @@ export const fixtures: Record<string, Record<string, string | null>> = {
     vendorAddress: 'Baarermattstrasse 3, CH-6340 Baar',
     buyer: null,
     material: 'Intermediate Product of Nickel Metallurgy',
-    quantity: '1,643,518.52 kg',
+    quantity: '355 mt',
     priceBasis:
       'Nickel: LME Daily Cash Settlement, average; Cobalt: Metal Bulletin Low Grade Low (MBLL), average',
     pricingPeriod: '2018-12-03 to 2018-12-14',
     currency: 'USD',
     paymentTerms: null,
     incoterm: null,
-    deliveryPeriod: '2018-12-13',
+    deliveryPeriod: 'December 2018',
+    startDate: '2018-11-18',
+    endDate: '2019-04-30',
+    deliveryDate: '2018-12-15',
+    expectedDeliveryMonth: '2018-12',
+    expectedShipmentMonth: null,
+    quantityBasis: 'contained_metal',
+    quantityBasisElement: 'Ni',
+    tolerancePct: '20',
+    toleranceOption: null,
+    provisionalPct: '90',
+    paymentDaysProvisional: null,
+    paymentDaysFinal: null,
+    charges: glencoreCharges,
+    pricingLines: glencorePricing,
+    // The contract's quality is its typical analysis only: no limits (owner's decision of 08/12).
+    contractualAnalysis: null,
   },
   proforma_invoice: {
     invoiceNumber: 'GLN-PI-2018-0412',
