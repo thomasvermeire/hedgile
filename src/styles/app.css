@@ -3397,3 +3397,55 @@ rect.arch-source--feed {
 .empty-state--centered p {
   margin: 0 0 8px;
 }
+
+/* Record page: one record on a full-width page with a summary strip and tabs (src/ui/RecordPage.tsx) */
+.record-page__summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  padding: 16px 24px;
+  margin-bottom: 16px;
+}
+.record-page__summary-label {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.record-page__summary-value {
+  font-weight: 600;
+  margin-top: 4px;
+}
+.record-page__tabs {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+.record-page__tabs [role='tab'] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  white-space: nowrap;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+}
+.record-page__tabs [role='tab'][aria-selected='true'] {
+  color: var(--brand-strong);
+  border-bottom-color: var(--brand);
+}
+.record-page__tabs [role='tab']:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.record-page__error-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #b42318;
+}
+.record-page__note {
+  margin: -8px 0 16px;
+  font-size: 0.85rem;
+}
