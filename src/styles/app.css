@@ -3715,6 +3715,8 @@ rect.arch-source--feed {
   gap: 20px;
 }
 .mp-page .card {
+  /* the shared .card is a flex row; on this page every card stacks its parts at full width */
+  display: block;
   background: #fff;
   border: 1px solid #e5e7eb;
   border-radius: 16px;
@@ -3888,11 +3890,13 @@ rect.arch-source--feed {
   padding: 12px 10px;
   border-bottom: 1px solid #f0f2f5;
 }
-.mp-prices .mp-table thead th {
+/* the column header and the Add price row stay at the top while the prices scroll under them */
+.mp-prices .mp-table thead {
   position: sticky;
   top: 0;
   background: #fff;
   z-index: 1;
+  box-shadow: 0 1px 0 #e5e7eb;
 }
 .mp-prices .mp-table th:first-child,
 .mp-prices .mp-table td:first-child {

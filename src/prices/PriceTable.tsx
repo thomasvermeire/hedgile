@@ -115,9 +115,9 @@ export function PriceTable({ prices, unitLabel, entryRow, review }: Props) {
               <th scope="col">Posting date</th>
               <th scope="col">Source</th>
             </tr>
+            {entryRow}
           </thead>
           <tbody>
-            {entryRow}
             {rows.map((row, i) => {
               const previous = rows[i + 1];
               const t = trend(row.valueKg, previous?.valueKg ?? null);
