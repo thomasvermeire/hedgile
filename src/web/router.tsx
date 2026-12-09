@@ -104,12 +104,24 @@ export const routes: RouteObject[] = [
           },
           { path: 'process/:side/call-offs', ...page(() => import('../routes/process.call-offs')) },
           {
+            path: 'process/:side/call-offs/new',
+            ...page(() => import('../routes/process.call-offs.new')),
+          },
+          {
             path: 'process/:side/deliveries',
             ...page(() => import('../routes/process.deliveries')),
           },
           {
+            path: 'process/:side/deliveries/new',
+            ...page(() => import('../routes/process.deliveries.new')),
+          },
+          {
             path: 'process/purchasing/inbound-delivery',
             ...page(() => import('../routes/process.deliveries')),
+          },
+          {
+            path: 'process/purchasing/inbound-delivery/new',
+            ...page(() => import('../routes/process.deliveries.new')),
           },
           {
             path: 'process/purchasing/invoices',
@@ -127,12 +139,24 @@ export const routes: RouteObject[] = [
             ...page(() => import('../routes/process.quality.inspection-lots')),
           },
           {
+            path: 'process/quality/inspection-lots/new',
+            ...page(() => import('../routes/process.quality.inspection-lots.new')),
+          },
+          {
             path: 'process/quality/analysis',
             ...page(() => import('../routes/process.quality.analysis')),
           },
           {
+            path: 'process/quality/analysis/new',
+            ...page(() => import('../routes/process.quality.analysis.new')),
+          },
+          {
             path: 'process/quality/certificates-of-analysis',
             ...page(() => import('../routes/process.quality.certificates')),
+          },
+          {
+            path: 'process/quality/certificates-of-analysis/new',
+            ...page(() => import('../routes/process.quality.certificates.new')),
           },
           {
             path: 'process/:side/contracts/:contractId',
