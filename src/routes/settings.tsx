@@ -69,7 +69,9 @@ export async function action({ request }: ActionFunctionArgs) {
   } else if (intent === 'remove' && typeof id === 'string') {
     result = await api.del(`/settings/members/${encodeURIComponent(id)}`);
   } else if (intent === 'reset-demo') {
-    result = await api.post('/settings/reset-demo', {});
+    const reset = await api.post('/settings/reset-demo', {});
+    // No redirect: the dialog closes on this answer (a redirect to the same page kept it open).
+    return reset.ok ? { resetDone: true as const } : { errors: reset.errors };
   } else {
     throw data('Unknown action', { status: 400 });
   }
@@ -80,7 +82,7 @@ export async function action({ request }: ActionFunctionArgs) {
 export default function Settings() {
   const { organisation, testMode, members, isAdmin, editing, inviting } =
     useLoaderData<typeof loader>();
-  const actionData = useActionData<{ errors: FieldErrors }>();
+  const actionData = useActionData<{ errors?: FieldErrors; resetDone?: true }>();
   const errors: Partial<Record<string, string>> = actionData?.errors ?? {};
   const busy = useNavigation().state === 'submitting';
 
@@ -137,7 +139,14 @@ export default function Settings() {
         </Form>
       </section>
 
-      {isAdmin && <ResetDemoSection busy={busy} />}
+      {isAdmin && (
+        <ResetDemoSection
+          busy={busy}
+          answer={actionData}
+          done={actionData?.resetDone === true}
+          error={errors.resetDemo}
+        />
+      )}
 
       <div className={editing || inviting ? 'split' : undefined}>
         <CardList

@@ -5,11 +5,31 @@ import { resetKeeps, resetRemoves } from './reset-rules';
 /**
  * Settings > General: the "Reset demo data" button (admins only; the page does not render this
  * for members) and its confirmation dialog. Confirming submits intent `reset-demo` to the page's
- * action, which calls POST /api/settings/reset-demo.
+ * action, which calls POST /api/settings/reset-demo. The action's answer comes back as `answer`:
+ * when it says `done`, the dialog closes and the section confirms the reset; when the server
+ * refused, the dialog stays open with its message (`error`).
  */
-export function ResetDemoSection({ busy = false }: { busy?: boolean }) {
+export function ResetDemoSection({
+  busy = false,
+  answer,
+  done = false,
+  error,
+}: {
+  busy?: boolean;
+  /** The page's action data; a new answer is a new object, so a second reset closes it again. */
+  answer?: object;
+  done?: boolean;
+  error?: string;
+}) {
   const [open, setOpen] = useState(false);
   const titleId = useId();
+
+  // A new answer from the action: close the dialog when it says the reset was done.
+  const [seenAnswer, setSeenAnswer] = useState(answer);
+  if (answer !== seenAnswer) {
+    setSeenAnswer(answer);
+    if (done) setOpen(false);
+  }
 
   return (
     <section className="panel-form">
@@ -17,6 +37,7 @@ export function ResetDemoSection({ busy = false }: { busy?: boolean }) {
       <p className="muted">
         Return this organisation to the start state of the demo, for example before a rehearsal.
       </p>
+      {done && !open && <p role="status">Demo data reset.</p>}
       <div className="form-actions">
         <button type="button" className="button" onClick={() => setOpen(true)}>
           Reset demo data
@@ -41,6 +62,11 @@ export function ResetDemoSection({ busy = false }: { busy?: boolean }) {
             </ul>
             <Form method="post">
               <input type="hidden" name="intent" value="reset-demo" />
+              {error && (
+                <p className="field__error" role="alert">
+                  {error}
+                </p>
+              )}
               <div className="form-actions">
                 <button type="submit" className="button button--primary" disabled={busy}>
                   Reset demo data
