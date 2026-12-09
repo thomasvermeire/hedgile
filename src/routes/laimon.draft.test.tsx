@@ -314,3 +314,62 @@ describe('the confirm form on the draft page', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('charges.0.code: Bad');
   });
 });
+
+describe('reading rules on the draft page', () => {
+  it('AC8: a value shows its evidence and the rule that shaped it, and the other values show no rule', async () => {
+    const base = page('purchase_contract');
+    renderPage({
+      ...base,
+      draft: {
+        ...base.draft,
+        fields: {
+          ...base.draft.fields,
+          ourReference: {
+            value: 'P118317',
+            confidence: 0.95,
+            evidence: 'Buyer reference P118317',
+            ruleId: 'rul_1',
+          },
+        },
+      },
+      fieldLabels: { ...base.fieldLabels, ourReference: 'Our contract number' },
+      fieldRules: {
+        ourReference: { id: 'rul_1', instruction: "Our contract number is the buyer's reference" },
+      },
+      rules: [],
+    } as ReturnType<typeof page>);
+    expect(await screen.findByText('“Buyer reference P118317”')).toBeTruthy();
+    const shown = screen.getAllByText("Rule: Our contract number is the buyer's reference");
+    expect(shown).toHaveLength(1);
+    expect(shown[0]?.closest('.draft__field')?.textContent).toContain('Our contract number');
+  });
+
+  it('AC5: the page offers Teach me, Re-read with current rules and the rules in force', async () => {
+    const base = page('proforma_invoice');
+    renderPage({
+      ...base,
+      rules: [
+        {
+          id: 'rul_9',
+          kind: 'proforma_invoice',
+          partnerId: null,
+          partnerName: null,
+          instruction: 'Use the net total',
+          example: null,
+          active: true,
+          authorId: 'u1',
+          author: 'Ann',
+          sourceDraftId: null,
+          createdAt: '2026-12-09',
+          updatedAt: '2026-12-09',
+        },
+      ],
+      laimonAvailable: false,
+    } as ReturnType<typeof page>);
+    expect(await screen.findByRole('region', { name: 'Teach me' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Re-read with current rules' })).toBeTruthy();
+    expect(
+      within(screen.getByRole('region', { name: 'Rules in force' })).getByText('Use the net total')
+    ).toBeTruthy();
+  });
+});

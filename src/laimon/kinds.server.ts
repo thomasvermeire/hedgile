@@ -15,6 +15,8 @@ export const extractedField = z.object({
   value: z.string().nullable(),
   confidence: z.number(),
   evidence: z.string().nullable(),
+  /** The id of the reading rule that shaped the value, when one did. */
+  ruleId: z.string().nullish(),
 });
 
 export interface ExtractionKind extends ExtractionKindInfo {
@@ -94,7 +96,13 @@ export function normaliseFields(
     const field = raw[name];
     const value = field?.value?.trim() ? field.value.trim() : null;
     const confidence = value === null ? 0 : Math.min(1, Math.max(0, field?.confidence ?? 0));
-    out[name] = { value, confidence, evidence: field?.evidence?.trim() || null };
+    const ruleId = value !== null ? field?.ruleId?.trim() : undefined;
+    out[name] = {
+      value,
+      confidence,
+      evidence: field?.evidence?.trim() || null,
+      ...(ruleId ? { ruleId } : {}),
+    };
   }
   return out;
 }

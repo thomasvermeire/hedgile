@@ -11,6 +11,8 @@ export interface ExtractedField {
   evidence: string | null;
   /** True when a person typed this value on the draft; a new reading never overwrites it unasked. */
   edited?: boolean;
+  /** The reading rule (`reading_rules.id`) that shaped this value, when one did. */
+  ruleId?: string | null;
 }
 
 export type DraftFields = Record<string, ExtractedField>;

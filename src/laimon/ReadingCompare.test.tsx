@@ -18,6 +18,7 @@ const readings: ReadingInfo[] = [
     readBy: 'Ann Admin',
     model: null,
     createdAt: '2026-12-08T10:00:00.000Z',
+    rules: [],
   },
   {
     version: 2,
@@ -26,6 +27,7 @@ const readings: ReadingInfo[] = [
     readBy: 'Ann Admin',
     model: null,
     createdAt: '2026-12-09T09:30:00.000Z',
+    rules: [],
   },
 ];
 

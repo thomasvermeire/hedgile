@@ -30,6 +30,7 @@ import { addManualPrice } from '../../prices/prices.server.js';
 import { getRun, processRun, startRun } from '../../valuation/runs.server.js';
 import { startRunInput } from '../../valuation/runs.js';
 import { createDocumentDraftTool } from './documents.js';
+import { addReadingRuleTool, updateReadingRuleTool } from './reading-rules.js';
 import { urls } from '../urls.js';
 import { organisationTool, ToolError } from './types.js';
 
@@ -283,4 +284,6 @@ export const writeTools = [
   startValuationRunTool,
   setParameterTool,
   createDocumentDraftTool,
+  addReadingRuleTool,
+  updateReadingRuleTool,
 ];

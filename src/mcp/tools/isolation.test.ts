@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createSpecimen, setupAppWith, type Setup } from '../../checks/test-support';
 import { uploadDocument } from '../../laimon/drafts.server';
+import { addReadingRule } from '../../reading-rules/rules.server';
 import { call } from '../../test/context';
 import { createFakeLaimonId } from '../../test/laimon-id';
 import { harnessOn, type McpHarness } from '../test-support';
@@ -28,6 +29,8 @@ const hedgileMarks = (ids: HedgileIds) => [
   ids.lotId,
   ids.runId,
   ids.documentId,
+  ids.ruleId,
+  'Hedgile secret rule',
   'Hedgile secret.pdf',
   'M-0001',
   'ref_lme_ni_cash',
@@ -47,7 +50,28 @@ beforeEach(async () => {
     cookie: s.cookie,
     body: { runDate: '2018-12-31' },
   });
+  const ruleId = (
+    await addReadingRule(
+      {
+        db: s.t.db,
+        organisationId: 'org_hedgile',
+        organisationName: 'Hedgile',
+        userId: 'u1',
+        email: 'a@x.test',
+        userName: null,
+        role: 'admin',
+      },
+      {
+        kind: 'purchase_contract',
+        instruction: 'Hedgile secret rule',
+        example: null,
+        partnerId: 'bp_glencore',
+        sourceDraftId: null,
+      }
+    )
+  ).id;
   ids = {
+    ruleId,
     contractId: specimen.contractId,
     itemId: specimen.itemId,
     callOffId: specimen.callOffId,
@@ -99,6 +123,8 @@ describe('Claude tools stay inside the caller organisation', () => {
       'get_metal_report',
       'list_documents',
       'get_document',
+      'list_reading_rules',
+      'list_document_kinds',
     ];
     for (const name of found) {
       const probes = toolProbes(ids)[name] ?? [];
@@ -163,6 +189,7 @@ describe('Claude tools stay inside the caller organisation', () => {
       'valuation_runs',
       'organisation_parameters',
       'extraction_drafts',
+      'reading_rules',
     ];
     const before = await Promise.all(tables.map(count));
     const names = async () =>
