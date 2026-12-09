@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildMenu } from '../navigation/menu';
@@ -95,6 +95,51 @@ describe('Settings layout', () => {
     render(<RouterProvider router={router} />);
     expect(screen.getByText('Page')).toBeTruthy();
     expect(screen.queryByRole('navigation')).toBeNull();
+  });
+});
+
+describe('Sidebar accordion', () => {
+  function group(label: string): HTMLDetailsElement {
+    const summary = screen.getByText(label).closest('summary');
+    const details = summary?.parentElement;
+    if (!(details instanceof HTMLDetailsElement)) throw new Error(`No group ${label}`);
+    return details;
+  }
+
+  it('opens the group of the current page and only that one', () => {
+    inRouter(<Sidebar menu={buildMenu([])} />, '/process/hedging');
+    expect(group('Hedging').open).toBe(true);
+    expect(group('Purchasing').open).toBe(false);
+    expect(group('Sales').open).toBe(false);
+    expect(group('Process').open).toBe(true);
+    expect(group('Market Data').open).toBe(true);
+  });
+
+  it('closes the previous group when another one is opened', () => {
+    inRouter(<Sidebar menu={buildMenu([])} />, '/process/hedging');
+    fireEvent.click(screen.getByText('Purchasing'));
+    expect(group('Purchasing').open).toBe(true);
+    expect(group('Hedging').open).toBe(false);
+
+    fireEvent.click(screen.getByText('Metals'));
+    expect(group('Metals').open).toBe(true);
+    expect(group('Purchasing').open).toBe(false);
+  });
+
+  it('closes an open group when it is clicked again', () => {
+    inRouter(<Sidebar menu={buildMenu([])} />, '/process/hedging');
+    fireEvent.click(screen.getByText('Hedging'));
+    expect(group('Hedging').open).toBe(false);
+  });
+
+  it('follows navigation to a page in another group', () => {
+    inRouter(<Sidebar menu={buildMenu([])} />, '/process/hedging');
+    fireEvent.click(screen.getByText('Sales'));
+    const salesContracts = screen.getAllByRole('link', { name: 'Contracts' })[1];
+    if (!salesContracts) throw new Error('No Sales > Contracts link');
+    fireEvent.click(salesContracts);
+    expect(group('Sales').open).toBe(true);
+    expect(group('Hedging').open).toBe(false);
   });
 });
 

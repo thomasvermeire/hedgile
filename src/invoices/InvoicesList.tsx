@@ -108,8 +108,8 @@ export function InvoicesList({ invoices }: { invoices: InvoiceListRow[] }) {
         empty={
           invoices.length === 0 ? (
             <>
-              No invoices yet. Read one at <Link to="/laimon/documents/new">Process Documents</Link>
-              .
+              No invoices yet. Read one at{' '}
+              <Link to="/laimon/documents/new">Process &gt; Documents</Link>.
             </>
           ) : (
             'No invoices match the filters.'

@@ -105,6 +105,19 @@ describe('Purchasing > Invoices list', () => {
     expect(screen.getByText('No invoices match the filters.')).toBeInTheDocument();
   });
 
+  it('an empty list points to Process > Documents, never the old Process Documents name', () => {
+    const router = createMemoryRouter(
+      [{ path: '/process/purchasing/invoices', element: <InvoicesList invoices={[]} /> }],
+      { initialEntries: ['/process/purchasing/invoices'] }
+    );
+    render(<RouterProvider router={router} />);
+    expect(screen.getByRole('link', { name: 'Process > Documents' })).toHaveAttribute(
+      'href',
+      '/laimon/documents/new'
+    );
+    expect(screen.queryByText(/Process Documents/)).not.toBeInTheDocument();
+  });
+
   it('AC2: a row opens the invoice page', async () => {
     const user = userEvent.setup();
     const { router } = renderList();
