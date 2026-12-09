@@ -130,6 +130,7 @@ describe('price upload keeps matching manual entries', () => {
         line: 3, // header is line 1, d1 is line 2
         existing: january.get(d2 as string),
         existingSource: 'manual',
+        existingAdjusted: false,
         incoming: '11999.99',
       },
     ]);

@@ -1,59 +1,121 @@
+import { useRef, useState, type DragEvent } from 'react';
 import { Form } from 'react-router';
 import type { UploadReport } from './types';
 
 interface Props {
   referenceId: string;
-  referenceName: string;
+  /** The short name of the reference on the buttons: its code (MBLL), else its name. */
+  referenceLabel: string;
   saving?: boolean;
   /** The outcome of the last upload on this page. */
   report?: UploadReport | null;
   errors?: Partial<Record<string, string>>;
 }
 
+function DownloadIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+    >
+      <path d="M12 3v12" />
+      <path d="M7 10l5 5 5-5" />
+      <path d="M5 21h14" />
+    </svg>
+  );
+}
+
 /** Download and upload of prices: this reference or every reference, in one file. */
 export function PriceFilePanel({
   referenceId,
-  referenceName,
+  referenceLabel,
   saving = false,
   report = null,
   errors = {},
 }: Props) {
+  const input = useRef<HTMLInputElement>(null);
+  const [fileName, setFileName] = useState<string | null>(null);
   const query = (id: string | null) =>
     `/api/market-data/prices/download${id ? `?referenceId=${encodeURIComponent(id)}` : ''}`;
+
+  function onDrop(event: DragEvent<HTMLLabelElement>) {
+    event.preventDefault();
+    const files = event.dataTransfer.files;
+    if (files.length > 0 && input.current) {
+      input.current.files = files;
+      setFileName(files[0]?.name ?? null);
+    }
+  }
+
   return (
-    <section className="price-files" aria-label="Download and upload prices">
-      <h2>Download and upload</h2>
-      <p>
-        <a className="button button--small" href={query(referenceId)} download>
-          Download {referenceName}
-        </a>{' '}
-        <a className="button button--small" href={query(null)} download>
+    <section className="card mp-card" aria-label="Import and export">
+      <h2 className="mp-card__title">Import and export</h2>
+      <p className="mp-hint">Prices as CSV in the Metal Quote Table layout.</p>
+      <div className="mp-downloads">
+        <a className="mp-btn mp-btn--icon" href={query(referenceId)} download>
+          <DownloadIcon />
+          Download {referenceLabel}
+        </a>
+        <a className="mp-btn mp-btn--icon" href={query(null)} download>
+          <DownloadIcon />
           Download all references
         </a>
-      </p>
-      <Form method="post" encType="multipart/form-data" className="price-files__upload">
+      </div>
+      <hr className="mp-rule" />
+      <Form method="post" encType="multipart/form-data">
         <input type="hidden" name="intent" value="upload" />
-        <div className="field">
-          <label htmlFor="price-file">Price file (CSV in the Metal Quote Table layout)</label>
+        <label className="mp-drop" onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
+          <svg
+            aria-hidden="true"
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="#2f6db5"
+            strokeWidth="2"
+          >
+            <path d="M12 21V9" />
+            <path d="M7 14l5-5 5 5" />
+            <path d="M5 3h14" />
+          </svg>
+          <span className="mp-drop__title">
+            Drop a price file here or <span className="mp-drop__link">choose a file</span>
+          </span>
+          <span className="mp-drop__hint">
+            {fileName ? `Chosen: ${fileName}` : 'CSV · Metal Quote Table layout'}
+          </span>
           <input
-            id="price-file"
+            ref={input}
             type="file"
             name="file"
+            className="visually-hidden"
             accept=".csv,.txt,text/csv,text/plain"
-            required
+            aria-label="Price file"
             aria-invalid={errors.file ? true : undefined}
+            onChange={(e) => setFileName(e.target.files?.[0]?.name ?? null)}
           />
+        </label>
+        <div className="mp-upload">
+          <div className="mp-field">
+            <label htmlFor="price-scope">Apply to</label>
+            <select id="price-scope" name="scope" defaultValue="reference">
+              <option value="reference">This reference only ({referenceLabel})</option>
+              <option value="all">Every reference in the file</option>
+            </select>
+          </div>
+          <button
+            type="submit"
+            className="mp-btn mp-btn--primary"
+            disabled={saving || fileName === null}
+          >
+            {saving ? 'Uploading…' : 'Upload'}
+          </button>
         </div>
-        <div className="field">
-          <label htmlFor="price-scope">Apply to</label>
-          <select id="price-scope" name="scope" defaultValue="reference">
-            <option value="reference">{referenceName} only</option>
-            <option value="all">Every reference in the file</option>
-          </select>
-        </div>
-        <button type="submit" className="button button--primary button--small" disabled={saving}>
-          {saving ? 'Uploading…' : 'Upload'}
-        </button>
         {errors.file ? (
           <p className="field__error" role="alert">
             {errors.file}
@@ -81,7 +143,8 @@ export function UploadReportView({ report }: { report: UploadReport }) {
         <>
           <p>
             These dates already have a different price. The price they have stays; the one in the
-            file was not applied:
+            file was not applied, so a price that was changed by hand stays marked Adjusted or
+            Manual:
           </p>
           <table className="upload-report__skipped">
             <thead>
@@ -100,7 +163,7 @@ export function UploadReportView({ report }: { report: UploadReport }) {
                   <td>{c.date}</td>
                   <td>{c.reference}</td>
                   <td>
-                    {c.existing} ({c.existingSource})
+                    {c.existing} ({c.existingAdjusted ? 'Adjusted' : c.existingSource})
                   </td>
                   <td>{c.incoming}</td>
                 </tr>

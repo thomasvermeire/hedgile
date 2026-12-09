@@ -36,6 +36,20 @@ export function monthsBefore(date: string, months: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** The first day of every month that starts inside [from, to] (a window starting on the 1st excludes its own start). */
+export function monthStarts(from: string, to: string): string[] {
+  const starts: string[] = [];
+  const d = new Date(`${from}T00:00:00Z`);
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + 1);
+  for (;;) {
+    const iso = d.toISOString().slice(0, 10);
+    if (iso > to) return starts;
+    starts.push(iso);
+    d.setUTCMonth(d.getUTCMonth() + 1);
+  }
+}
+
 const MONTHS: Record<Exclude<Preset, 'all'>, number> = { '1M': 1, '3M': 3, '6M': 6, '1Y': 12 };
 
 /** The window of a preset, counted back from the latest price; "all" covers every price. */
