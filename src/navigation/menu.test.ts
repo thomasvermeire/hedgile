@@ -122,10 +122,10 @@ describe('buildMenu', () => {
       const locked = ['Connections', 'Ledgers', 'Valuation & result recognition'];
       expect(labels(settings(true)?.children)).toEqual([
         ...base,
-        ...locked,
         'Access',
         'Recent changes',
         'Integrations',
+        ...locked,
       ]);
       expect(labels(settings(false)?.children)).toEqual([...base, ...locked]);
       expect(labels(buildMenu([]).filter((i) => i.label === 'Settings'))).toEqual(['Settings']);
@@ -149,7 +149,8 @@ describe('buildMenu', () => {
       ]);
       expect(members.slice(0, -3).some((i) => i.locked)).toBe(false);
       const admin = settings(true)?.children ?? [];
-      expect(admin.slice(9, 12).every((i) => i.locked)).toBe(true);
+      expect(admin.slice(-3).every((i) => i.locked)).toBe(true);
+      expect(admin.slice(0, -3).some((i) => i.locked)).toBe(false);
     });
 
     it('AC4: the group is folded unless a page is open, and only General is exact', () => {
