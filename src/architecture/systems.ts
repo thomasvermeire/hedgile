@@ -125,7 +125,7 @@ export const groups: EntityGroup[] = [
     id: 'laimon',
     label: 'Laimon drafts',
     master: 'hedgile',
-    tables: ['extraction_drafts', 'sales_drafts'],
+    tables: ['extraction_drafts', 'draft_readings', 'sales_drafts'],
   },
   {
     id: 'platform',

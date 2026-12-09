@@ -9,6 +9,8 @@ export interface ExtractedField {
   confidence: number;
   /** The passage of the document it read the value from. */
   evidence: string | null;
+  /** True when a person typed this value on the draft; a new reading never overwrites it unasked. */
+  edited?: boolean;
 }
 
 export type DraftFields = Record<string, ExtractedField>;

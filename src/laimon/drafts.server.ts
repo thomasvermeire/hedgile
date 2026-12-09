@@ -7,6 +7,8 @@ import type { Extractor } from './claude.server.js';
 import type { DraftFields, ExtractedField } from './kinds.js';
 import { normaliseFields, type ExtractionKind } from './kinds.server.js';
 import { MAX_PDF_BYTES } from './limits.js';
+import { mergeReading, compareReadings, type ReadingChange } from './readings.js';
+import { getComparison, listReadings, readingStatement } from './readings.server.js';
 
 export { MAX_PDF_BYTES };
 
@@ -85,6 +87,15 @@ export async function createDraft(
       pdf.byteLength,
       JSON.stringify(result.fields)
     ),
+    readingStatement(tenant, {
+      draftId: id,
+      source: 'laimon',
+      model: result.model,
+      kind: kind.id,
+      fields: result.fields,
+      previousFields: null,
+      applied: [],
+    }),
     auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
@@ -97,10 +108,32 @@ export async function createDraft(
   return id;
 }
 
+/** A reading cannot go into this draft: it is closed (a new draft is needed) or of another kind. */
+export class DraftRereadError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'DraftRereadError';
+  }
+}
+
+export interface ClaudeDraft {
+  id: string;
+  filename: string;
+  fields: DraftFields;
+  /** The reading version this call saved (1 for the first reading of a draft). */
+  version: number;
+  /** For a re-reading: what changed against the draft before, and which values the draft kept. */
+  changes: ReadingChange[];
+}
+
 /**
  * A draft made by Claude through the connector: Claude read the PDF itself and passes what it read, so no
  * Anthropic model is called here and there is no file yet (the person attaches it on the draft page).
  * The caller's tenant is the Claude one (`viaClaude`), so the audit row says via Claude under the person's name.
+ *
+ * With a documentId the reading goes into that draft: the first reading of an uploaded document fills it;
+ * a later reading of a draft that is still open is saved as a new version and merged (`mergeReading`:
+ * hand-edited values stay, the rest takes the new reading). A confirmed or discarded draft is refused.
  */
 export async function createClaudeDraft(
   tenant: Tenant,
@@ -108,28 +141,45 @@ export async function createClaudeDraft(
   fileName: string,
   rawFields: Record<string, ExtractedField>,
   documentId?: string
-): Promise<{ id: string; filename: string; fields: DraftFields }> {
-  const fields = normaliseFields(kind, rawFields);
+): Promise<ClaudeDraft> {
+  const read = normaliseFields(kind, rawFields);
   if (documentId) {
-    // The person uploaded the PDF in Hedgile: fill that document's draft, the file is already there.
+    // The person uploaded the PDF in Hedgile, or this draft is read again: it is the same draft either way.
     const document = await getUnreadDocument(tenant, documentId);
-    if (!document || document.status !== 'draft' || document.kind !== UNREAD_KIND) {
-      throw new DraftClosedError();
+    if (!document) throw new DraftClosedError();
+    if (document.status !== 'draft')
+      throw new DraftRereadError(newDraftNeeded(documentId, document.status));
+    const first = document.kind === UNREAD_KIND;
+    if (!first && document.kind !== kind.id) {
+      throw new DraftRereadError(
+        `Draft ${documentId} is a ${document.kind} draft: read it again as ${document.kind}, or start a new draft for another kind`
+      );
     }
+    const current = first ? null : ((await getDraft(tenant, documentId))?.fields ?? {});
+    const merged = current ? mergeReading(current, read) : { fields: read, applied: [] };
     await tenant.db.batch([
       sql(
         `UPDATE extraction_drafts SET kind = $1, fields = $2
           WHERE organisation_id = $3 AND id = $4 AND status = 'draft' AND kind = $5`,
         kind.id,
-        JSON.stringify(fields),
+        JSON.stringify(merged.fields),
         tenant.organisationId,
         documentId,
-        UNREAD_KIND
+        document.kind
       ),
+      readingStatement(tenant, {
+        draftId: documentId,
+        source: 'claude',
+        model: null,
+        kind: kind.id,
+        fields: read,
+        previousFields: current,
+        applied: merged.applied,
+      }),
       auditStatement({
         organisationId: tenant.organisationId,
         userId: tenant.userId,
-        action: 'laimon.extracted',
+        action: first ? 'laimon.extracted' : 'laimon.reread',
         objectType: 'extraction_draft',
         objectId: documentId,
         details: {
@@ -137,11 +187,20 @@ export async function createClaudeDraft(
           filename: document.filename,
           model: null,
           source: 'claude',
-          fields,
+          fields: read,
+          ...(current ? { changed: compareReadings(current, read, merged.applied) } : {}),
         },
       }),
     ]);
-    return { id: documentId, filename: document.filename, fields };
+    const readings = await listReadings(tenant, documentId);
+    const comparison = current ? await getComparison(tenant, documentId) : null;
+    return {
+      id: documentId,
+      filename: document.filename,
+      fields: merged.fields,
+      version: readings[readings.length - 1]?.version ?? 1,
+      changes: comparison?.changes ?? [],
+    };
   }
   const id = newId('drf');
   const filename = safeFilename(fileName);
@@ -154,18 +213,32 @@ export async function createClaudeDraft(
       tenant.userId,
       kind.id,
       filename,
-      JSON.stringify(fields)
+      JSON.stringify(read)
     ),
+    readingStatement(tenant, {
+      draftId: id,
+      source: 'claude',
+      model: null,
+      kind: kind.id,
+      fields: read,
+      previousFields: null,
+      applied: [],
+    }),
     auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
       action: 'laimon.extracted',
       objectType: 'extraction_draft',
       objectId: id,
-      details: { kind: kind.id, filename, model: null, source: 'claude', fields },
+      details: { kind: kind.id, filename, model: null, source: 'claude', fields: read },
     }),
   ]);
-  return { id, filename, fields };
+  return { id, filename, fields: read, version: 1, changes: [] };
+}
+
+/** The refusal for a draft that is no longer open: re-reading needs a new draft. */
+export function newDraftNeeded(draftId: string, status: string): string {
+  return `Draft ${draftId} was already ${status}, so it cannot be read again: a new draft is needed. Ask the person to upload the PDF again on the New document page, or start a new draft with create_document_draft without documentId.`;
 }
 
 /**

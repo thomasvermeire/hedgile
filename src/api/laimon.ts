@@ -21,6 +21,13 @@ import {
   InvalidDocumentError,
 } from '../laimon/drafts.server.js';
 import { extractionKinds } from '../laimon/kinds.js';
+import {
+  acceptReadingFields,
+  editDraftFields,
+  getComparison,
+  listReadings,
+  ReadingError,
+} from '../laimon/readings.server.js';
 import { serverExtractionKinds } from '../laimon/kinds.server.js';
 import { referencesFromDraft } from '../linking/draft-references.js';
 import { partnerChoices, proposeLinks } from '../linking/linking.server.js';
@@ -117,11 +124,63 @@ api.post('/extract', async (c) => {
 api.get('/drafts/:id', async (c) => {
   const draft = await getDraft(c.var.tenant, c.req.param('id'));
   if (draft?.kind === UNREAD_KIND) {
-    return c.json({ draft, kindLabel: 'Uploaded document, not read yet', fieldLabels: {} });
+    return c.json({
+      draft,
+      kindLabel: 'Uploaded document, not read yet',
+      fieldLabels: {},
+      readings: [],
+      comparison: null,
+    });
   }
   const kind = draft ? extractionKinds[draft.kind] : undefined;
   if (!draft || !kind) return c.json({ error: 'not_found' }, 404);
-  return c.json({ draft, kindLabel: kind.label, fieldLabels: kind.fields });
+  const [readings, comparison] = await Promise.all([
+    listReadings(c.var.tenant, draft.id),
+    getComparison(c.var.tenant, draft.id),
+  ]);
+  return c.json({ draft, kindLabel: kind.label, fieldLabels: kind.fields, readings, comparison });
+});
+
+const editBody = z.object({
+  values: z.record(z.string(), z.string().max(2000).nullable()),
+});
+
+/** The person corrects values on the draft by hand; a new reading never overwrites them unasked. */
+api.post('/drafts/:id/fields', async (c) => {
+  const { values } = await parseJson(c, editBody);
+  try {
+    const changed = await editDraftFields(c.var.tenant, c.req.param('id'), values);
+    return c.json({ changed });
+  } catch (error) {
+    if (error instanceof ReadingError) {
+      return c.json({ error: 'invalid', issues: { form: error.message } }, 400);
+    }
+    throw error;
+  }
+});
+
+const acceptBody = z
+  .object({ fields: z.array(z.string().min(1)).min(1).optional(), all: z.literal(true).optional() })
+  .refine((b) => (b.fields === undefined) !== (b.all === undefined), {
+    message: 'Give fields (the ones to accept) or all: true',
+  });
+
+/** Accept the new value of changed fields of the latest reading (one, several or all). */
+api.post('/drafts/:id/accept', async (c) => {
+  const body = await parseJson(c, acceptBody);
+  try {
+    const accepted = await acceptReadingFields(
+      c.var.tenant,
+      c.req.param('id'),
+      body.all ? 'all' : (body.fields ?? [])
+    );
+    return c.json({ accepted });
+  } catch (error) {
+    if (error instanceof ReadingError) {
+      return c.json({ error: 'invalid', issues: { form: error.message } }, 400);
+    }
+    throw error;
+  }
 });
 
 /** The documents uploaded and still waiting for Claude (newest first), for the New document page. */
