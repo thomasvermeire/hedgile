@@ -1,15 +1,21 @@
-import { data, useLoaderData, type LoaderFunctionArgs } from 'react-router';
+import { useActionData, useLoaderData } from 'react-router';
 import { ContractOverviewPage } from '../contracts/ContractOverviewPage';
-import type { ContractOverview } from '../contracts/overview';
-import { api } from '../web/api';
+import { contractLoader, contractSaveAction } from '../contracts/route';
 
 export const handle = { title: 'Contract · Hedgile' };
 
-export async function loader({ params }: LoaderFunctionArgs) {
-  if (!params.contractId) throw data('Not found', { status: 404 });
-  return api.get<ContractOverview>(`/contracts/${encodeURIComponent(params.contractId)}/overview`);
-}
+export const loader = contractLoader;
+export const action = contractSaveAction;
 
 export default function ContractOverviewRoute() {
-  return <ContractOverviewPage overview={useLoaderData<typeof loader>()} />;
+  const { overview, pickers, contractValue } = useLoaderData<typeof loader>();
+  const result = useActionData<{ errors?: Record<string, string> }>();
+  return (
+    <ContractOverviewPage
+      overview={overview}
+      pickers={pickers}
+      contractValue={contractValue}
+      errors={result?.errors}
+    />
+  );
 }

@@ -3449,3 +3449,40 @@ rect.arch-source--feed {
   margin: -8px 0 16px;
   font-size: 0.85rem;
 }
+
+/* Contract record page: rows the user adds and removes (pricing conditions, charges, container limits) */
+.record-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.record-row {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.record-row__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.record-row__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+.record-row__rule {
+  margin: 8px 0 0;
+}
+.record-row--inline {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 12px;
+  align-items: end;
+}
+.record-row__remove {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+}

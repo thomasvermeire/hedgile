@@ -16,6 +16,7 @@ import {
   type Charge,
   type ContractDetail,
   type ContractItem,
+  type ContractListRow,
   type ContractSummary,
   type Direction,
   type ParsedContractInput,
@@ -41,18 +42,38 @@ const summarySelect = `c.id, c.direction, c.number, c.partner_id AS "partnerId",
   c.status, c.system_date AS "systemDate", c.posting_date AS "postingDate",
   c.external_number AS "externalNumber", c.counterparty_reference AS "counterpartyReference"`;
 
-/** The organisation's contracts, newest number last; `direction` narrows to purchase or sales. */
+/** The organisation's contracts by number, with the materials of their items; `direction` narrows to purchase or sales. */
 export async function listContracts(
   tenant: Tenant,
   filter: { direction?: Direction } = {}
-): Promise<ContractSummary[]> {
-  return tenant.db.query<ContractSummary>(
+): Promise<ContractListRow[]> {
+  const rows = await tenant.db.query<ContractSummary>(
     `SELECT ${summarySelect}
        FROM contracts c JOIN business_partners p ON p.id = c.partner_id AND p.organisation_id = c.organisation_id
       WHERE c.organisation_id = $1 AND ($2::text IS NULL OR c.direction = $2)
       ORDER BY c.number`,
     [tenant.organisationId, filter.direction ?? null]
   );
+  const items = await tenant.db.query<{
+    contractId: string;
+    id: string;
+    code: string;
+    name: string;
+  }>(
+    `SELECT DISTINCT i.contract_id AS "contractId", m.id, m.code, m.name
+       FROM contract_items i
+       JOIN contracts c ON c.id = i.contract_id AND c.organisation_id = i.organisation_id
+       JOIN materials m ON m.id = i.material_id AND m.organisation_id = i.organisation_id
+      WHERE i.organisation_id = $1 AND ($2::text IS NULL OR c.direction = $2)
+      ORDER BY m.code`,
+    [tenant.organisationId, filter.direction ?? null]
+  );
+  return rows.map((row) => ({
+    ...row,
+    materials: items
+      .filter((i) => i.contractId === row.id)
+      .map(({ id, code, name }) => ({ id, code, name })),
+  }));
 }
 
 export async function getContractSummary(

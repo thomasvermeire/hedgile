@@ -207,6 +207,10 @@ export const routes: RouteObject[] = [
             ...page(() => import('../routes/process.quality.certificates.new')),
           },
           {
+            path: 'process/:side/contracts/new',
+            ...page(() => import('../routes/process.contract.new')),
+          },
+          {
             path: 'process/:side/contracts/:contractId',
             ...page(() => import('../routes/process.contract')),
           },

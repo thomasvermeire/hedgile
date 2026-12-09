@@ -89,6 +89,19 @@ describe('list view rules', () => {
     ]);
   });
 
+  it('AC2: a row may have several values for one filter (a contract with two materials)', () => {
+    const multi: ListRules<Row> = { ...rules, selects: { contract: (r) => r.contract.split(',') } };
+    const many = [{ ...rows[0]!, contract: 'K1,K2' }, rows[1]!];
+    const f = { ...emptyFilters(['contract']), select: { contract: 'K1' } };
+    expect(filterListRows(many, f, multi).map((r) => r.id)).toEqual(['a']);
+    expect(
+      optionsFrom(many, (r) => r.contract.split(',').map((v) => ({ value: v, label: v })))
+    ).toEqual([
+      { value: 'K1', label: 'K1' },
+      { value: 'K2', label: 'K2' },
+    ]);
+  });
+
   it('AC3: says how many of how many are shown', () => {
     const noun = { singular: 'delivery', plural: 'deliveries' };
     expect(showingText({ shown: 10, total: 46, filtered: false, noun })).toBe(
