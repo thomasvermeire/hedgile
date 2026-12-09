@@ -76,7 +76,14 @@ function rows(form: FormData, prefix: string, fields: string[]): Record<string, 
 
 /** The quality lines of the form (typical % with min and max); undefined keeps the typical analysis. */
 function qualityRows(form: FormData) {
-  const lines = rows(form, 'quality', ['element', 'basis', 'percentage', 'minPct', 'maxPct']);
+  // A row with only its element and basis (the moisture row of a contract that has none) is blank.
+  const lines = rows(form, 'quality', [
+    'element',
+    'basis',
+    'percentage',
+    'minPct',
+    'maxPct',
+  ]).filter((l) => l.percentage || l.minPct || l.maxPct);
   return lines.length > 0 ? lines : undefined;
 }
 
