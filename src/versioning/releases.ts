@@ -20,6 +20,28 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.8',
+    date: '2026-12-09',
+    changes: [
+      {
+        type: 'story',
+        title:
+          'Home: setup checklist, work waiting for you, latest metal prices, hedging position, open contracts and recent activity',
+        laimonadeId: '6b1983e8689a54028b5467b7',
+      },
+      {
+        type: 'story',
+        title: 'Metal price page: full-width cards and an Add price row that stays at the top',
+        laimonadeId: '6b198582689a54028b54745b',
+      },
+      {
+        type: 'story',
+        title: 'The Hedgile logo in the menu goes back to the home page',
+        laimonadeId: '6b198b14689a54028b54ace5',
+      },
+    ],
+  },
+  {
     version: '0.3.7',
     date: '2026-12-09',
     changes: [

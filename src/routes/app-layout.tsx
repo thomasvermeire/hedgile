@@ -28,7 +28,7 @@ export default function AppLayout() {
   return (
     <div className="shell">
       <aside className="shell__sidebar">
-        <Brand />
+        <Brand to="/" />
         <Sidebar menu={session.menu} />
         <Link to="/releases" className="version-link" title="Releases">
           {formatVersionLabel(session.version)}
