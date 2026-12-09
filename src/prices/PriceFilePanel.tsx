@@ -76,7 +76,7 @@ export function PriceFilePanel({
             height="24"
             viewBox="0 0 24 24"
             fill="none"
-            stroke="#2f6db5"
+            stroke="currentColor"
             strokeWidth="2"
           >
             <path d="M12 21V9" />

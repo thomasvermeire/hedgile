@@ -3541,12 +3541,12 @@ rect.arch-source--feed {
   font-family: Inter, system-ui, sans-serif;
 }
 .mp-chart__line {
-  stroke: #2f6db5;
+  stroke: var(--brand);
   stroke-width: 2.5;
   stroke-linejoin: round;
 }
 .mp-chart__dot {
-  fill: #2f6db5;
+  fill: var(--brand);
 }
 .mp-card__title {
   margin: 0 0 4px;
@@ -3631,8 +3631,8 @@ rect.arch-source--feed {
   font-weight: 600;
   padding: 2px 8px;
   border-radius: 999px;
-  background: #eaf1fa;
-  color: #24578f;
+  background: var(--brand-soft);
+  color: var(--brand-strong);
 }
 .mp-chip--hand {
   background: #fdecc8;
@@ -3692,8 +3692,8 @@ rect.arch-source--feed {
   box-sizing: border-box;
 }
 .mp-btn--primary {
-  background: #2f6db5;
-  border-color: #2f6db5;
+  background: var(--brand);
+  border-color: var(--brand);
   color: #fff;
 }
 .mp-btn:disabled {
@@ -3737,8 +3737,11 @@ rect.arch-source--feed {
   font-size: 14px;
   font-weight: 600;
 }
+.mp-drop > svg {
+  color: var(--brand);
+}
 .mp-drop__link {
-  color: #2f6db5;
+  color: var(--brand);
   text-decoration: underline;
 }
 .mp-drop__hint {
@@ -3746,7 +3749,7 @@ rect.arch-source--feed {
   color: #4b5563;
 }
 .mp-drop:focus-within {
-  outline: 2px solid #2f6db5;
+  outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
 .mp-upload {
