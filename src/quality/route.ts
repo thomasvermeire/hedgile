@@ -1,10 +1,27 @@
 import { redirect, type ActionFunctionArgs } from 'react-router';
 import type { Delivery, Lot } from '../deliveries/deliveries';
 import { api } from '../web/api';
+import { listUrlOf } from '../deliveries/route';
 import type { Analysis, Certificate, InspectionLot } from './analysis';
 import type { QualityStage } from './stages';
 
 export async function inspectionLotsLoader() {
+  const { inspectionLots } = await api.get<{ inspectionLots: InspectionLot[] }>('/inspection-lots');
+  return { inspectionLots };
+}
+
+export async function analysesListLoader() {
+  const { analyses } = await api.get<{ analyses: Analysis[] }>('/analyses');
+  return { analyses };
+}
+
+export async function certificatesListLoader() {
+  const { certificates } = await api.get<{ certificates: Certificate[] }>('/certificates');
+  return { certificates };
+}
+
+/** The new inspection lot page: the deliveries and lots to choose from. */
+export async function inspectionLotFormLoader() {
   const [{ inspectionLots }, { deliveries }, { lots }] = await Promise.all([
     api.get<{ inspectionLots: InspectionLot[] }>('/inspection-lots'),
     api.get<{ deliveries: Delivery[] }>('/deliveries'),
@@ -13,7 +30,8 @@ export async function inspectionLotsLoader() {
   return { inspectionLots, deliveries, lots };
 }
 
-export async function analysesLoader() {
+/** The new analysis page: lots, inspection lots and the active quality stages. */
+export async function analysisFormLoader() {
   const [{ analyses }, { lots }, { inspectionLots }, stages] = await Promise.all([
     api.get<{ analyses: Analysis[] }>('/analyses'),
     api.get<{ lots: Lot[] }>('/lots'),
@@ -28,7 +46,8 @@ export async function analysesLoader() {
   };
 }
 
-export async function certificatesLoader() {
+/** The new certificate page: lots, inspection lots and analyses. */
+export async function certificateFormLoader() {
   const [{ certificates }, { lots }, { inspectionLots }, { analyses }] = await Promise.all([
     api.get<{ certificates: Certificate[] }>('/certificates'),
     api.get<{ lots: Lot[] }>('/lots'),
@@ -53,7 +72,7 @@ export async function inspectionLotsAction({ request }: ActionFunctionArgs) {
     postingDate: text(form, 'postingDate'),
   });
   if (!result.ok) return { errors: result.errors };
-  return redirect('/process/quality/inspection-lots');
+  return redirect(listUrlOf(request));
 }
 
 export async function analysesAction({ request }: ActionFunctionArgs) {
@@ -75,7 +94,7 @@ export async function analysesAction({ request }: ActionFunctionArgs) {
     elements,
   });
   if (!result.ok) return { errors: result.errors };
-  return redirect('/process/quality/analysis');
+  return redirect(listUrlOf(request));
 }
 
 export async function certificatesAction({ request }: ActionFunctionArgs) {
@@ -90,5 +109,5 @@ export async function certificatesAction({ request }: ActionFunctionArgs) {
     postingDate: text(form, 'postingDate'),
   });
   if (!result.ok) return { errors: result.errors };
-  return redirect('/process/quality/certificates-of-analysis');
+  return redirect(listUrlOf(request));
 }

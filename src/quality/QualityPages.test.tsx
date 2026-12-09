@@ -1,12 +1,21 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
 import { createMemoryRouter, redirect, RouterProvider, useLoaderData } from 'react-router';
-import { afterEach, describe, expect, it } from 'vitest';
-import type { Certificate } from './analysis';
-import { AnalysesPage, CertificatesPage, InspectionLotsPage } from './QualityPages';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { pageSizeKey } from '../ui/list-view';
+import type { Analysis, Certificate, InspectionLot } from './analysis';
+import {
+  AnalysesList,
+  AnalysisForm,
+  CertificateForm,
+  CertificatesList,
+  InspectionLotForm,
+  InspectionLotsList,
+} from './QualityPages';
 
+beforeEach(() => window.localStorage.clear());
 afterEach(cleanup);
 
 function renderAt(element: React.ReactElement, url = '/') {
@@ -14,20 +23,225 @@ function renderAt(element: React.ReactElement, url = '/') {
   return render(<RouterProvider router={router} />);
 }
 
-describe('Quality pages breadcrumb', () => {
-  it('AC1: Certificates of Analysis reads "Process / Quality"', () => {
-    const { container } = renderAt(
-      <CertificatesPage certificates={[]} lots={[]} inspectionLots={[]} analyses={[]} />
-    );
-    expect(container.querySelector('.breadcrumb')?.textContent).toBe('Process / Quality');
+function certificate(n: number): Certificate {
+  const day = String((n % 28) + 1).padStart(2, '0');
+  return {
+    id: `c${n}`,
+    contractId: 'k1',
+    inspectionLotId: n % 2 === 0 ? 'i1' : 'i2',
+    inspectionLotNumber: n % 2 === 0 ? 'IL000001' : 'IL000002',
+    lotId: 'l1',
+    lotNumber: 'L1',
+    analysisId: null,
+    number: `CE${String(n).padStart(6, '0')}`,
+    kind: n % 3 === 0 ? 'COI' : 'COA',
+    issuer: 'SGS',
+    issuedDate: `2026-11-${day}`,
+    externalNumber: null,
+    systemDate: `2026-12-08T10:${String(n % 60).padStart(2, '0')}:00Z`,
+    postingDate: `2026-11-${day}`,
+  };
+}
+
+function inspectionLot(n: number): InspectionLot {
+  const day = String((n % 28) + 1).padStart(2, '0');
+  return {
+    id: `il${n}`,
+    contractId: 'k1',
+    deliveryId: n % 2 === 0 ? 'd1' : 'd2',
+    deliveryNumber: n % 2 === 0 ? 'D-1' : 'D-2',
+    lotId: null,
+    lotNumber: null,
+    number: `IL${String(n).padStart(6, '0')}`,
+    inspector: n % 2 === 0 ? 'SGS' : 'Intertek',
+    inspectionDate: `2026-11-${day}`,
+    externalNumber: null,
+    systemDate: `2026-12-08T10:${String(n % 60).padStart(2, '0')}:00Z`,
+    postingDate: `2026-11-${day}`,
+  };
+}
+
+function analysis(n: number): Analysis {
+  const day = String((n % 28) + 1).padStart(2, '0');
+  return {
+    id: `a${n}`,
+    contractId: 'k1',
+    lotId: n % 2 === 0 ? 'l1' : 'l2',
+    lotNumber: n % 2 === 0 ? 'L1' : 'L2',
+    stageId: 'st1',
+    stageCode: 'FA',
+    stageName: 'Final analysis',
+    inspectionLotId: null,
+    analysisDate: `2026-11-${day}`,
+    systemDate: `2026-12-08T10:${String(n % 60).padStart(2, '0')}:00Z`,
+    postingDate: `2026-11-${day}`,
+    elements: [{ element: 'Ni', percentage: '40', basis: 'NDW' }],
+  };
+}
+
+const bodyRows = () => within(screen.getByRole('table')).getAllByRole('row').slice(1);
+
+describe('Quality lists follow the list page standard', () => {
+  it('AC6: Inspection lots, Analysis and Certificates have breadcrumb, count and a New button at the right', () => {
+    const cases: [React.ReactElement, string, string, string][] = [
+      [
+        <InspectionLotsList key="i" inspectionLots={[inspectionLot(1)]} />,
+        'Process › Quality › Inspection lots',
+        'New inspection lot',
+        '/process/quality/inspection-lots/new',
+      ],
+      [
+        <AnalysesList key="a" analyses={[analysis(1)]} />,
+        'Process › Quality › Analysis',
+        'New analysis',
+        '/process/quality/analysis/new',
+      ],
+      [
+        <CertificatesList key="c" certificates={[certificate(1)]} />,
+        'Process › Quality › Certificates of Analysis',
+        'New certificate',
+        '/process/quality/certificates-of-analysis/new',
+      ],
+    ];
+    for (const [element, trail, label, href] of cases) {
+      renderAt(element);
+      expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent(trail);
+      const button = within(screen.getByRole('banner')).getByRole('link', { name: label });
+      expect(button).toHaveAttribute('href', href);
+      expect(button.closest('.page-header__action')).not.toBeNull();
+      cleanup();
+    }
   });
 
-  it('AC2: Inspection lots and Analysis show "Process / Quality" too', () => {
-    const a = renderAt(<InspectionLotsPage inspectionLots={[]} deliveries={[]} lots={[]} />);
-    expect(a.container.querySelector('.breadcrumb')?.textContent).toBe('Process / Quality');
+  it('AC6: each has a search box, key filters and a date range', () => {
+    renderAt(<InspectionLotsList inspectionLots={[inspectionLot(1)]} />);
+    let bar = screen.getByRole('search', { name: 'Filter the list' });
+    expect(within(bar).getByRole('combobox', { name: 'Delivery' })).toBeInTheDocument();
+    expect(within(bar).getByRole('combobox', { name: 'Inspector' })).toBeInTheDocument();
+    expect(within(bar).getByLabelText('Inspected from')).toBeInTheDocument();
     cleanup();
-    const b = renderAt(<AnalysesPage analyses={[]} lots={[]} inspectionLots={[]} stages={[]} />);
-    expect(b.container.querySelector('.breadcrumb')?.textContent).toBe('Process / Quality');
+    renderAt(<AnalysesList analyses={[analysis(1)]} />);
+    bar = screen.getByRole('search', { name: 'Filter the list' });
+    expect(within(bar).getByRole('combobox', { name: 'Lot' })).toBeInTheDocument();
+    expect(within(bar).getByRole('combobox', { name: 'Stage' })).toBeInTheDocument();
+    expect(within(bar).getByLabelText('Analysed to')).toBeInTheDocument();
+    cleanup();
+    renderAt(<CertificatesList certificates={[certificate(1)]} />);
+    bar = screen.getByRole('search', { name: 'Filter the list' });
+    expect(within(bar).getByRole('searchbox', { name: 'Search certificates' })).toBeInTheDocument();
+    expect(within(bar).getByRole('combobox', { name: 'Kind' })).toBeInTheDocument();
+    expect(within(bar).getByRole('combobox', { name: 'Inspection lot' })).toBeInTheDocument();
+    expect(within(bar).getByLabelText('Issued from')).toBeInTheDocument();
+  });
+
+  it('AC6: shows the 10 most recent first and the choice is remembered under its own key', async () => {
+    const user = userEvent.setup();
+    const all = Array.from({ length: 25 }, (_, n) => certificate(n));
+    renderAt(<CertificatesList certificates={all} />);
+    expect(bodyRows()).toHaveLength(10);
+    expect(bodyRows()[0]).toHaveTextContent('CE000024');
+    expect(screen.getByText('Showing the 10 most recent of 25')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show 10 more' }));
+    expect(bodyRows()).toHaveLength(20);
+    await user.click(screen.getByRole('button', { name: '25' }));
+    expect(window.localStorage.getItem(pageSizeKey('certificates'))).toBe('25');
+    expect(window.localStorage.getItem(pageSizeKey('analyses'))).toBeNull();
+  });
+
+  it('AC6: filters narrow the rows and Clear filters resets them', async () => {
+    const user = userEvent.setup();
+    renderAt(
+      <InspectionLotsList inspectionLots={Array.from({ length: 6 }, (_, n) => inspectionLot(n))} />
+    );
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Inspector' }), 'Intertek');
+    expect(bodyRows()).toHaveLength(3);
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(bodyRows()).toHaveLength(6);
+    cleanup();
+    renderAt(<AnalysesList analyses={Array.from({ length: 4 }, (_, n) => analysis(n))} />);
+    await user.type(screen.getByRole('searchbox'), 'L2');
+    expect(bodyRows()).toHaveLength(2);
+  });
+
+  it('AC5: empty lists invite to create the first record, a filter with no match says so', async () => {
+    const user = userEvent.setup();
+    renderAt(<CertificatesList certificates={[]} />);
+    expect(screen.getByText('No certificates yet')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Create the first certificate' })).toHaveAttribute(
+      'href',
+      '/process/quality/certificates-of-analysis/new'
+    );
+    expect(screen.queryByRole('table')).toBeNull();
+    cleanup();
+    renderAt(<AnalysesList analyses={[]} />);
+    expect(screen.getByRole('link', { name: 'Create the first analysis' })).toBeInTheDocument();
+    cleanup();
+    renderAt(<InspectionLotsList inspectionLots={[]} />);
+    expect(
+      screen.getByRole('link', { name: 'Create the first inspection lot' })
+    ).toBeInTheDocument();
+    cleanup();
+    renderAt(<CertificatesList certificates={[certificate(1)]} />);
+    await user.type(screen.getByRole('searchbox'), 'zzz');
+    expect(screen.getByText(/No certificates match/)).toBeInTheDocument();
+  });
+
+  it('AC6: the create forms are their own pages with Cancel and Save in the header and no list', () => {
+    const forms: [React.ReactElement, string, string, string, string][] = [
+      [
+        <InspectionLotForm key="i" deliveries={[]} lots={[]} />,
+        'New inspection lot',
+        'Save inspection lot',
+        '/process/quality/inspection-lots',
+        'Inspector',
+      ],
+      [
+        <AnalysisForm key="a" lots={[]} inspectionLots={[]} stages={[]} />,
+        'New analysis',
+        'Save analysis',
+        '/process/quality/analysis',
+        'Analysis date',
+      ],
+      [
+        <CertificateForm key="c" lots={[]} inspectionLots={[]} analyses={[]} />,
+        'New certificate',
+        'Save certificate',
+        '/process/quality/certificates-of-analysis',
+        'Issuer',
+      ],
+    ];
+    for (const [element, title, save, list, field] of forms) {
+      renderAt(element);
+      const header = screen.getByRole('banner');
+      expect(within(header).getByRole('heading', { level: 1 })).toHaveTextContent(title);
+      expect(within(header).getByRole('link', { name: 'Cancel' })).toHaveAttribute('href', list);
+      const button = within(header).getByRole('button', { name: save });
+      const form = document.getElementById(button.getAttribute('form') ?? '');
+      expect(form).toContainElement(screen.getByLabelText(field));
+      expect(screen.queryByRole('table')).toBeNull();
+      cleanup();
+    }
+  });
+});
+
+describe('Quality pages breadcrumb', () => {
+  it('AC1: Certificates of Analysis reads "Process › Quality"', () => {
+    renderAt(<CertificatesList certificates={[]} />);
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent(
+      'Process › Quality › Certificates of Analysis'
+    );
+  });
+
+  it('AC2: Inspection lots and Analysis show "Process › Quality" too', () => {
+    renderAt(<InspectionLotsList inspectionLots={[]} />);
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent(
+      'Process › Quality › Inspection lots'
+    );
+    cleanup();
+    renderAt(<AnalysesList analyses={[]} />);
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent(
+      'Process › Quality › Analysis'
+    );
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Analysis');
   });
 });
@@ -48,12 +262,11 @@ describe('Quality form controls', () => {
   });
 
   it('AC2: the certificate form renders its selects like its inputs (label above, same .field structure)', () => {
-    renderAt(
-      <CertificatesPage certificates={[]} lots={[]} inspectionLots={[]} analyses={[]} />,
-      '/?new'
-    );
+    renderAt(<CertificateForm lots={[]} inspectionLots={[]} analyses={[]} />);
     const select = screen.getByLabelText('Kind');
     const input = screen.getByLabelText('Issuer');
+    expect(select.closest('.field')).not.toBeNull();
+    expect(input.closest('.field')).not.toBeNull();
     expect(select.parentElement?.className).toBe('field');
     expect(input.parentElement?.className).toBe('field');
     // the label is a sibling of the control, not a wrapper that shrinks its text
@@ -63,31 +276,13 @@ describe('Quality form controls', () => {
   });
 });
 
-describe('Certificates empty and loading states', () => {
-  it('AC1: an empty list shows "No certificates yet"', () => {
-    renderAt(<CertificatesPage certificates={[]} lots={[]} inspectionLots={[]} analyses={[]} />);
-    expect(screen.getByText('No certificates yet')).toBeInTheDocument();
-    expect(screen.queryByRole('table')).toBeNull();
-  });
-
-  it('AC2: the empty message points to the "+ New certificate" button', () => {
-    renderAt(<CertificatesPage certificates={[]} lots={[]} inspectionLots={[]} analyses={[]} />);
-    expect(screen.getByText(/first one with the .+ New certificate/)).toBeInTheDocument();
-  });
-
-  it('AC3: a loading message shows while the page data is being fetched', async () => {
+describe('Certificates loading state', () => {
+  it('AC3: a loading message shows while the same page is reloading', async () => {
     let release: (() => void) | undefined;
     let calls = 0;
     function Page() {
       const data = useLoaderData() as { certificates: Certificate[] };
-      return (
-        <CertificatesPage
-          certificates={data.certificates}
-          lots={[]}
-          inspectionLots={[]}
-          analyses={[]}
-        />
-      );
+      return <CertificatesList certificates={data.certificates} />;
     }
     const router = createMemoryRouter([
       {
@@ -113,87 +308,42 @@ describe('Certificates empty and loading states', () => {
   });
 });
 
-describe('New certificate form on demand', () => {
-  const empty = <CertificatesPage certificates={[]} lots={[]} inspectionLots={[]} analyses={[]} />;
-
-  it('AC1: the page shows the list first, with a "+ New certificate" button and no form', () => {
-    renderAt(empty);
-    expect(screen.getByRole('button', { name: '+ New certificate' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'New certificate' })).toBeNull();
-    expect(screen.queryByLabelText('Issuer')).toBeNull();
-  });
-
-  it('AC2: the button opens the form and Cancel closes it', async () => {
-    const user = userEvent.setup();
-    renderAt(empty);
-    await user.click(screen.getByRole('button', { name: '+ New certificate' }));
-    expect(screen.getByRole('heading', { name: 'New certificate' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Issuer')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('heading', { name: 'New certificate' })).toBeNull();
-    expect(screen.getByRole('button', { name: '+ New certificate' })).toBeInTheDocument();
-  });
-
-  it('AC3: saving closes the form and the new certificate appears in the list', async () => {
+describe('New certificate on its own page', () => {
+  it('AC4: saving returns to the list and the new certificate appears in it', async () => {
     const user = userEvent.setup();
     const saved: Certificate[] = [];
-    function Page() {
+    function List() {
       const data = useLoaderData() as { certificates: Certificate[] };
-      return (
-        <CertificatesPage
-          certificates={data.certificates}
-          lots={[]}
-          inspectionLots={[]}
-          analyses={[]}
-        />
-      );
+      return <CertificatesList certificates={data.certificates} />;
     }
     const router = createMemoryRouter(
       [
+        { path: '/list', Component: List, loader: () => ({ certificates: [...saved] }) },
         {
-          path: '/',
-          Component: Page,
-          loader: () => ({ certificates: [...saved] }),
+          path: '/list/new',
+          element: <CertificateForm lots={[]} inspectionLots={[]} analyses={[]} />,
           action: async ({ request }) => {
             const form = await request.formData();
-            saved.push({
-              id: 'c1',
-              contractId: 'k1',
-              inspectionLotId: 'i1',
-              inspectionLotNumber: 'IL000001',
-              lotId: 'l1',
-              lotNumber: 'L1',
-              analysisId: null,
-              number: 'CE000001',
-              kind: 'COA',
-              issuer: String(form.get('issuer')),
-              issuedDate: '2026-12-08',
-              externalNumber: null,
-              systemDate: '2026-12-08T10:00:00Z',
-              postingDate: '2026-12-08',
-            });
-            return redirect('/');
+            saved.push({ ...certificate(1), issuer: String(form.get('issuer')) });
+            return redirect('/list');
           },
         },
       ],
-      { initialEntries: ['/?new'] }
+      { initialEntries: ['/list/new'] }
     );
     render(<RouterProvider router={router} />);
-    await user.type(await screen.findByLabelText('Issuer'), 'SGS');
+    await user.type(await screen.findByLabelText('Issuer'), 'Bureau Veritas');
     await user.click(screen.getByRole('button', { name: 'Save certificate' }));
     expect(await screen.findByText('CE000001')).toBeInTheDocument();
-    expect(screen.getByText('SGS')).toBeInTheDocument();
+    expect(screen.getByText('Bureau Veritas')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'New certificate' })).toBeNull();
   });
 });
 
 describe('New certificate field order', () => {
   function controls() {
-    renderAt(
-      <CertificatesPage certificates={[]} lots={[]} inspectionLots={[]} analyses={[]} />,
-      '/?new'
-    );
-    const form = screen.getByRole('heading', { name: 'New certificate' }).closest('form');
+    renderAt(<CertificateForm lots={[]} inspectionLots={[]} analyses={[]} />);
+    const form = screen.getByRole('heading', { name: 'Certificate' }).closest('form');
     return Array.from(
       form?.querySelectorAll<HTMLElement>('input:not([type="hidden"]), select, button') ?? []
     );
@@ -208,7 +358,7 @@ describe('New certificate field order', () => {
   it('AC2: tab order follows the visual order (DOM order, no positive tabIndex)', () => {
     const els = controls();
     expect(els.every((el) => el.tabIndex <= 0)).toBe(true);
-    expect(els.map((el) => el.getAttribute('name') ?? el.textContent)).toEqual([
+    expect(els.map((el) => el.getAttribute('name'))).toEqual([
       'kind',
       'issuer',
       'inspectionLotId',
@@ -216,8 +366,6 @@ describe('New certificate field order', () => {
       'analysisId',
       'issuedDate',
       'postingDate',
-      'Save certificate',
-      'Cancel',
     ]);
   });
 });
