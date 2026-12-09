@@ -10,14 +10,13 @@ function contains(item: MenuItem, pathname: string): boolean {
 }
 
 /**
- * The groups below the top level that hold `pathname`, outermost first: the
- * path the accordion opens for the current page.
+ * The groups that hold `pathname`, outermost first: the path the accordion
+ * opens for the current page.
  */
-export function openGroupsFor(menu: MenuItem[], pathname: string, depth = 0): string[] {
+export function openGroupsFor(menu: MenuItem[], pathname: string): string[] {
   for (const item of menu) {
     if (!item.children || !contains(item, pathname)) continue;
-    const self = depth > 0 || item.foldedUnlessActive ? [item.id] : [];
-    return [...self, ...openGroupsFor(item.children, pathname, depth + 1)];
+    return [item.id, ...openGroupsFor(item.children, pathname)];
   }
   return [];
 }
@@ -58,23 +57,17 @@ function Entry({
   }
 
   if (item.children) {
-    // Top-level groups stay open, except one flagged foldedUnlessActive (Settings).
-    const collapsible = depth > 0 || Boolean(item.foldedUnlessActive);
-    const ownPath = collapsible ? [...parentPath, item.id] : parentPath;
-    const isOpen = !collapsible || accordion.open.includes(item.id);
+    const ownPath = [...parentPath, item.id];
+    const isOpen = accordion.open.includes(item.id);
     return (
       <li>
         <details className="nav__group" data-tour={item.tour} open={isOpen}>
           <summary
             className="nav__item nav__item--group"
-            onClick={
-              collapsible
-                ? (event) => {
-                    event.preventDefault();
-                    accordion.toggle(item, parentPath);
-                  }
-                : undefined
-            }
+            onClick={(event) => {
+              event.preventDefault();
+              accordion.toggle(item, parentPath);
+            }}
           >
             {label}
           </summary>
@@ -113,9 +106,9 @@ function Entry({
 }
 
 /**
- * The main menu. The top-level groups stay open; below them only one group is
- * open at a time (an accordion): opening a group closes the one opened before,
- * and moving to another page opens the group that holds it.
+ * The main menu. At every level only one group is open at a time (an
+ * accordion): opening a group closes the one opened before, clicking an open
+ * group closes it, and moving to another page opens the groups that hold it.
  */
 export function Sidebar({ menu }: { menu: MenuItem[] }) {
   const { pathname } = useLocation();
