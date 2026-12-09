@@ -32,13 +32,7 @@ describe('buildMenu', () => {
 
   it('has every Process entry in order, with the locks from the spec', () => {
     const process = child(menu, 'Process')?.children;
-    expect(labels(process)).toEqual([
-      'Documents',
-      'Purchasing',
-      'Sales',
-      'Quality',
-      'Hedging',
-    ]);
+    expect(labels(process)).toEqual(['Documents', 'Purchasing', 'Sales', 'Quality', 'Hedging']);
     const shape = (label: string) =>
       child(process, label)?.children?.map((i) => `${i.label}${i.locked ? ' (locked)' : ''}`);
     expect(shape('Purchasing')).toEqual([
