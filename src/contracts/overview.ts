@@ -9,7 +9,7 @@ import type { DocumentInfo } from './documents.js';
 
 /** The tabs of the overview, in order. */
 export const overviewTabs = [
-  { id: 'details', label: 'Details' },
+  { id: 'overview', label: 'Overview' },
   { id: 'deliveries', label: 'Deliveries and lots' },
   { id: 'quality', label: 'Quality' },
   { id: 'invoices', label: 'Invoices' },

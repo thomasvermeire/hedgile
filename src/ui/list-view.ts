@@ -68,8 +68,8 @@ export function listFiltersActive(f: ListFilterValues): boolean {
 export interface ListRules<Row> {
   /** The words the search looks in (number, contract, partner ...). */
   searchText: (row: Row) => (string | null | undefined)[];
-  /** One entry per key filter: the value a row has (null: none). */
-  selects: Record<string, (row: Row) => string | null>;
+  /** One entry per key filter: the value a row has (null: none); a row with several (the materials of a contract) lists them all. */
+  selects: Record<string, (row: Row) => string | string[] | null>;
   /** The ISO date the range and the order use. */
   dateOf: (row: Row) => string;
   /** Tie-break for the order (newest written first), usually the system date. */
@@ -92,7 +92,9 @@ export function filterListRows<Row>(
       if (!haystack.includes(needle)) return false;
     }
     for (const [key, want] of Object.entries(f.select)) {
-      if (want && rules.selects[key]?.(row) !== want) return false;
+      if (!want) continue;
+      const have = rules.selects[key]?.(row);
+      if (Array.isArray(have) ? !have.includes(want) : have !== want) return false;
     }
     const date = rules.dateOf(row);
     if (f.from && date < f.from) return false;
@@ -117,15 +119,22 @@ export function sliceRows<Row>(rows: Row[], count: number | 'all'): Row[] {
   return count === 'all' ? rows : rows.slice(0, count);
 }
 
+export interface ListOption {
+  value: string;
+  label: string;
+}
+
 /** The distinct options of a filter taken from the rows, sorted by label. */
 export function optionsFrom<Row>(
   rows: Row[],
-  pick: (row: Row) => { value: string; label: string } | null
-): { value: string; label: string }[] {
+  pick: (row: Row) => ListOption | ListOption[] | null
+): ListOption[] {
   const seen = new Map<string, string>();
   for (const row of rows) {
-    const o = pick(row);
-    if (o && !seen.has(o.value)) seen.set(o.value, o.label);
+    const picked = pick(row);
+    for (const o of Array.isArray(picked) ? picked : picked ? [picked] : []) {
+      if (!seen.has(o.value)) seen.set(o.value, o.label);
+    }
   }
   return [...seen.entries()]
     .map(([value, label]) => ({ value, label }))

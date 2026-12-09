@@ -16,6 +16,7 @@ import {
   visibleCount,
   writePageSize,
   type ListFilterValues,
+  type ListOption,
   type ListRules,
   type Noun,
   type PageSize,
@@ -116,8 +117,8 @@ export interface ListSelect<Row> {
   label: string;
   /** The empty choice ("All contracts"). */
   allLabel: string;
-  /** The value and label a row contributes; the options are the distinct ones of the rows. */
-  pick: (row: Row) => { value: string; label: string } | null;
+  /** The value and label a row contributes (several when it has several, like a contract's materials); the options are the distinct ones of the rows. */
+  pick: (row: Row) => ListOption | ListOption[] | null;
 }
 
 /**

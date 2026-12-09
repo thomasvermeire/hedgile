@@ -50,7 +50,10 @@ export const listContractsTool = organisationTool({
   }),
   run: async (ctx, input) => {
     const { tenant, baseUrl } = ctx;
-    let contracts = await listContracts(tenant, input.side ? { direction: input.side } : {});
+    let contracts: ContractSummary[] = await listContracts(
+      tenant,
+      input.side ? { direction: input.side } : {}
+    );
     if (input.open !== undefined) {
       contracts = contracts.filter((c) => (c.status === 'open') === input.open);
     }
