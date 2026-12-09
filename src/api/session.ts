@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
+import { getHomeSummary } from '../home/home.server.js';
 import { buildMenu } from '../navigation/menu';
-import type { HomeCounts, SessionInfo } from '../navigation/session';
+import type { SessionInfo } from '../navigation/session';
 import { getTestMode } from '../posting/test-mode.server.js';
 import type { AppEnv } from '../server/types.js';
 import { getAppVersion } from '../versioning/version';
@@ -30,14 +31,9 @@ session.get('/', async (c) => {
   return c.json(body);
 });
 
+/** Everything Home shows, for the signed-in organisation (recent activity only for admins). */
 session.get('/home', async (c) => {
-  const tenant = c.var.tenant;
-  const row = await tenant.db.first<HomeCounts>(
-    `SELECT (SELECT COUNT(*) FROM companies WHERE organisation_id = $1)::int AS "companies",
-            (SELECT COUNT(*) FROM materials WHERE organisation_id = $1)::int AS "materials"`,
-    [tenant.organisationId]
-  );
-  return c.json(row ?? { companies: 0, materials: 0 });
+  return c.json(await getHomeSummary(c.var.tenant, c.var.deps.now()));
 });
 
 export default session;
