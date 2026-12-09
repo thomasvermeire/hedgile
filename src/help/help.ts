@@ -119,7 +119,7 @@ const topics: HelpTopic[] = [
     summary:
       'Organisation settings: books, markets, calendars, currencies, units, quality stages, parameters, and for admins access, recent changes and integrations.',
     paragraphs: [
-      'Settings is a sub-menu of sections. Admins change them; members read what they need elsewhere. Changes to parameters, access and the reporting currency are audited.',
+      'Settings is a group in the main menu, one entry per section. Admins change them; members read what they need elsewhere. Changes to parameters, access and the reporting currency are audited.',
       'Sections shown with a lock are pre-set and not available yet.',
     ],
     bullets: [
@@ -134,7 +134,7 @@ const topics: HelpTopic[] = [
       {
         route: '/settings',
         target: 'settings-nav',
-        text: 'The Settings sections. Admin-only sections are hidden from members.',
+        text: 'The Settings sections, in the main menu. Admin-only sections are hidden from members.',
       },
     ],
   },

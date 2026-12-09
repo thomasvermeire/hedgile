@@ -20,10 +20,15 @@ export const settingsSections: SettingsSection[] = [
   { path: 'quality-stages', label: 'Quality stages' },
   { path: 'parameters', label: 'Parameters' },
   { path: 'architecture', label: 'Data architecture' },
-  { path: 'connections', label: 'Connections', locked: true },
-  { path: 'ledgers', label: 'Ledgers', locked: true },
-  { path: 'valuation', label: 'Valuation & result recognition', locked: true },
   { path: 'access', label: 'Access', adminOnly: true },
   { path: 'recent-changes', label: 'Recent changes', adminOnly: true },
   { path: 'integrations', label: 'Integrations', adminOnly: true },
+  { path: 'connections', label: 'Connections', locked: true },
+  { path: 'ledgers', label: 'Ledgers', locked: true },
+  { path: 'valuation', label: 'Valuation & result recognition', locked: true },
 ];
+
+/** The URL of a section: General is /settings itself. */
+export function settingsPath(section: SettingsSection): string {
+  return section.path ? `/settings/${section.path}` : '/settings';
+}

@@ -18,7 +18,7 @@ function Entry({ item, depth }: { item: MenuItem; depth: number }) {
     </>
   );
 
-  if (item.locked) {
+  if (item.locked && !item.path) {
     return (
       <li>
         <span className="nav__item nav__item--locked" aria-disabled="true">
@@ -32,7 +32,11 @@ function Entry({ item, depth }: { item: MenuItem; depth: number }) {
   if (item.children) {
     return (
       <li>
-        <details className="nav__group" open={depth === 0 || contains(item, pathname)}>
+        <details
+          className="nav__group"
+          data-tour={item.tour}
+          open={(depth === 0 && !item.foldedUnlessActive) || contains(item, pathname)}
+        >
           <summary className="nav__item nav__item--group">{label}</summary>
           {item.children.length > 0 ? (
             <ul className="nav__list">
@@ -52,9 +56,11 @@ function Entry({ item, depth }: { item: MenuItem; depth: number }) {
     <li>
       <NavLink
         to={item.path ?? '/'}
+        end={item.exact}
         className={({ isActive }) => (isActive ? 'nav__item is-active' : 'nav__item')}
       >
         {label}
+        {item.locked && <Lock label={`${item.label} is locked`} />}
       </NavLink>
     </li>
   );
