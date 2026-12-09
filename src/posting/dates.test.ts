@@ -61,3 +61,14 @@ describe('postingDateSchema', () => {
     expect(result.error?.issues[0]?.message).toMatch(/valid date/);
   });
 });
+
+describe('posting date in the person own time zone', () => {
+  it('AC4 accepts the local today of a person ahead of UTC, still refuses the day after', () => {
+    // 23:30 UTC on 9 Dec is already 10 Dec 00:30 in Brussels: the contract form fills in 10 Dec.
+    const now = new Date('2026-12-09T23:30:00Z');
+    const schema = postingDateSchema({ testMode: false, now });
+    expect(schema.safeParse('2026-12-10').success).toBe(true);
+    expect(schema.safeParse('2026-12-11').success).toBe(false);
+    expect(schema.parse('')).toBe('2026-12-09');
+  });
+});

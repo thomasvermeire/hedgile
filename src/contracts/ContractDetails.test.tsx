@@ -109,7 +109,7 @@ describe('Details tab', () => {
     );
   });
 
-  it('AC5 defaults the posting date to today in local time, not UTC', () => {
+  it('AC4 defaults the posting date to today in local time, not UTC', () => {
     // 23:30 local on 9 December: in a time zone ahead of UTC the UTC date is the same day or earlier,
     // in one behind UTC it is already the 10th. The local day is the 9th either way.
     const evening = new Date(2026, 11, 9, 23, 30);
@@ -125,7 +125,7 @@ describe('Details tab', () => {
     );
   });
 
-  it('AC6 shows 0.00 as the placeholder of the number fields', () => {
+  it('AC5 shows 0.00 as the placeholder of the number fields', () => {
     renderNew();
     expect(within(details()).getByLabelText('Fixed costs')).toHaveAttribute('placeholder', '0.00');
     expect(within(details()).getByLabelText('Freight reimbursement')).toHaveAttribute(
@@ -134,7 +134,7 @@ describe('Details tab', () => {
     );
   });
 
-  it('AC7 has a Back to list link next to Cancel and Create contract', () => {
+  it('AC6 has a Back to list link next to Cancel and Create contract', () => {
     renderNew();
     expect(screen.getByRole('link', { name: 'Back to list' })).toHaveAttribute(
       'href',
@@ -144,7 +144,7 @@ describe('Details tab', () => {
     expect(screen.getByRole('button', { name: 'Create contract' })).toBeInTheDocument();
   });
 
-  it('AC8 puts spaces around the breadcrumb separators', () => {
+  it('AC7 puts spaces around the breadcrumb separators', () => {
     renderNew();
     const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
     expect(crumbs.textContent).toBe('Process › Purchasing › Contracts › New purchase contract');
@@ -153,7 +153,7 @@ describe('Details tab', () => {
     );
   });
 
-  it('AC9 labels the summary strip as in the design', async () => {
+  it('labels the summary strip as in the design', async () => {
     renderNew();
     const strip = screen.getByRole('region', { name: 'Summary' });
     const labels = Array.from(strip.querySelectorAll('.record-page__summary-label')).map(
