@@ -128,4 +128,18 @@ describe('Settings > Recent changes', () => {
     await send(anna, 'POST', '/api/access/mem_u_bob/enable');
     expect((await changes(anna))[0]?.action).toBe('user.enabled');
   });
+
+  it('AC1 a demo reset appears as "Demo data reset" with who and when', async () => {
+    const res = await send(anna, 'POST', '/api/settings/reset-demo', {});
+    expect(res.status).toBe(200);
+    const reset = (await changes(anna)).find((c) => c.action === 'demo.reset');
+    expect(reset).toMatchObject({
+      kind: 'setting',
+      subject: 'Demo data reset',
+      before: null,
+      after: 'Back to the demo start state',
+      who: 'Anna',
+    });
+    expect(Date.parse(reset?.at ?? '')).not.toBeNaN();
+  });
 });

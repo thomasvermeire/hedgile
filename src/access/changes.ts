@@ -40,6 +40,7 @@ export const settingActions = [
   'organisation.test_mode_changed',
   'organisation.updated',
   'company.reporting_currency_set',
+  'demo.reset',
 ] as const;
 
 export const changeActions: readonly string[] = [...accessActions, ...settingActions];
@@ -135,6 +136,8 @@ export function describeChange(
         before: text(d.from),
         after: text(d.to),
       };
+    case 'demo.reset':
+      return { subject: 'Demo data reset', before: null, after: 'Back to the demo start state' };
     default:
       return { subject: action, before: null, after: null };
   }
