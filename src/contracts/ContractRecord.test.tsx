@@ -271,15 +271,15 @@ describe('Contract record page', () => {
     await userEvent.selectOptions(screen.getByLabelText('Material'), 'mat_1');
     await userEvent.type(screen.getByLabelText('Quantity'), '5000');
     expect(strip).toHaveTextContent('Glencore International AG');
-    expect(strip).toHaveTextContent('M-0001 · Nickel intermediate, 5000 mt');
-    expect(strip).toHaveTextContent('USD · 90%');
+    expect(strip).toHaveTextContent('Nickel intermediate · 5,000 mt');
+    expect(strip).toHaveTextContent('USD · 90 %');
   });
 
   it('AC3: for a saved contract the strip shows its latest value', () => {
     renderSaved();
     const strip = screen.getByRole('region', { name: 'Summary' });
     expect(strip).toHaveTextContent('Contract value3,259,110.37 USD');
-    expect(strip).toHaveTextContent('Period01 Jan 2019 to 31 Dec 2019');
+    expect(strip).toHaveTextContent('Period01 Jan 2019 – 31 Dec 2019');
   });
 
   it('AC4: pricing conditions are rows added with + Add metal and removed with their remove button', async () => {

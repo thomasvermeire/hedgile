@@ -25,6 +25,15 @@ export function today(now: Date = new Date()): string {
   return now.toISOString().slice(0, 10);
 }
 
+/**
+ * Today's calendar date in the browser's own time zone as YYYY-MM-DD: what a person typing a date
+ * today means (`today` is UTC and can still be yesterday or already tomorrow for them).
+ */
+export function localToday(now: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
 /** The calendar date (UTC) of a system date: an ISO date or timestamp. */
 export function dateOf(systemDate: string): string {
   return systemDate.slice(0, 10);

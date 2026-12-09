@@ -3658,3 +3658,83 @@ rect.arch-source--feed {
   border: 1px dashed #d1d5db;
   border-radius: 10px;
 }
+.contract-record .breadcrumb__list [aria-hidden='true'] {
+  margin-right: 0.3em;
+}
+.contract-record .page-header__title {
+  font-size: 30px;
+  letter-spacing: -0.01em;
+}
+.contract-record .button {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 10px;
+  border-color: #d1d5db;
+  font-size: 14px;
+}
+.contract-record .button--primary {
+  border-color: var(--brand);
+  box-shadow: none;
+}
+.contract-record .record-page__summary {
+  margin-bottom: 20px;
+}
+.contract-record [role='tabpanel']:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.contract-record .form-section {
+  padding: 20px 24px;
+}
+.contract-record .form-section__head {
+  margin-bottom: 16px;
+}
+.contract-record .form-section__head h2 {
+  font-size: 15px;
+}
+.contract-record .form-section__subtitle {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.contract-record .form-section__grid {
+  gap: 16px;
+}
+.contract-record .form-field {
+  gap: 6px;
+  margin-bottom: 0;
+}
+.contract-record .form-field__label label {
+  font-size: 13px;
+}
+.contract-record .form-field input,
+.contract-record .form-field select {
+  font-size: 14px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 10px;
+}
+.contract-record .form-field input:disabled {
+  background: #f3f4f6;
+}
+.contract-record .form-field input::placeholder {
+  color: #9ca3af;
+}
+.contract-record .process-table input {
+  font-size: 14px;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+}
+.contract-record .record-row__remove {
+  min-height: 40px;
+  min-width: 40px;
+  padding: 0 12px;
+}
+.contract-record .record-cards {
+  grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr));
+  gap: 20px;
+}

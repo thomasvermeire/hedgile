@@ -16,7 +16,6 @@ import { WaterfallTab } from '../snapshots/WaterfallTab';
 import { StatusChip } from '../ui/DataTable';
 import { formatNumber } from '../ui/format';
 import { RecordPage } from '../ui/RecordPage';
-import { useTestMode } from '../deliveries/ProcessPages';
 import { directionLabels } from './contracts';
 import { useContractForm, type ContractPickers } from './ContractForm';
 import { ContractTabBar } from './ContractTabBar';
@@ -490,18 +489,18 @@ export function NewContractPage({
     contract: null,
     pickers,
     errors,
-    testMode: useTestMode(),
     contractValue: 'After save',
   });
   const [tab, setTab] = useTabOnErrors(errors);
   return (
-    <Form method="post" id={FORM_ID} noValidate>
+    <Form method="post" id={FORM_ID} className="contract-record" noValidate>
       <RecordPage
         breadcrumb={breadcrumbOf(direction, form.title)}
         title={form.title}
         status={<StatusChip>Draft</StatusChip>}
         listUrl={`/process/${directionLabels[direction].menu}/contracts`}
         formId={FORM_ID}
+        backToList
         saveLabel="Create contract"
         summary={form.summary}
         tabs={form.tabs}
@@ -539,7 +538,6 @@ export function ContractOverviewPage({
     contract: c,
     pickers,
     errors,
-    testMode: useTestMode(),
     contractValue: contractValue
       ? `${formatNumber(contractValue.total)} ${contractValue.currency}`
       : 'Not valued yet',
@@ -559,7 +557,7 @@ export function ContractOverviewPage({
     documents: <DocumentsTab o={overview} />,
   };
   return (
-    <Form method="post" id={FORM_ID} noValidate>
+    <Form method="post" id={FORM_ID} className="contract-record" noValidate>
       <RecordPage
         breadcrumb={breadcrumbOf(c.direction, c.number)}
         title={c.number}
@@ -570,6 +568,7 @@ export function ContractOverviewPage({
         }
         listUrl={`/process/${directionLabels[c.direction].menu}/contracts`}
         {...(form.editable ? { formId: FORM_ID } : {})}
+        backToList
         saveLabel="Save changes"
         summary={form.summary}
         tabs={[...form.tabs, ...overviewTabs.map((t) => ({ id: t.id, label: t.label }))]}
