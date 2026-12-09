@@ -7,12 +7,15 @@ import { formatDate, parseDisplayDate } from './format';
  */
 export function FormSection({
   title,
+  subtitle,
   aside,
   columns = 2,
   note,
   children,
 }: {
   title: string;
+  /** One line under the heading that says what the section is for. */
+  subtitle?: ReactNode;
   /** Small text on the heading's right ("Source: ..."). */
   aside?: ReactNode;
   columns?: 1 | 2 | 3;
@@ -24,7 +27,14 @@ export function FormSection({
   return (
     <section className="form-section" aria-labelledby={id}>
       <div className="form-section__head">
-        <h2 id={id}>{title}</h2>
+        {subtitle ? (
+          <div className="form-section__titles">
+            <h2 id={id}>{title}</h2>
+            <p className="form-section__subtitle">{subtitle}</p>
+          </div>
+        ) : (
+          <h2 id={id}>{title}</h2>
+        )}
         {aside && <div className="form-section__aside">{aside}</div>}
       </div>
       <div className={`form-section__grid form-section__grid--${columns}`}>{children}</div>

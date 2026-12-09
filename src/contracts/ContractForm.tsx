@@ -4,8 +4,8 @@ import type { Material } from '../master-data/materials';
 import type { Partner } from '../partners/partners';
 import { units } from '../units/units';
 import { FormField, FormSection, DateField } from '../ui/FormTemplate';
-import { formatDate } from '../ui/format';
-import { PostingDateField } from '../ui/PostingDateField';
+import { formatDate, formatNumber } from '../ui/format';
+import { localToday } from '../posting/dates';
 import type { RecordTab, SummaryItem } from '../ui/RecordPage';
 import {
   directionLabels,
@@ -214,9 +214,9 @@ function PricingConditions({
   return (
     <FormSection
       title="Pricing conditions"
+      subtitle="One line per payable metal. The quotational period (QP) decides which prices are averaged."
       columns={1}
       aside={<AddButton onClick={() => add(blankPricing())}>+ Add metal</AddButton>}
-      note="One line per payable metal. The quotational period (QP) decides which prices are averaged."
     >
       {errors['items.0.pricing'] && <p className="field__error">{errors['items.0.pricing']}</p>}
       {rows.length === 0 && <p className="muted">No metal needs pricing yet.</p>}
@@ -324,6 +324,7 @@ function Charges({ errors, contract }: { errors: Errors; contract: ContractDetai
     <div className="record-cards">
       <FormSection
         title="Charges per WMT"
+        subtitle="Deducted per wet metric tonne delivered."
         columns={1}
         aside={
           <AddButton onClick={() => charges.add({ code: '', amountPerWmt: '' })}>
@@ -354,6 +355,7 @@ function Charges({ errors, contract }: { errors: Errors; contract: ContractDetai
               />
               <Text
                 label="Per WMT"
+                placeholder="0.00"
                 name={`charge.${n}.amountPerWmt`}
                 value={row.amountPerWmt}
                 onChange={(amountPerWmt) => charges.update(row.key, { amountPerWmt })}
@@ -369,6 +371,7 @@ function Charges({ errors, contract }: { errors: Errors; contract: ContractDetai
       </FormSection>
       <FormSection
         title="Delivery maximum per container type"
+        subtitle="Most WMT allowed in one container of each type."
         columns={1}
         aside={
           <AddButton onClick={() => limits.add({ containerType: '', maxWmt: '' })}>
@@ -399,6 +402,7 @@ function Charges({ errors, contract }: { errors: Errors; contract: ContractDetai
               />
               <Text
                 label="Max WMT"
+                placeholder="0.00"
                 name={`limit.${n}.maxWmt`}
                 value={row.maxWmt}
                 onChange={(maxWmt) => limits.update(row.key, { maxWmt })}
@@ -427,14 +431,12 @@ export function useContractForm({
   contract,
   pickers,
   errors,
-  testMode,
   contractValue,
 }: {
   direction: Direction;
   contract: ContractDetail | null;
   pickers: ContractPickers;
   errors: Errors;
-  testMode: boolean;
   /** The contract value text for the summary strip ("After save" on a new contract). */
   contractValue: string;
 }) {
@@ -465,15 +467,15 @@ export function useContractForm({
     {
       label: 'Period',
       value:
-        startDate && endDate ? `${formatDate(startDate)} to ${formatDate(endDate)}` : 'Not set yet',
+        startDate && endDate ? `${formatDate(startDate)} – ${formatDate(endDate)}` : 'Not set yet',
     },
     {
-      label: 'Material and quantity',
+      label: 'Material · quantity',
       value: material
-        ? `${material.code} · ${material.name}${quantity ? `, ${quantity} ${unit}` : ''}`
+        ? `${material.name}${quantity.trim() ? ` · ${formatNumber(quantity.trim())} ${unit}` : ''}`
         : 'Not chosen yet',
     },
-    { label: 'Currency and provisional', value: `${currency} · ${provisionalPct || '0'}%` },
+    { label: 'Currency · provisional', value: `${currency} · ${provisionalPct || '0'} %` },
     { label: 'Contract value', value: contractValue },
   ];
 
@@ -492,7 +494,11 @@ export function useContractForm({
         return (
           <>
             {contract && <input type="hidden" name="id" value={contract.id} />}
-            <FormSection title="Parties and period" columns={2}>
+            <FormSection
+              title="Parties and period"
+              subtitle="Who the contract is with and when it runs."
+              columns={3}
+            >
               <Pick
                 label={role}
                 name="partnerId"
@@ -512,11 +518,19 @@ export function useContractForm({
                 error={errors.externalNumber}
               />
               {contract ? (
-                <FormField label="Posting date">
-                  <output>{formatDate(contract.postingDate)}</output>
-                </FormField>
+                <DateField
+                  label="Posting date"
+                  name="postingDateShown"
+                  defaultValue={contract.postingDate}
+                  readOnly
+                />
               ) : (
-                <PostingDateField testMode={testMode} error={errors.postingDate} />
+                <DateField
+                  label="Posting date"
+                  name="postingDate"
+                  defaultValue={localToday()}
+                  error={errors.postingDate}
+                />
               )}
               <DateField
                 label="Start date"
@@ -539,7 +553,11 @@ export function useContractForm({
                 error={errors.deliveryDate}
               />
             </FormSection>
-            <FormSection title="Commercial terms" columns={2}>
+            <FormSection
+              title="Commercial terms"
+              subtitle="Settlement currency, provisional invoicing and costs outside the per-WMT charges."
+              columns={3}
+            >
               <Pick
                 label="Currency"
                 name="currency"
@@ -564,12 +582,14 @@ export function useContractForm({
               />
               <Text
                 label="Fixed costs"
+                placeholder="0.00"
                 name="fixedCosts"
                 defaultValue={contract?.fixedCosts}
                 error={errors.fixedCosts}
               />
               <Text
                 label="Freight reimbursement"
+                placeholder="0.00"
                 name="freightReimbursement"
                 defaultValue={contract?.freightReimbursement}
                 error={errors.freightReimbursement}
@@ -580,7 +600,11 @@ export function useContractForm({
       case 'item':
         return (
           <>
-            <FormSection title="Item" columns={2}>
+            <FormSection
+              title="Item"
+              subtitle="The material bought and the agreed quantity."
+              columns={3}
+            >
               <Pick
                 label="Material"
                 name="materialId"
@@ -624,8 +648,8 @@ export function useContractForm({
             </FormSection>
             <FormSection
               title="Quality"
+              subtitle="Defaults from the material's typical analysis. Leave min and max empty for no limit."
               columns={1}
-              note="Defaults from the material's typical analysis. Leave min and max empty for no limit."
             >
               {item && item.quality.length > 0 ? (
                 <table className="process-table">
