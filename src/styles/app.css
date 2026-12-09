@@ -3486,3 +3486,45 @@ rect.arch-source--feed {
   min-height: 36px;
   padding: 0;
 }
+
+/* Segmented control (record pages: contract terms, master data menu) */
+.segmented {
+  display: inline-flex;
+  align-self: flex-start;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 4px;
+  background: #eef1f5;
+  border-radius: 12px;
+}
+.segmented__item {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  padding: 0 12px;
+  min-height: 44px;
+  color: #4b5563;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.segmented__item:hover {
+  color: #111827;
+}
+.segmented__item[aria-selected='true'] {
+  background: #fff;
+  color: #24578f;
+  font-weight: 600;
+  box-shadow:
+    0 1px 2px rgb(17 24 39 / 0.08),
+    0 1px 6px rgb(17 24 39 / 0.06);
+}
+.segmented__item:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
