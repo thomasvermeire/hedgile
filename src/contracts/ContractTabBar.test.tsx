@@ -83,7 +83,7 @@ describe('Tab bar', () => {
     );
   });
 
-  it('AC3 the More menu lists the unpinned sections and opening one shows it', async () => {
+  it('AC6 the More menu lists the unpinned sections and the open one shows on the More button, underlined', async () => {
     render(<Bar />);
     await userEvent.click(more());
     const menu = screen.getByRole('group', { name: 'More sections' });
@@ -105,7 +105,7 @@ describe('Tab bar', () => {
     );
   });
 
-  it('AC4 pinning moves a section into the bar, unpinning moves it out, and it is remembered', async () => {
+  it('AC3 pinning moves a section into the bar, unpinning moves it out, and a new mount keeps it', async () => {
     const { unmount } = render(<Bar />);
     await userEvent.click(more());
     await userEvent.click(screen.getByRole('button', { name: 'Pin Hedging lines' }));
@@ -128,7 +128,18 @@ describe('Tab bar', () => {
     expect(activityTabs()).toEqual(['Overview', 'Deliveries and lots', 'Hedging lines']);
   });
 
-  it('AC5 the default pins are Deliveries and lots and Invoices', () => {
+  it('AC4 saved pins are per user, not per contract: every contract bar reads the same key', () => {
+    window.localStorage.setItem(PINS_KEY, JSON.stringify(['hedging', 'waterfall']));
+    const { unmount } = render(<Bar />);
+    expect(activityTabs()).toEqual(['Overview', 'Hedging lines', 'Waterfall']);
+    unmount();
+    // a reload or another contract mounts a fresh bar: the pins come from the same browser key
+    render(<Bar />);
+    expect(activityTabs()).toEqual(['Overview', 'Hedging lines', 'Waterfall']);
+    expect(PINS_KEY).toBe('hedgile.contract.pins');
+  });
+
+  it('AC2 the default pins are Deliveries and lots and Invoices', () => {
     expect(DEFAULT_PINS).toEqual(['deliveries', 'invoices']);
     expect(readPins(window.localStorage)).toEqual(['deliveries', 'invoices']);
     window.localStorage.setItem(PINS_KEY, 'not json');
@@ -137,7 +148,7 @@ describe('Tab bar', () => {
     expect(activityTabs()).toEqual(['Overview', 'Deliveries and lots', 'Invoices']);
   });
 
-  it('AC6 the bar wraps on a narrow screen and has no horizontal scrollbar', () => {
+  it('AC5 the bar wraps on a narrow screen and has no horizontal scrollbar', () => {
     const { container } = render(<Bar />);
     for (const selector of ['.contract-tabbar', '.contract-tabbar__activity', '.segmented']) {
       const bodies = rulesFor(selector);
