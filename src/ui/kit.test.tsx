@@ -106,7 +106,7 @@ describe('Sidebar accordion', () => {
     return details;
   }
 
-  it('AC1: opening a top-level group closes any other open top-level group', () => {
+  it('AC2: opening a top-level group closes any other open top-level group', () => {
     inRouter(<Sidebar menu={buildMenu([])} />, '/process/hedging');
     expect(group('Process').open).toBe(true);
     fireEvent.click(screen.getByText('Market Data'));
@@ -118,7 +118,7 @@ describe('Sidebar accordion', () => {
     expect(group('Process').open).toBe(false);
   });
 
-  it('AC2: the group of the current page and its parents are open on load, the other top-level groups closed', () => {
+  it('AC3: the group of the current page and its parents are open on load, the other top-level groups closed', () => {
     inRouter(<Sidebar menu={buildMenu([])} />, '/process/hedging');
     expect(group('Process').open).toBe(true);
     expect(group('Hedging').open).toBe(true);
@@ -132,7 +132,7 @@ describe('Sidebar accordion', () => {
     expect(group('Market Data').open).toBe(false);
   });
 
-  it('AC3: clicking the header of an open group closes it, leaving no group open', () => {
+  it('clicking the header of an open group closes it, leaving no group open', () => {
     inRouter(<Sidebar menu={buildMenu([])} />, '/process/hedging');
     fireEvent.click(screen.getByText('Process'));
     expect(group('Process').open).toBe(false);
@@ -142,7 +142,7 @@ describe('Sidebar accordion', () => {
     expect(group('Settings').open).toBe(false);
   });
 
-  it('AC4: nested groups stay an accordion within their parent', () => {
+  it('AC1: opening a group closes the open group at the same level, nested groups included', () => {
     inRouter(<Sidebar menu={buildMenu([])} />, '/process/hedging');
     fireEvent.click(screen.getByText('Purchasing'));
     expect(group('Purchasing').open).toBe(true);
@@ -158,7 +158,19 @@ describe('Sidebar accordion', () => {
     expect(group('Process').open).toBe(true);
   });
 
-  it('follows navigation to a page in another group', () => {
+  it('AC4: a page with no menu group opens no group and the menu still works', () => {
+    for (const path of ['/', '/no-such-page', '/process/unknown/thing']) {
+      inRouter(<Sidebar menu={buildMenu([])} />, path);
+      for (const label of ['Process', 'Market Data', 'Master Data', 'Settings']) {
+        expect(group(label).open).toBe(false);
+      }
+      fireEvent.click(screen.getByText('Master Data'));
+      expect(group('Master Data').open).toBe(true);
+      cleanup();
+    }
+  });
+
+  it('AC3: navigating to a page in a closed group opens it and closes the others at that level', () => {
     inRouter(<Sidebar menu={buildMenu([])} />, '/process/hedging');
     fireEvent.click(screen.getByText('Sales'));
     const salesContracts = screen.getAllByRole('link', { name: 'Contracts' })[1];
