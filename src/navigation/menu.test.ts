@@ -19,21 +19,21 @@ describe('buildMenu', () => {
     expect(child(marketData?.children, 'Currencies')?.locked).toBe(true);
   });
 
-  it('opens Process with Process Documents, the page where a PDF is handed to Claude', () => {
+  it('opens Process with Documents, the page where a PDF is handed to Claude', () => {
     const first = child(menu, 'Process')?.children?.[0];
     expect(first).toMatchObject({
-      label: 'Process Documents',
+      label: 'Documents',
       path: '/laimon/documents/new',
       icon: 'documents',
     });
     expect(first?.locked).toBeUndefined();
-    expect(findByPath(menu, '/laimon/documents/new')?.item.label).toBe('Process Documents');
+    expect(findByPath(menu, '/laimon/documents/new')?.item.label).toBe('Documents');
   });
 
   it('has every Process entry in order, with the locks from the spec', () => {
     const process = child(menu, 'Process')?.children;
     expect(labels(process)).toEqual([
-      'Process Documents',
+      'Documents',
       'Purchasing',
       'Sales',
       'Quality',

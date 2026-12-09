@@ -58,7 +58,7 @@ export function buildMenu(activeReferences: MetalReference[]): MenuItem[] {
       children: [
         {
           id: 'process/documents',
-          label: 'Process Documents',
+          label: 'Documents',
           icon: 'documents',
           path: '/laimon/documents/new',
         },
