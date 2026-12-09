@@ -2,6 +2,8 @@
 import type { Tenant } from '../tenancy/tenant.js';
 import { getMetalPricingLine, hedgingLinesFor, listMetalPricingLines } from './hedging.server.js';
 import { hedgingTotals } from './lines.js';
+import { exposureRange, type ExposureRow } from './quantity-basis.js';
+import { amount, add, toDecimalString } from '../units/decimal.js';
 import {
   groupReversals,
   type HedgingFilter,
@@ -15,6 +17,14 @@ async function contractNumbers(tenant: Tenant): Promise<Map<string, string>> {
     [tenant.organisationId]
   );
   return new Map(rows.map((r) => [r.id, r.number]));
+}
+
+async function tolerancesOf(tenant: Tenant): Promise<Map<string, string | null>> {
+  const rows = await tenant.db.query<{ id: string; tolerancePct: string | null }>(
+    'SELECT id, trim_scale(tolerance_pct)::text AS "tolerancePct" FROM contract_items WHERE organisation_id = $1',
+    [tenant.organisationId]
+  );
+  return new Map(rows.map((r) => [r.id, r.tolerancePct]));
 }
 
 /**
@@ -36,8 +46,22 @@ export async function listHedgingLineRows(
       (!filter.pricingLineId || p.id === filter.pricingLineId)
   );
   const lines: HedgingLineRow[] = [];
+  const exposure: ExposureRow[] = [];
+  const tolerances = await tolerancesOf(tenant);
   for (const p of pricing) {
-    for (const h of groupReversals(await hedgingLinesFor(tenant, p.id))) {
+    const all = await hedgingLinesFor(tenant, p.id);
+    // Reversals net the lines they reverse, so the plain sum is the expected quantity.
+    const expected = all.reduce((sum, h) => add(sum, amount(h.quantityKg)), amount('0'));
+    if (all.length > 0)
+      exposure.push({
+        ...exposureRange(toDecimalString(expected, 5), tolerances.get(p.itemId) ?? null),
+        pricingLineId: p.id,
+        contractId: p.contractId,
+        contractNumber: numbers.get(p.contractId) ?? p.contractId,
+        metal: p.metal,
+        side: p.side,
+      });
+    for (const h of groupReversals(all)) {
       if (filter.status && h.status !== filter.status) continue;
       if (filter.backtrading !== undefined && h.backtrading !== filter.backtrading) continue;
       lines.push({
@@ -62,6 +86,7 @@ export async function listHedgingLineRows(
   return {
     lines,
     totals: hedgingTotals(lines),
+    exposure,
     options: {
       metals: [...new Set(every.map((p) => p.metal))].sort(),
       qpMonths: [...new Set(every.flatMap((p) => (p.qpMonth ? [p.qpMonth] : [])))].sort(),
