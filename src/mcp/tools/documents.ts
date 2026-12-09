@@ -17,9 +17,10 @@ import { listReadings } from '../../laimon/readings.server.js';
 import { DOCUMENT_RULES, documentExtractionKinds } from '../../laimon/kinds.server.js';
 import { referencesFromDraft } from '../../linking/draft-references.js';
 import { partnerChoices, proposeLinks } from '../../linking/linking.server.js';
+import { activeRulesOfKind } from '../../reading-rules/rules.server.js';
 import { urls } from '../urls.js';
 import { paginate, pageFields } from './paging.js';
-import { ContentResult, organisationTool, ToolError, userTool } from './types.js';
+import { ContentResult, organisationTool, ToolError } from './types.js';
 
 import type { Tenant } from '../../tenancy/tenant.js';
 
@@ -106,21 +107,29 @@ export const getDocumentTool = organisationTool({
   },
 });
 
-export const listDocumentKindsTool = userTool({
+export const listDocumentKindsTool = organisationTool({
   name: 'list_document_kinds',
   title: 'List the document kinds Hedgile can read into a draft',
   description:
-    'The kinds of document you can put in Hedgile (purchase contract, provisional invoice, final invoice, certificate of inspection, certificate of analysis), with the fields of each (name and label) and the rules for reading them. Call it before create_document_draft, read the PDF yourself, then pass every field.',
+    'The kinds of document you can put in Hedgile (purchase contract, provisional invoice, final invoice, certificate of inspection, certificate of analysis), with the fields of each (name and label), the rules for reading them and the reading rules this team taught for each kind (readingRules: id, instruction, optional worked example as an illustration only, and the vendor it is only for, if any). Follow the rules that apply to the document in front of you: those without a vendor always, those with a vendor only when the document is from that vendor. When a rule shaped a value, pass its id as ruleId of that field in create_document_draft. Call it before create_document_draft, read the PDF yourself, then pass every field.',
   readOnly: true,
   input: z.object({}),
-  run: async () => ({
+  run: async (ctx) => ({
     rules: DOCUMENT_RULES,
-    kinds: documentExtractionKinds.map((kind) => ({
-      id: kind.id,
-      label: kind.label,
-      instructions: kind.instructions,
-      fields: Object.entries(kind.fields).map(([name, label]) => ({ name, label })),
-    })),
+    kinds: await Promise.all(
+      documentExtractionKinds.map(async (kind) => ({
+        id: kind.id,
+        label: kind.label,
+        instructions: kind.instructions,
+        fields: Object.entries(kind.fields).map(([name, label]) => ({ name, label })),
+        readingRules: (await activeRulesOfKind(ctx.tenant, kind.id)).map((r) => ({
+          id: r.id,
+          instruction: r.instruction,
+          example: r.example,
+          vendor: r.partnerId ? { id: r.partnerId, name: r.partnerName } : null,
+        })),
+      }))
+    ),
   }),
 });
 
@@ -129,6 +138,14 @@ const readField = z
     value: z.string().nullable().describe('The value exactly as printed, or null when not found.'),
     confidence: z.number().min(0).max(1).describe('0 to 1: how sure you are the value is right.'),
     evidence: z.string().nullable().describe('The passage of the document you read it from.'),
+    ruleId: z
+      .string()
+      .trim()
+      .min(1)
+      .nullish()
+      .describe(
+        'The id of the reading rule (list_document_kinds) that shaped this value, if one did.'
+      ),
   })
   .strict();
 
@@ -136,7 +153,7 @@ export const createDocumentDraftTool = organisationTool({
   name: 'create_document_draft',
   title: 'Create a draft from a document you read',
   description:
-    'Save what you read from a document as a draft for the person to check. kind is an id from list_document_kinds; fileName is the PDF\'s name; fields has every field of the kind: { "<field>": { value: string|null, confidence: 0..1, evidence: string|null } } (null when the document does not say). With documentId of a draft that already has a reading, this saves a new reading version of the same draft: the person sees old and new values side by side and accepts them, and values they edited by hand are never overwritten; a confirmed draft cannot be read again (a new draft is needed). Nothing but the draft is created: the person opens the returned url, checks the values, attaches the PDF and confirms. Give them the url and the next step; never create the contract, invoice or certificate yourself.',
+    'Save what you read from a document as a draft for the person to check. kind is an id from list_document_kinds; fileName is the PDF\'s name; fields has every field of the kind: { "<field>": { value: string|null, confidence: 0..1, evidence: string|null, ruleId?: string } } (null when the document does not say; ruleId only when a reading rule from list_document_kinds shaped the value). With documentId of a draft that already has a reading, this saves a new reading version of the same draft: the person sees old and new values side by side and accepts them, and values they edited by hand are never overwritten; a confirmed draft cannot be read again (a new draft is needed). Nothing but the draft is created: the person opens the returned url, checks the values, attaches the PDF and confirms. Give them the url and the next step; never create the contract, invoice or certificate yourself.',
   readOnly: false,
   input: z.object({
     kind: z.string().trim().min(1),

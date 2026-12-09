@@ -4651,3 +4651,50 @@ rect.arch-source--feed {
 .mdr-table .mdr-button {
   padding: 0 12px;
 }
+
+/* Reading rules: Settings > Document reading, the draft page's Teach me, offers and re-read */
+.reading-rules__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.reading-rules__table th {
+  text-align: left;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.reading-rules__table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid #f0f2f5;
+  vertical-align: top;
+}
+.reading-rules__off {
+  color: var(--muted);
+}
+.reading-rules__filter {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  margin: 12px 0;
+}
+.draft__rule {
+  display: block;
+  font-size: 13px;
+  color: var(--brand);
+}
+.readings__rules {
+  margin: 4px 0 4px 16px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.rule-offers__list {
+  list-style: none;
+  padding: 0;
+}
+.rule-offers__list li {
+  padding: 8px 0;
+  border-bottom: 1px solid #f0f2f5;
+}

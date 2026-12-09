@@ -88,6 +88,11 @@ export const specimens: Specimen[] = [
 export const fixtures: Record<string, Record<string, string | null>> = {
   purchase_contract: {
     contractNumber: 'P118317',
+    // The team's reading rules fill these (see reading-rules/demo.test.ts); a plain reading leaves them empty.
+    ourReference: null,
+    externalNumber: null,
+    endDate: null,
+    deliveryDate: null,
     // Sheet PO of the owner's workbook, contract P118317 (Contract Creation line, material M-0001
     // in sheet Materials). The workbook has no buyer, payment terms or incoterm: those stay empty.
     // The vendor address is not in the workbook (it is the vendor's address as printed on the contract).

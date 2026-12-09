@@ -3,6 +3,14 @@ import { sql } from '../db/client.js';
 import { newId } from '../db/ids.js';
 import { createCompany, type CompanyInput } from '../master-data/companies.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
+import { FieldInputError } from '../contracts/input-error.js';
+import { snapshotOf, type ReadingRule } from '../reading-rules/rules.js';
+import {
+  activeRulesFor,
+  activeRulesOfKind,
+  draftVendor,
+  rulesById,
+} from '../reading-rules/rules.server.js';
 import type { Extractor } from './claude.server.js';
 import type { DraftFields, ExtractedField } from './kinds.js';
 import { normaliseFields, type ExtractionKind } from './kinds.server.js';
@@ -66,9 +74,11 @@ export async function createDraft(
   const key = `${tenant.organisationId}/drafts/${id}/${filename}`;
   await bucket.put(key, pdf, { httpMetadata: { contentType: 'application/pdf' } });
 
+  // The rules for every vendor: the vendor is not known before the document is read.
+  const rules = await activeRulesFor(tenant, kind.id, null);
   let result: Awaited<ReturnType<Extractor['extract']>>;
   try {
-    result = await extractor.extract(kind, pdf);
+    result = await extractor.extract(kind, pdf, rules);
   } catch (error) {
     await bucket.delete(key);
     throw error;
@@ -95,6 +105,7 @@ export async function createDraft(
       fields: result.fields,
       previousFields: null,
       applied: [],
+      rules: snapshotOf(rules),
     }),
     auditStatement({
       organisationId: tenant.organisationId,
@@ -143,64 +154,26 @@ export async function createClaudeDraft(
   documentId?: string
 ): Promise<ClaudeDraft> {
   const read = normaliseFields(kind, rawFields);
+  await checkRuleIds(tenant, kind.id, read);
+  // Claude is shown every active rule of the kind (list_document_kinds), so these are the ones in force.
+  const rules = await activeRulesOfKind(tenant, kind.id);
   if (documentId) {
     // The person uploaded the PDF in Hedgile, or this draft is read again: it is the same draft either way.
     const document = await getUnreadDocument(tenant, documentId);
     if (!document) throw new DraftClosedError();
     if (document.status !== 'draft')
       throw new DraftRereadError(newDraftNeeded(documentId, document.status));
-    const first = document.kind === UNREAD_KIND;
-    if (!first && document.kind !== kind.id) {
+    if (document.kind !== UNREAD_KIND && document.kind !== kind.id) {
       throw new DraftRereadError(
         `Draft ${documentId} is a ${document.kind} draft: read it again as ${document.kind}, or start a new draft for another kind`
       );
     }
-    const current = first ? null : ((await getDraft(tenant, documentId))?.fields ?? {});
-    const merged = current ? mergeReading(current, read) : { fields: read, applied: [] };
-    await tenant.db.batch([
-      sql(
-        `UPDATE extraction_drafts SET kind = $1, fields = $2
-          WHERE organisation_id = $3 AND id = $4 AND status = 'draft' AND kind = $5`,
-        kind.id,
-        JSON.stringify(merged.fields),
-        tenant.organisationId,
-        documentId,
-        document.kind
-      ),
-      readingStatement(tenant, {
-        draftId: documentId,
-        source: 'claude',
-        model: null,
-        kind: kind.id,
-        fields: read,
-        previousFields: current,
-        applied: merged.applied,
-      }),
-      auditStatement({
-        organisationId: tenant.organisationId,
-        userId: tenant.userId,
-        action: first ? 'laimon.extracted' : 'laimon.reread',
-        objectType: 'extraction_draft',
-        objectId: documentId,
-        details: {
-          kind: kind.id,
-          filename: document.filename,
-          model: null,
-          source: 'claude',
-          fields: read,
-          ...(current ? { changed: compareReadings(current, read, merged.applied) } : {}),
-        },
-      }),
-    ]);
-    const readings = await listReadings(tenant, documentId);
-    const comparison = current ? await getComparison(tenant, documentId) : null;
-    return {
-      id: documentId,
-      filename: document.filename,
-      fields: merged.fields,
-      version: readings[readings.length - 1]?.version ?? 1,
-      changes: comparison?.changes ?? [],
-    };
+    const saved = await saveReading(tenant, document, kind, read, {
+      source: 'claude',
+      model: null,
+      rules,
+    });
+    return { id: documentId, filename: document.filename, ...saved };
   }
   const id = newId('drf');
   const filename = safeFilename(fileName);
@@ -223,6 +196,7 @@ export async function createClaudeDraft(
       fields: read,
       previousFields: null,
       applied: [],
+      rules: snapshotOf(rules),
     }),
     auditStatement({
       organisationId: tenant.organisationId,
@@ -234,6 +208,133 @@ export async function createClaudeDraft(
     }),
   ]);
   return { id, filename, fields: read, version: 1, changes: [] };
+}
+
+/** A `ruleId` on a field must be a rule of this organisation for this kind of document. */
+async function checkRuleIds(tenant: Tenant, kindId: string, read: DraftFields): Promise<void> {
+  const used = Object.entries(read).filter(([, f]) => f.ruleId);
+  if (used.length === 0) return;
+  const found = await rulesById(tenant, [...new Set(used.map(([, f]) => f.ruleId as string))]);
+  for (const [name, field] of used) {
+    const rule = found[field.ruleId as string];
+    if (!rule || rule.kind !== kindId) {
+      throw new FieldInputError(
+        `fields.${name}.ruleId`,
+        `There is no reading rule ${field.ruleId} for ${kindId} documents (see list_document_kinds)`
+      );
+    }
+  }
+}
+
+/**
+ * Save a reading as the next version of an open draft and merge it into the draft (`mergeReading`:
+ * hand-edited values stay, the rest takes the new reading). The first reading of an uploaded, unread
+ * document fills the draft. Used by Claude's `create_document_draft` and by Hedgile's own re-read.
+ */
+async function saveReading(
+  tenant: Tenant,
+  document: UploadedDocument,
+  kind: ExtractionKind,
+  read: DraftFields,
+  how: { source: 'claude' | 'laimon'; model: string | null; rules: readonly ReadingRule[] }
+): Promise<Pick<ClaudeDraft, 'fields' | 'version' | 'changes'>> {
+  const first = document.kind === UNREAD_KIND;
+  const current = first ? null : ((await getDraft(tenant, document.id))?.fields ?? {});
+  const merged = current ? mergeReading(current, read) : { fields: read, applied: [] };
+  await tenant.db.batch([
+    sql(
+      `UPDATE extraction_drafts SET kind = $1, fields = $2
+        WHERE organisation_id = $3 AND id = $4 AND status = 'draft' AND kind = $5`,
+      kind.id,
+      JSON.stringify(merged.fields),
+      tenant.organisationId,
+      document.id,
+      document.kind
+    ),
+    readingStatement(tenant, {
+      draftId: document.id,
+      source: how.source,
+      model: how.model,
+      kind: kind.id,
+      fields: read,
+      previousFields: current,
+      applied: merged.applied,
+      rules: snapshotOf(how.rules),
+    }),
+    auditStatement({
+      organisationId: tenant.organisationId,
+      userId: tenant.userId,
+      action: first ? 'laimon.extracted' : 'laimon.reread',
+      objectType: 'extraction_draft',
+      objectId: document.id,
+      details: {
+        kind: kind.id,
+        filename: document.filename,
+        model: how.model,
+        source: how.source,
+        fields: read,
+        rules: how.rules.map((r) => r.id),
+        ...(current ? { changed: compareReadings(current, read, merged.applied) } : {}),
+      },
+    }),
+  ]);
+  const readings = await listReadings(tenant, document.id);
+  const comparison = current ? await getComparison(tenant, document.id) : null;
+  return {
+    fields: merged.fields,
+    version: readings[readings.length - 1]?.version ?? 1,
+    changes: comparison?.changes ?? [],
+  };
+}
+
+/** Re-reading with Laimon is not possible for this draft (nothing read yet, no PDF, closed). */
+export class RereadUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RereadUnavailableError';
+  }
+}
+
+/**
+ * "Re-read with current rules" when Laimon is configured: the stored PDF is read again, server-side, with
+ * the rules in force now (those for every vendor and those for the draft's vendor) in the prompt, and the
+ * result is saved as the next reading version of the same draft, merged like Claude's re-reading.
+ * Without Laimon the caller shows the sentence to ask Claude instead.
+ */
+export async function rereadWithLaimon(
+  tenant: Tenant,
+  bucket: R2Bucket,
+  extractor: Extractor,
+  kinds: Record<string, ExtractionKind>,
+  draftId: string
+): Promise<{ version: number; changes: ReadingChange[]; rules: number }> {
+  const document = await getUnreadDocument(tenant, draftId);
+  if (!document) throw new DraftClosedError();
+  if (document.status !== 'draft') throw new DraftClosedError();
+  const kind = kinds[document.kind];
+  if (!kind) {
+    throw new RereadUnavailableError(
+      'This document has not been read yet: ask Claude to read it, then re-read it with the rules'
+    );
+  }
+  if (!document.r2Key) {
+    throw new RereadUnavailableError('Attach the PDF to this draft before it is read again');
+  }
+  const object = await bucket.get(document.r2Key);
+  if (!object) throw new RereadUnavailableError('The PDF of this draft is not stored');
+  const pdf = await new Response(object.body).arrayBuffer();
+  const current = (await getDraft(tenant, draftId))?.fields ?? {};
+  const vendor = await draftVendor(tenant, kind.id, current);
+  const rules = await activeRulesFor(tenant, kind.id, vendor?.id ?? null);
+  const result = await extractor.extract(kind, pdf, rules);
+  const read = normaliseFields(kind, result.fields);
+  await checkRuleIds(tenant, kind.id, read);
+  const saved = await saveReading(tenant, document, kind, read, {
+    source: 'laimon',
+    model: result.model,
+    rules,
+  });
+  return { version: saved.version, changes: saved.changes, rules: rules.length };
 }
 
 /** The refusal for a draft that is no longer open: re-reading needs a new draft. */

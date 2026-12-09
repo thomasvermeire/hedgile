@@ -16,6 +16,8 @@ export interface ReadingInfo {
   readBy: string | null;
   model: string | null;
   createdAt: string;
+  /** The reading rules that were active when this version was read (text as it was then). */
+  rules: { id: string; instruction: string; partnerId: string | null }[];
 }
 
 /** A field whose value differs between the draft before a reading and that reading. */

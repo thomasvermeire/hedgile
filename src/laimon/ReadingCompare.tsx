@@ -74,6 +74,17 @@ export function ReadingCompare({
           <li key={r.version}>
             Version {r.version} · {SOURCE_LABELS[r.source]}
             {r.readBy ? ` for ${r.readBy}` : ''} · {stamp(r.createdAt)}
+            {' · '}
+            {r.rules.length === 0
+              ? 'no rules in force'
+              : `${r.rules.length} ${r.rules.length === 1 ? 'rule' : 'rules'} in force`}
+            {r.rules.length > 0 && (
+              <ul className="readings__rules">
+                {r.rules.map((rule) => (
+                  <li key={rule.id}>{rule.instruction}</li>
+                ))}
+              </ul>
+            )}
           </li>
         ))}
       </ol>

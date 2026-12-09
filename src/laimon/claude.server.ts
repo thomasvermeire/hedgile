@@ -6,6 +6,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import type { AppConfig } from '../config/env.js';
+import { rulesPrompt, type ReadingRule } from '../reading-rules/rules.js';
 import type { DraftFields, ExtractedField } from './kinds.js';
 import { normaliseFields, type ExtractionKind } from './kinds.server.js';
 
@@ -77,7 +78,12 @@ export async function chat(
 }
 
 export interface Extractor {
-  extract(kind: ExtractionKind, pdf: ArrayBuffer): Promise<{ fields: DraftFields; model: string }>;
+  /** `rules`: the reading rules the team taught for this kind (and vendor), put in the prompt. */
+  extract(
+    kind: ExtractionKind,
+    pdf: ArrayBuffer,
+    rules?: readonly ReadingRule[]
+  ): Promise<{ fields: DraftFields; model: string }>;
 }
 
 function toBase64(buffer: ArrayBuffer): string {
@@ -92,7 +98,7 @@ function toBase64(buffer: ArrayBuffer): string {
 
 export function claudeExtractor(deps: LaimonDeps): Extractor {
   return {
-    async extract(kind, pdf) {
+    async extract(kind, pdf, rules = []) {
       const fieldList = Object.entries(kind.fields)
         .map(([name, label]) => `- ${name}: ${label}`)
         .join('\n');
@@ -116,7 +122,7 @@ export function claudeExtractor(deps: LaimonDeps): Extractor {
 Fill these fields only with text that appears in the document:
 ${fieldList}
 
-For each field give value (exactly as written, or null when the document does not state it - never guess or compute), confidence (0 to 1: how sure you are that value is right for this field) and evidence (the short passage you read it from, or null).`,
+For each field give value (exactly as written, or null when the document does not state it - never guess or compute), confidence (0 to 1: how sure you are that value is right for this field) and evidence (the short passage you read it from, or null).${rules.length > 0 ? `\n\n${rulesPrompt(rules)}` : ''}`,
               },
             ],
           },

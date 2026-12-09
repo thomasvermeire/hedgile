@@ -1,6 +1,7 @@
 import { auditStatement } from '../db/audit.js';
 import { sql, type Statement } from '../db/client.js';
 import { newId } from '../db/ids.js';
+import type { RuleSnapshot } from '../reading-rules/rules.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import type { DraftFields } from './kinds.js';
 import { extractionKinds } from './kinds.js';
@@ -33,11 +34,13 @@ export function readingStatement(
     fields: DraftFields;
     previousFields: DraftFields | null;
     applied: string[];
+    /** The reading rules that were active when the document was read. */
+    rules: RuleSnapshot[];
   }
 ): Statement {
   return sql(
-    `INSERT INTO draft_readings (id, organisation_id, draft_id, version, source, user_id, model, kind, fields, previous_fields, applied)
-     SELECT $1, $2, $3, COALESCE(MAX(version), 0) + 1, $4, $5, $6, $7, $8, $9, $10
+    `INSERT INTO draft_readings (id, organisation_id, draft_id, version, source, user_id, model, kind, fields, previous_fields, applied, rules)
+     SELECT $1, $2, $3, COALESCE(MAX(version), 0) + 1, $4, $5, $6, $7, $8, $9, $10, $11
        FROM draft_readings WHERE organisation_id = $2 AND draft_id = $3`,
     newId('drr'),
     tenant.organisationId,
@@ -48,7 +51,8 @@ export function readingStatement(
     reading.kind,
     JSON.stringify(reading.fields),
     reading.previousFields ? JSON.stringify(reading.previousFields) : null,
-    JSON.stringify(reading.applied)
+    JSON.stringify(reading.applied),
+    JSON.stringify(reading.rules)
   );
 }
 
@@ -56,7 +60,7 @@ export function readingStatement(
 export async function listReadings(tenant: Tenant, draftId: string): Promise<ReadingInfo[]> {
   return tenant.db.query<ReadingInfo>(
     `SELECT r.version, r.source, r.user_id AS "userId", COALESCE(u.name, u.email) AS "readBy",
-            r.model, r.created_at AS "createdAt"
+            r.model, r.created_at AS "createdAt", r.rules
        FROM draft_readings r LEFT JOIN users u ON u.id = r.user_id
       WHERE r.organisation_id = $1 AND r.draft_id = $2
       ORDER BY r.version`,
@@ -117,8 +121,14 @@ export async function acceptReadingFields(
   const fields: DraftFields = { ...draft.fields };
   for (const name of names) {
     const read = latest.fields[name];
-    if (read)
-      fields[name] = { value: read.value, confidence: read.confidence, evidence: read.evidence };
+    if (read) {
+      fields[name] = {
+        value: read.value,
+        confidence: read.confidence,
+        evidence: read.evidence,
+        ...(read.ruleId ? { ruleId: read.ruleId } : {}),
+      };
+    }
   }
   await tenant.db.batch([
     sql(

@@ -11,6 +11,8 @@ export interface ExtractedField {
   evidence: string | null;
   /** True when a person typed this value on the draft; a new reading never overwrites it unasked. */
   edited?: boolean;
+  /** The reading rule (`reading_rules.id`) that shaped this value, when one did. */
+  ruleId?: string | null;
 }
 
 export type DraftFields = Record<string, ExtractedField>;
@@ -39,7 +41,11 @@ export const purchaseContractKindInfo: ExtractionKindInfo = {
   label: 'Purchase contract (from the vendor)',
   fields: {
     contractNumber: 'Contract number',
+    ourReference: "Our contract number (the buyer's reference)",
+    externalNumber: "Their reference (the seller's contract number)",
     contractDate: 'Contract date',
+    endDate: 'End date of the contract',
+    deliveryDate: 'Delivery date',
     vendor: 'Vendor (seller) name',
     vendorAddress: 'Vendor address',
     buyer: 'Buyer name',
