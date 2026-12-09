@@ -10,6 +10,7 @@ export function SpecCheck({ check }: { check: ContractSpecCheck }) {
           ? 'All lots are within the contract specification.'
           : `${check.outOfSpecLots} lot${check.outOfSpecLots === 1 ? ' is' : 's are'} outside the contract specification.`}
       </p>
+      <p className="muted">Limits are the contract’s Contractual analysis.</p>
       {check.lots.map((lot) => (
         <section key={lot.lotId} aria-label={`Spec check of lot ${lot.lotNumber}`}>
           <h4>

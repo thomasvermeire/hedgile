@@ -5,6 +5,7 @@ import { isCurrencyCode } from '../currencies/currencies.js';
 import { isIsoDate } from '../posting/dates.js';
 import { decimalString } from '../units/decimal.js';
 import { unitSchema, type Unit } from '../units/units.js';
+import { moistureBasisProblem } from '../quality/contractual.js';
 
 export const directions = ['purchase', 'sales'] as const;
 export type Direction = (typeof directions)[number];
@@ -187,13 +188,17 @@ export const qualityLineInput = z
     element: z.string().trim().min(1).max(10),
     percentage,
     basis: z.enum(analysisBases),
-    /** The contract's limits for the element (either may be left out). */
+    /** The contract's limits for the element (either may be left out): the item's Contractual analysis. */
     minPct: optionalPercentage,
     maxPct: optionalPercentage,
   })
   .refine((q) => q.minPct === null || q.maxPct === null || Number(q.minPct) <= Number(q.maxPct), {
     path: ['maxPct'],
     message: 'The maximum is below the minimum',
+  })
+  .refine((q) => moistureBasisProblem(q) === null, {
+    path: ['basis'],
+    message: 'Moisture (H2O) is stated on the wet basis (NWW)',
   });
 
 /** What an item's quantity is stated in. */

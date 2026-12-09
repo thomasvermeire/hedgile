@@ -3,6 +3,7 @@ import { currencyOptions } from '../currencies/currencies';
 import type { Material } from '../master-data/materials';
 import type { Partner } from '../partners/partners';
 import { units } from '../units/units';
+import { MOISTURE, MOISTURE_BASIS } from '../quality/contractual';
 import { FormField, FormSection, DateField } from '../ui/FormTemplate';
 import { formatDate, formatNumber } from '../ui/format';
 import { localToday } from '../posting/dates';
@@ -23,6 +24,7 @@ import {
   type ContractDetail,
   type Direction,
   type PricingKind,
+  type QualityLine,
   type QpEvent,
   type QpRule,
   type QuantityBasis,
@@ -347,6 +349,13 @@ function blankPricing(): Omit<PricingRow, 'key'> {
     qpMonth: '',
     qpEvent: '',
   };
+}
+
+/** The quality rows of the form: the item's lines, and a moisture (H2O) row last when it has none (last, so a blank one shifts no row number). */
+function withMoisture(quality: QualityLine[]): QualityLine[] {
+  return quality.some((q) => q.element === MOISTURE)
+    ? quality
+    : [...quality, { element: MOISTURE, percentage: '', basis: MOISTURE_BASIS }];
 }
 
 function Charges({ errors, contract }: { errors: Errors; contract: ContractDetail | null }) {
@@ -783,8 +792,8 @@ export function useContractForm({
               {errors.items && <p className="field__error">{errors.items}</p>}
             </FormSection>
             <FormSection
-              title="Quality"
-              subtitle="Defaults from the material's typical analysis. Leave min and max empty for no limit."
+              title="Contractual analysis"
+              subtitle="The quality the contract is made on: min and max per element, moisture included. It starts as the material's typical analysis; leave min and max empty for no limit."
               columns={1}
             >
               {item && item.quality.length > 0 ? (
@@ -799,7 +808,7 @@ export function useContractForm({
                     </tr>
                   </thead>
                   <tbody>
-                    {item.quality.map((q, n) => (
+                    {withMoisture(item.quality).map((q, n) => (
                       <tr key={q.element}>
                         <td>
                           {q.element}

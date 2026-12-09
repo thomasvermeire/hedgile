@@ -268,8 +268,34 @@ describe('Contract record page', () => {
     ).toEqual(['Element', 'Basis', 'Typical %', 'Min %', 'Max %']);
     expect(within(table).getByLabelText('Ni min %')).toHaveValue('38');
     expect(
-      within(panel).getByText(/Defaults from the material's typical analysis/)
+      within(panel).getByText(/It starts as the material's typical analysis/)
     ).toBeInTheDocument();
+  });
+
+  it('AC2: the Contractual analysis is entered by hand: min and max per element, a moisture row included, sent with the contract', async () => {
+    const { sent } = renderSaved();
+    await openTab('Item and quality');
+    const panel = screen.getByRole('tabpanel', { name: 'Item and quality' });
+    expect(
+      within(panel).getByRole('heading', { name: 'Contractual analysis' })
+    ).toBeInTheDocument();
+    // the saved item has no moisture line: the form offers one
+    await userEvent.type(within(panel).getByLabelText('H2O typical %'), '46');
+    await userEvent.type(within(panel).getByLabelText('H2O max %'), '50');
+    await userEvent.type(within(panel).getByLabelText('Ni max %'), '42');
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    const body = sent[0] as { items: { quality: Record<string, string>[] }[] };
+    expect(body.items[0]?.quality).toEqual([
+      { element: 'Ni', basis: 'NDW', percentage: '40', minPct: '38', maxPct: '42' },
+      { element: 'H2O', basis: 'NWW', percentage: '46', minPct: '', maxPct: '50' },
+    ]);
+  });
+
+  it('AC2: a moisture row left empty is not sent', async () => {
+    const { sent } = renderSaved();
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    const body = sent[0] as { items: { quality: { element: string }[] }[] };
+    expect(body.items[0]?.quality.map((q) => q.element)).toEqual(['Ni']);
   });
 
   it('AC3: the summary strip shows partner, period, material and quantity, currency and value', async () => {
