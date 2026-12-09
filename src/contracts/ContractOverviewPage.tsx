@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { chargeBasisText } from './charges';
 import { Form, Link } from 'react-router';
 import { hedgingTotals } from '../hedging/lines';
 import { HedgingLinesTable, PricingLinesTable } from '../hedging/LineTables';
@@ -132,14 +133,15 @@ function OverviewTab({ o }: { o: ContractOverview }) {
           <PostingDates systemDate={c.systemDate} postingDate={c.postingDate} />
         </dd>
       </dl>
-      <h3>Charges per WMT</h3>
+      <h3>Charges</h3>
       <ul>
         {c.charges.map((x) => (
           <li key={x.code}>
             {x.code}{' '}
             <Fig type="contract" id={c.id} field={`charge:${x.code}`}>
               {x.amountPerWmt}
-            </Fig>
+            </Fig>{' '}
+            {x.currency} {chargeBasisText(x)}
             {x.description ? ` (${x.description})` : ''}
           </li>
         ))}

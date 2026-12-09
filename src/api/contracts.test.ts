@@ -36,9 +36,11 @@ describe('/api/contracts', () => {
       spotExchangeRate: '1',
       deliveryDate: '2019-02-15',
     });
+    // no basis given: per WMT in the contract currency
+    const shDefaults = { unitBasis: 'wmt', element: null, currency: 'USD' };
     expect(contract.charges).toEqual([
-      { code: 'S&H', description: 'Shipping and handling', amountPerWmt: '80' },
-      { code: 'TC', description: 'Treatment charge', amountPerWmt: '35' },
+      { ...shDefaults, code: 'S&H', description: 'Shipping and handling', amountPerWmt: '80' },
+      { ...shDefaults, code: 'TC', description: 'Treatment charge', amountPerWmt: '35' },
     ]);
     expect(contract.containerLimits).toEqual([
       { containerType: 'QNVU/RNOU', maxWmt: '80' },

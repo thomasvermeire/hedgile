@@ -44,7 +44,16 @@ const overview: ContractOverview = {
     deliveryDate: null,
     fixedCosts: '1500',
     freightReimbursement: null,
-    charges: [{ code: 'TC', description: null, amountPerWmt: '35' }],
+    charges: [
+      {
+        code: 'TC',
+        description: null,
+        amountPerWmt: '35',
+        unitBasis: 'wmt',
+        element: null,
+        currency: 'USD',
+      },
+    ],
     containerLimits: [{ containerType: 'Half height', maxWmt: '90' }],
     items: [
       {

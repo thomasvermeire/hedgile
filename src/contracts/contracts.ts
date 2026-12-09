@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { analysisBases, type AnalysisBasis } from '../master-data/materials.js';
 import { isCurrencyCode } from '../currencies/currencies.js';
 import { isIsoDate } from '../posting/dates.js';
+import { chargeBases, type ChargeBasis } from './charges.js';
 import { decimalString } from '../units/decimal.js';
 import { unitSchema, type Unit } from '../units/units.js';
 
@@ -265,7 +266,19 @@ export const chargeInput = z.object({
     .max(10)
     .transform((v) => v.toUpperCase()),
   description: optionalText,
+  /** The unit cost, deducted (see charges.ts); the name is kept from when charges were per WMT only. */
   amountPerWmt: nonNegative,
+  unitBasis: z.enum(chargeBases).optional().default('wmt'),
+  /** The element of a per-lb-payable charge (e.g. Ni). */
+  element: z
+    .union([z.string().trim().max(10), z.null()])
+    .optional()
+    .transform((v) => (v ? v : null)),
+  /** Defaults to the contract currency; it must be that currency. */
+  currency: z
+    .union([z.string().trim().toUpperCase(), z.literal(''), z.null()])
+    .optional()
+    .transform((v) => (v ? v : null)),
 });
 
 export const containerLimitInput = z.object({
@@ -329,6 +342,29 @@ export const contractInput = z
     if (dup(c.charges.map((x) => x.code))) {
       ctx.addIssue({ code: 'custom', path: ['charges'], message: 'Each charge code once' });
     }
+    c.charges.forEach((charge, i) => {
+      if (charge.unitBasis === 'payable_lb' && !charge.element) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['charges', i, 'element'],
+          message: 'Choose the metal a per lb payable charge is on',
+        });
+      }
+      if (charge.unitBasis !== 'payable_lb' && charge.element) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['charges', i, 'element'],
+          message: 'An element belongs to the basis per lb payable only',
+        });
+      }
+      if (charge.currency && c.currency && charge.currency !== c.currency.toUpperCase()) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['charges', i, 'currency'],
+          message: 'Charges are in the contract currency',
+        });
+      }
+    });
     if (dup(c.containerLimits.map((x) => x.containerType))) {
       ctx.addIssue({
         code: 'custom',
@@ -391,7 +427,12 @@ export interface ContractItem {
 export interface Charge {
   code: string;
   description: string | null;
+  /** The unit cost per `unitBasis`, deducted. */
   amountPerWmt: string;
+  unitBasis: ChargeBasis;
+  /** The element of a payable_lb charge, else null. */
+  element: string | null;
+  currency: string;
 }
 
 export interface ContainerLimit {

@@ -2,6 +2,11 @@ import { auditStatement } from '../db/audit.js';
 import { sql, type Statement } from '../db/client.js';
 import { newId } from '../db/ids.js';
 import { FieldInputError } from '../contracts/input-error.js';
+import {
+  chargeAmount as calcCharge,
+  chargeBasisText,
+  chargeQuantityName,
+} from '../contracts/charges.js';
 import { getContract } from '../contracts/contracts.server.js';
 import type { Direction } from '../contracts/contracts.js';
 import {
@@ -81,7 +86,8 @@ async function withDetail(tenant: Tenant, summaries: InvoiceSummary[]): Promise<
     [tenant.organisationId, ids]
   );
   const charges = await tenant.db.query<InvoiceCharge & { invoiceId: string }>(
-    `SELECT invoice_id AS "invoiceId", code, ${num('amount_per_wmt', 'amountPerWmt')}, ${num('amount', 'amount')}
+    `SELECT invoice_id AS "invoiceId", code, ${num('amount_per_wmt', 'amountPerWmt')},
+            unit_basis AS "unitBasis", element, ${num('amount', 'amount')}
        FROM invoice_charges WHERE organisation_id = $1 AND invoice_id = ANY($2::text[])
       ORDER BY invoice_id, sort_order`,
     [tenant.organisationId, ids]
@@ -242,11 +248,13 @@ export async function createInvoice(
 
   // Metal lines
   let metalsTotal = amount('0');
+  const payableByElement = new Map<string, Amount>();
   const lines = input.lines.map((line, n) => {
     const contained = div(mul(ndw, amount(line.assayPct)), HUNDRED);
     const payable = div(mul(contained, amount(line.payablePct)), HUNDRED);
     const value = roundValue(mul(div(payable, THOUSAND), amount(line.metalPrice)));
     metalsTotal = add(metalsTotal, value);
+    payableByElement.set(line.element, payable);
     return {
       line,
       n,
@@ -256,12 +264,35 @@ export async function createInvoice(
     };
   });
 
-  // Charges per WMT (the contract's unless given)
-  const chargeInputs =
-    input.charges ?? contract.charges.map((c) => ({ code: c.code, amountPerWmt: c.amountPerWmt }));
+  // Charges: the contract's unless given, each by its own unit basis (see contracts/charges.ts)
+  const chargeInputs = (
+    input.charges ??
+    contract.charges.map((c) => ({
+      code: c.code,
+      amountPerWmt: c.amountPerWmt,
+      unitBasis: c.unitBasis,
+      element: c.element,
+    }))
+  ).map((c) => {
+    const onContract = contract.charges.find((x) => x.code === c.code);
+    const unitBasis = c.unitBasis ?? onContract?.unitBasis ?? 'wmt';
+    const element = unitBasis === 'payable_lb' ? (c.element ?? onContract?.element ?? null) : null;
+    return { code: c.code, amountPerWmt: c.amountPerWmt, unitBasis, element };
+  });
   let chargesTotal = amount('0');
   const charges = chargeInputs.map((charge, n) => {
-    const value = roundValue(mul(div(nww, THOUSAND), amount(charge.amountPerWmt)));
+    const raw = calcCharge(charge, {
+      nwwKg: nww,
+      ndwKg: ndw,
+      payableKg: (element) => payableByElement.get(element) ?? null,
+    });
+    if (raw === null) {
+      throw new InvoiceInputError(
+        'charges',
+        `Charge ${charge.code} is per lb payable ${charge.element ?? ''}: add a ${charge.element ?? 'metal'} line to the invoice`
+      );
+    }
+    const value = roundValue(raw);
     chargesTotal = add(chargesTotal, value);
     return { charge, n, amount: exact(value, 2) };
   });
@@ -361,19 +392,39 @@ export async function createInvoice(
       })
     );
   }
-  for (const { charge, n, amount: chargeAmount } of charges) {
+  for (const { charge, n, amount: chargeValue } of charges) {
     statements.push(
       sql(
-        `INSERT INTO invoice_charges (id, organisation_id, invoice_id, code, amount_per_wmt, amount, sort_order)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        `INSERT INTO invoice_charges (id, organisation_id, invoice_id, code, amount_per_wmt, amount, sort_order,
+                                      unit_basis, element)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
         newId('ivc'),
         tenant.organisationId,
         id,
         charge.code,
         charge.amountPerWmt,
-        chargeAmount,
-        n
-      )
+        chargeValue,
+        n,
+        charge.unitBasis,
+        charge.element
+      ),
+      provenanceStatement(tenant, {
+        objectType: 'invoice',
+        objectId: id,
+        field: `charge:${charge.code}`,
+        value: chargeValue,
+        trigger: 'pricing_conditions',
+        mode: 'automatic',
+        formula: `${chargeQuantityName(charge)} × unit cost`,
+        inputs: [
+          {
+            name: 'unit cost',
+            value: charge.amountPerWmt,
+            source: `${currency} ${chargeBasisText(charge)}`,
+          },
+          { name: 'basis', value: chargeBasisText(charge) },
+        ],
+      })
     );
   }
   const fromLots = input.nww === undefined;

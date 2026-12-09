@@ -102,7 +102,14 @@ export function contractBody(form: FormData, direction: Direction) {
     fixedCosts: text(form, 'fixedCosts'),
     freightReimbursement: text(form, 'freightReimbursement'),
     postingDate: text(form, 'postingDate'),
-    charges: rows(form, 'charge', ['code', 'amountPerWmt']),
+    // A row is a charge once it has a code or a cost (the basis and currency selects are never empty).
+    charges: rows(form, 'charge', [
+      'code',
+      'amountPerWmt',
+      'unitBasis',
+      'element',
+      'currency',
+    ]).filter((c) => c.code || c.amountPerWmt),
     containerLimits: rows(form, 'limit', ['containerType', 'maxWmt']),
     items: [
       {

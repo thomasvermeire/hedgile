@@ -1,4 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
+import { chargeBases, chargeBasisLabels, type ChargeBasis } from './charges';
 import { currencyOptions } from '../currencies/currencies';
 import type { Material } from '../master-data/materials';
 import type { Partner } from '../partners/partners';
@@ -175,6 +176,10 @@ interface ChargeRow {
   key: number;
   code: string;
   amountPerWmt: string;
+  unitBasis: ChargeBasis;
+  element: string;
+  /** Empty follows the contract currency. */
+  currency: string;
 }
 interface LimitRow {
   key: number;
@@ -349,9 +354,23 @@ function blankPricing(): Omit<PricingRow, 'key'> {
   };
 }
 
-function Charges({ errors, contract }: { errors: Errors; contract: ContractDetail | null }) {
+function Charges({
+  errors,
+  contract,
+  currency,
+}: {
+  errors: Errors;
+  contract: ContractDetail | null;
+  currency: string;
+}) {
   const charges = useRows<ChargeRow>(() =>
-    (contract?.charges ?? []).map((c) => ({ code: c.code, amountPerWmt: c.amountPerWmt }))
+    (contract?.charges ?? []).map((c) => ({
+      code: c.code,
+      amountPerWmt: c.amountPerWmt,
+      unitBasis: c.unitBasis,
+      element: c.element ?? '',
+      currency: c.currency === contract?.currency ? '' : c.currency,
+    }))
   );
   const limits = useRows<LimitRow>(() =>
     (contract?.containerLimits ?? []).map((l) => ({
@@ -364,11 +383,21 @@ function Charges({ errors, contract }: { errors: Errors; contract: ContractDetai
   return (
     <div className="record-cards">
       <FormSection
-        title="Charges per WMT"
-        subtitle="Deducted per wet metric tonne delivered."
+        title="Charges"
+        subtitle="Unit costs deducted from the price: per wet tonne (WMT), per dry tonne (DMT) or per lb of payable metal."
         columns={1}
         aside={
-          <AddButton onClick={() => charges.add({ code: '', amountPerWmt: '' })}>
+          <AddButton
+            onClick={() =>
+              charges.add({
+                code: '',
+                amountPerWmt: '',
+                unitBasis: 'wmt',
+                element: '',
+                currency: '',
+              })
+            }
+          >
             + Add charge
           </AddButton>
         }
@@ -395,12 +424,43 @@ function Charges({ errors, contract }: { errors: Errors; contract: ContractDetai
                 error={err('code')}
               />
               <Text
-                label="Per WMT"
+                label="Unit cost"
                 placeholder="0.00"
                 name={`charge.${n}.amountPerWmt`}
                 value={row.amountPerWmt}
                 onChange={(amountPerWmt) => charges.update(row.key, { amountPerWmt })}
                 error={err('amountPerWmt')}
+              />
+              <Pick
+                label="Unit basis"
+                name={`charge.${n}.unitBasis`}
+                value={row.unitBasis}
+                onChange={(unitBasis) =>
+                  charges.update(row.key, {
+                    unitBasis: unitBasis as ChargeBasis,
+                    ...(unitBasis === 'payable_lb' ? {} : { element: '' }),
+                  })
+                }
+                options={chargeBases.map((b) => ({ value: b, label: chargeBasisLabels[b] }))}
+                error={err('unitBasis')}
+              />
+              {row.unitBasis === 'payable_lb' && (
+                <Text
+                  label="Metal"
+                  placeholder="Ni"
+                  name={`charge.${n}.element`}
+                  value={row.element}
+                  onChange={(element) => charges.update(row.key, { element })}
+                  error={err('element')}
+                />
+              )}
+              <Pick
+                label="Currency"
+                name={`charge.${n}.currency`}
+                value={row.currency || currency}
+                onChange={(value) => charges.update(row.key, { currency: value })}
+                options={currencyOptions.map((c) => ({ value: c.value, label: c.value }))}
+                error={err('currency')}
               />
               <RemoveButton
                 label={`Remove charge ${row.code || n + 1}`}
@@ -852,7 +912,7 @@ export function useContractForm({
       case 'pricing-conditions':
         return <PricingConditions pickers={pickers} errors={errors} contract={contract} />;
       case 'charges':
-        return <Charges errors={errors} contract={contract} />;
+        return <Charges errors={errors} contract={contract} currency={currency} />;
     }
   }
 
