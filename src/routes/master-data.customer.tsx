@@ -9,7 +9,9 @@ export const action = partnersAction('customer');
 
 /** `customers/new` and `customers/:partnerId`: one customer on a full-width record page. */
 export default function CustomerRecord() {
-  const { partner } = useLoaderData<typeof loader>();
+  const { partner, contracts } = useLoaderData<typeof loader>();
   const errors = actionErrors(useActionData());
-  return <PartnerRecord role="customer" partner={partner} errors={errors ?? {}} />;
+  return (
+    <PartnerRecord role="customer" partner={partner} contracts={contracts} errors={errors ?? {}} />
+  );
 }

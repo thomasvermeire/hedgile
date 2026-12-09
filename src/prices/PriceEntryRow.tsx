@@ -1,4 +1,5 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
+import { formatDate, parseDisplayDate } from '../ui/format';
 import type { PricePage } from './types';
 
 interface Props {
@@ -11,15 +12,61 @@ interface Props {
 }
 
 /**
+ * A date typed as 08 Dec 2026 (ISO is accepted too) in a table row. What is sent in the hidden field
+ * `name` is the ISO date, or empty when the text is not a date.
+ */
+function RowDateInput({
+  formId,
+  name,
+  label,
+  defaultValue,
+  invalid,
+  describedBy,
+}: {
+  formId: string;
+  name: string;
+  label: string;
+  /** ISO date. */
+  defaultValue: string;
+  invalid: boolean;
+  describedBy: string | undefined;
+}) {
+  const [text, setText] = useState(formatDate(defaultValue));
+  const iso = parseDisplayDate(text) ?? '';
+  const notADate = text.trim() !== '' && iso === '';
+  return (
+    <>
+      <input
+        form={formId}
+        type="text"
+        className="mp-input mp-input--date"
+        aria-label={label}
+        autoComplete="off"
+        placeholder="DD Mon YYYY"
+        value={text}
+        aria-invalid={invalid || notADate ? true : undefined}
+        aria-describedby={describedBy}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => {
+          if (iso) setText(formatDate(iso));
+        }}
+      />
+      <input form={formId} type="hidden" name={name} value={iso} />
+    </>
+  );
+}
+
+/**
  * The first row of the price table: the price for the next open date of the reference's calendar.
- * Its inputs belong to the form `formId`, rendered next to the table.
+ * Its inputs belong to the form `formId`, rendered next to the table. The dates are typed and shown as
+ * 08 Dec 2026; the posting date starts on today.
  */
 export function PriceEntryRow({ entry, unitLabel, errors = {}, saving = false, formId }: Props) {
   const id = useId();
   if (entry.nextDate === null) {
     return (
-      <tr className="price-entry">
-        <td colSpan={4} className="muted">
+      <tr className="mp-entry">
+        <td colSpan={5} className="muted">
           This reference has no publication days. Set its calendar in Settings &gt; Calendars to
           enter prices.
         </td>
@@ -27,54 +74,51 @@ export function PriceEntryRow({ entry, unitLabel, errors = {}, saving = false, f
     );
   }
   const messages = Object.values(errors).filter(Boolean);
+  const describedBy = messages.length ? `${id}-errors` : undefined;
   return (
     <>
-      <tr className="price-entry">
+      <tr className="mp-entry">
         <td>
-          <input
-            form={formId}
-            type="date"
+          <RowDateInput
+            formId={formId}
             name="date"
-            aria-label="Date of the new price"
+            label="Date of the new price"
             defaultValue={entry.nextDate}
-            max={entry.testMode ? undefined : entry.today}
-            required
-            aria-invalid={errors.date ? true : undefined}
-            aria-describedby={messages.length ? `${id}-errors` : undefined}
+            invalid={Boolean(errors.date)}
+            describedBy={describedBy}
           />
         </td>
-        <td className="num">
+        <td className="mp-num">
           <input
             form={formId}
             type="text"
             inputMode="decimal"
             name="value"
+            className="mp-input mp-input--price"
             aria-label={`New price (${unitLabel})`}
-            placeholder={unitLabel}
+            placeholder="0.0000"
             required
             autoComplete="off"
             aria-invalid={errors.value ? true : undefined}
-            aria-describedby={messages.length ? `${id}-errors` : undefined}
+            aria-describedby={describedBy}
           />
         </td>
+        <td />
         <td>
-          <input
-            form={formId}
-            type="date"
+          <RowDateInput
+            formId={formId}
             name="postingDate"
-            aria-label="Posting date"
+            label="Posting date"
             defaultValue={entry.today}
-            max={entry.testMode ? undefined : entry.today}
-            required
-            aria-invalid={errors.postingDate ? true : undefined}
-            aria-describedby={messages.length ? `${id}-errors` : undefined}
+            invalid={Boolean(errors.postingDate)}
+            describedBy={describedBy}
           />
         </td>
         <td>
           <button
             form={formId}
             type="submit"
-            className="button button--primary button--small"
+            className="mp-btn mp-btn--primary mp-add"
             disabled={saving}
           >
             {saving ? 'Saving…' : 'Add price'}
@@ -82,8 +126,8 @@ export function PriceEntryRow({ entry, unitLabel, errors = {}, saving = false, f
         </td>
       </tr>
       {messages.length > 0 ? (
-        <tr className="price-entry price-entry--errors">
-          <td colSpan={4} id={`${id}-errors`} role="alert" className="field__error">
+        <tr className="mp-entry mp-entry--errors">
+          <td colSpan={5} id={`${id}-errors`} role="alert" className="field__error">
             {messages.join(' ')}
           </td>
         </tr>

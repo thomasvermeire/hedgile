@@ -20,6 +20,51 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.6',
+    date: '2026-12-09',
+    changes: [
+      {
+        type: 'story',
+        title: 'The main menu opens one top-level group at a time',
+        laimonadeId: '6b187b110dcae151b28604fd',
+      },
+      {
+        type: 'improvement',
+        title:
+          'Contract record page: contract terms as a segmented control, pinnable sections and a More menu',
+        laimonadeId: '6b194f1e4964d44980172b96',
+      },
+      {
+        type: 'improvement',
+        title:
+          'Contract record page: Details tab as in the design, three fields per row and dates as DD Mon YYYY',
+        laimonadeId: '6b194f1f4964d44980172bcf',
+      },
+      {
+        type: 'improvement',
+        title:
+          'Companies, materials, vendors and customers: cards you edit one at a time, with related plants and contracts',
+        laimonadeId: '6b1950d94964d44980173e18',
+      },
+      {
+        type: 'improvement',
+        title:
+          'Metal price page: month tiles, the add-price row in the table and hand-changed prices marked',
+        laimonadeId: '6b1954b04964d4498017735d',
+      },
+      {
+        type: 'improvement',
+        title: 'One filter bar style: labels on top, every control 44 px',
+        laimonadeId: '6b1953bd4964d4498017472e',
+      },
+      {
+        type: 'bug',
+        title: 'Recent changes lists a demo reset as "Demo data reset"',
+        laimonadeId: '6b1947834964d4498016fa74',
+      },
+    ],
+  },
+  {
     version: '0.3.5',
     date: '2026-12-09',
     changes: [

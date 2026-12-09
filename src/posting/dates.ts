@@ -25,6 +25,15 @@ export function today(now: Date = new Date()): string {
   return now.toISOString().slice(0, 10);
 }
 
+/**
+ * Today's calendar date in the browser's own time zone as YYYY-MM-DD: what a person typing a date
+ * today means (`today` is UTC and can still be yesterday or already tomorrow for them).
+ */
+export function localToday(now: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
 /** The calendar date (UTC) of a system date: an ISO date or timestamp. */
 export function dateOf(systemDate: string): string {
   return systemDate.slice(0, 10);
@@ -38,22 +47,39 @@ export function isBackdated(postingDate: string, systemDate: string): boolean {
 export const FUTURE_POSTING_MESSAGE =
   'Posting date cannot be in the future unless the organisation is in test mode';
 
+/** Clocks run up to 14 hours ahead of UTC (UTC+14), so "today" somewhere can be one day after UTC's. */
+const LATEST_UTC_OFFSET_MS = 14 * 60 * 60 * 1000;
+
 /**
- * Validates a posting date. Empty or missing means today; past dates are
- * accepted; future dates are refused unless `testMode` is on.
+ * The latest date that is still today in some time zone: a person's own today (the default the
+ * browser fills in, `localToday`) is never later than this.
+ */
+export function latestToday(now: Date = new Date()): string {
+  return today(new Date(now.getTime() + LATEST_UTC_OFFSET_MS));
+}
+
+/**
+ * Validates a posting date. Empty or missing means today (UTC); past dates are
+ * accepted; future dates are refused unless `testMode` is on. "Future" means
+ * after today in every time zone, so a person's own local today is accepted
+ * even when UTC is still on yesterday.
  */
 export function postingDateSchema({
   testMode,
-  today: todayDate = today(),
+  today: todayDate,
+  now = new Date(),
 }: {
   testMode: boolean;
   today?: string;
+  now?: Date;
 }) {
+  const defaultDate = todayDate ?? today(now);
+  const latestDate = todayDate ?? latestToday(now);
   return z
     .string()
     .trim()
     .optional()
-    .transform((v) => (v ? v : todayDate))
+    .transform((v) => (v ? v : defaultDate))
     .refine(isIsoDate, 'Enter a valid date (YYYY-MM-DD)')
-    .refine((v) => testMode || !isIsoDate(v) || v <= todayDate, FUTURE_POSTING_MESSAGE);
+    .refine((v) => testMode || !isIsoDate(v) || v <= latestDate, FUTURE_POSTING_MESSAGE);
 }

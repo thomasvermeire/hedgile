@@ -93,6 +93,10 @@ interface PriceDbRow {
   reviewThresholdPct: string | null;
   reviewExplanation: string | null;
   reviewExplanationSource: 'rules' | 'laimon' | null;
+  enteredBy: string | null;
+  originalKg: string | null;
+  adjustedBy: string | null;
+  adjustedAt: string | null;
 }
 
 /** Every price of a reference, newest date first. */
@@ -102,16 +106,21 @@ export async function listPrices(
   unit: Unit
 ): Promise<PriceRow[]> {
   const rows = await tenant.db.query<PriceDbRow>(
-    `SELECT id, price_date AS date, value::text AS "valueKg", source_type AS "sourceType",
-            posting_date AS "postingDate", system_date AS "systemDate",
-            review_status AS "reviewStatus", review_previous_date AS "reviewPreviousDate",
-            review_previous_value::text AS "reviewPreviousKg",
-            review_deviation_pct AS "reviewDeviationPct",
-            review_threshold_pct AS "reviewThresholdPct",
-            review_explanation AS "reviewExplanation",
-            review_explanation_source AS "reviewExplanationSource"
-       FROM prices WHERE organisation_id = $1 AND metal_reference_id = $2
-      ORDER BY price_date DESC`,
+    `SELECT p.id, p.price_date AS date, p.value::text AS "valueKg", p.source_type AS "sourceType",
+            p.posting_date AS "postingDate", p.system_date AS "systemDate",
+            p.review_status AS "reviewStatus", p.review_previous_date AS "reviewPreviousDate",
+            p.review_previous_value::text AS "reviewPreviousKg",
+            p.review_deviation_pct AS "reviewDeviationPct",
+            p.review_threshold_pct AS "reviewThresholdPct",
+            p.review_explanation AS "reviewExplanation",
+            p.review_explanation_source AS "reviewExplanationSource",
+            COALESCE(cu.name, cu.email) AS "enteredBy", p.original_value::text AS "originalKg",
+            COALESCE(au.name, au.email) AS "adjustedBy", p.adjusted_at AS "adjustedAt"
+       FROM prices p
+       LEFT JOIN users cu ON cu.id = p.created_by
+       LEFT JOIN users au ON au.id = p.adjusted_by
+      WHERE p.organisation_id = $1 AND p.metal_reference_id = $2
+      ORDER BY p.price_date DESC`,
     [tenant.organisationId, referenceId]
   );
   return rows.map((r) => ({
@@ -135,6 +144,15 @@ export async function listPrices(
             explanation: r.reviewExplanation,
             explanationSource: r.reviewExplanationSource,
           },
+    enteredBy: r.sourceType === 'manual' ? r.enteredBy : null,
+    adjustment:
+      r.originalKg !== null && r.adjustedBy !== null && r.adjustedAt !== null
+        ? {
+            originalValue: priceFromKg(r.originalKg, unit),
+            by: r.adjustedBy,
+            at: r.adjustedAt,
+          }
+        : null,
   }));
 }
 

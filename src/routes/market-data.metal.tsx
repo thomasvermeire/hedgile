@@ -8,7 +8,10 @@ import {
   type ActionFunctionArgs,
   type LoaderFunctionArgs,
 } from 'react-router';
+import { Breadcrumb } from '../ui/PageHeader';
 import { PriceAverages } from '../prices/PriceAverages';
+import { PriceMonthTiles } from '../prices/PriceMonthTiles';
+import { splitReferenceName } from '../prices/price-units';
 import { PriceChart } from '../prices/PriceChart';
 import { PriceEntryRow } from '../prices/PriceEntryRow';
 import { PriceFilePanel } from '../prices/PriceFilePanel';
@@ -86,20 +89,26 @@ export default function MetalReference() {
   const submit = useSubmit();
   const laimonEnabled = useOutletContext<SessionInfo | undefined>()?.laimonEnabled ?? true;
   const { reference } = page;
+  const { title, code } = splitReferenceName(reference.name);
   const reviewing =
     navigation.state === 'submitting' ? String(navigation.formData?.get('priceId') ?? '') : null;
   return (
-    <>
-      <p className="breadcrumb">Market Data / Metals</p>
-      <div className="price-page__head">
-        <div>
-          <h1>{reference.name}</h1>
-          <p className="muted">
-            {reference.metal} · publisher {reference.source} · prices in {page.unitLabel}
-          </p>
+    <div className="mp-page">
+      <header className="mp-head">
+        <div className="mp-head__title">
+          <Breadcrumb items={[{ label: 'Market data' }, { label: 'Metals' }]} />
+          <div className="mp-head__line">
+            <h1>{title}</h1>
+            <span className="mp-head__meta">
+              {[code, reference.metal, reference.source, page.unitLabel]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+          </div>
         </div>
         <PriceSourceInfo source={page.source} />
-      </div>
+      </header>
+      <PriceMonthTiles averages={page.averages} unitLabel={page.unitLabel} />
       <PriceChart
         points={page.prices.map((p) => ({ date: p.date, value: p.value }))}
         unitLabel={page.unitLabel}
@@ -144,16 +153,18 @@ export default function MetalReference() {
           postingDate={actionData.saved.postingDate}
         />
       ) : null}
-      <PriceAverages averages={page.averages} unitLabel={page.unitLabel} />
-      <PriceFilePanel
-        referenceId={reference.id}
-        referenceName={reference.name}
-        saving={
-          navigation.state === 'submitting' && navigation.formData?.get('intent') === 'upload'
-        }
-        report={actionData?.report ?? null}
-        errors={actionData?.kind === 'upload' ? actionData.errors : undefined}
-      />
-    </>
+      <div className="mp-bottom">
+        <PriceAverages averages={page.averages} unitLabel={page.unitLabel} />
+        <PriceFilePanel
+          referenceId={reference.id}
+          referenceLabel={code ?? reference.name}
+          saving={
+            navigation.state === 'submitting' && navigation.formData?.get('intent') === 'upload'
+          }
+          report={actionData?.report ?? null}
+          errors={actionData?.kind === 'upload' ? actionData.errors : undefined}
+        />
+      </div>
+    </div>
   );
 }

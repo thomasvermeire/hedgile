@@ -15,6 +15,15 @@ export interface PriceReview {
   explanationSource: 'rules' | 'laimon' | null;
 }
 
+/** An uploaded price that a user changed (the outlier review's correction). */
+export interface PriceAdjustment {
+  /** What the file had, in the reference's unit. */
+  originalValue: string;
+  /** Who changed it (name, else email) and when (ISO). */
+  by: string;
+  at: string;
+}
+
 export interface PriceRow {
   id: string;
   date: string;
@@ -27,6 +36,10 @@ export interface PriceRow {
   systemDate: string;
   /** Null for a price that was never reviewed. */
   review: PriceReview | null;
+  /** Who entered a manual price (name, else email); null for uploads and the seed. */
+  enteredBy: string | null;
+  /** Set when an uploaded price was changed by hand: shown as Adjusted. */
+  adjustment: PriceAdjustment | null;
 }
 
 /** Where the latest update came from, top right of the page. */
@@ -78,6 +91,8 @@ export interface PriceConflict {
   /** The price that stays, in the reference's unit, and how it got there. */
   existing: string;
   existingSource: SourceType;
+  /** The price that stays was changed by hand after an upload: it stays marked Adjusted. */
+  existingAdjusted: boolean;
   /** The price in the file, as written. */
   incoming: string;
 }

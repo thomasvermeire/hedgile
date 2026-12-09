@@ -76,6 +76,8 @@ export function RecordPage({
   activeTab,
   onTabChange,
   lockedNote,
+  tabBar,
+  backToList = false,
   hasErrors = false,
   panel,
 }: {
@@ -93,6 +95,13 @@ export function RecordPage({
   onTabChange?: (id: string) => void;
   /** Shown under the tabs while some tabs are locked. */
   lockedNote?: string;
+  /**
+   * A tab bar of the page's own (the contract page groups its tabs); it replaces the plain tab list
+   * and the locked note. `tabs` still lists every tab that has a panel.
+   */
+  tabBar?: ReactNode;
+  /** A "Back to list" link next to Cancel. */
+  backToList?: boolean;
   hasErrors?: boolean;
   panel: (id: string) => ReactNode;
 }) {
@@ -113,6 +122,11 @@ export function RecordPage({
         badge={status}
         action={
           <>
+            {backToList && formId && (
+              <Link to={listUrl} className="button">
+                Back to list
+              </Link>
+            )}
             <Link to={listUrl} className="button">
               {formId ? 'Cancel' : 'Back to list'}
             </Link>
@@ -144,33 +158,37 @@ export function RecordPage({
           ))}
         </section>
       )}
-      <div role="tablist" aria-label={`${title} sections`} className="tabs record-page__tabs">
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            id={`tab-${tab.id}`}
-            aria-controls={`panel-${tab.id}`}
-            aria-selected={tab.id === current}
-            disabled={tab.locked}
-            onClick={() => select(tab.id)}
-          >
-            {tab.label}
-            {tab.locked && <Lock label={`${tab.label} opens once the record is saved`} />}
-            {tab.hasError && (
-              <span className="record-page__error-dot" role="img" aria-label="has errors" />
-            )}
-          </button>
-        ))}
-      </div>
-      {anyLocked && lockedNote && <p className="muted record-page__note">{lockedNote}</p>}
+      {tabBar ?? (
+        <>
+          <div role="tablist" aria-label={`${title} sections`} className="tabs record-page__tabs">
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                id={`tab-${tab.id}`}
+                aria-controls={`panel-${tab.id}`}
+                aria-selected={tab.id === current}
+                disabled={tab.locked}
+                onClick={() => select(tab.id)}
+              >
+                {tab.label}
+                {tab.locked && <Lock label={`${tab.label} opens once the record is saved`} />}
+                {tab.hasError && (
+                  <span className="record-page__error-dot" role="img" aria-label="has errors" />
+                )}
+              </button>
+            ))}
+          </div>
+          {anyLocked && lockedNote && <p className="muted record-page__note">{lockedNote}</p>}
+        </>
+      )}
       {tabs.map((tab) => (
         <div
           key={tab.id}
           role="tabpanel"
           id={`panel-${tab.id}`}
-          aria-labelledby={`tab-${tab.id}`}
+          {...(tabBar ? { 'aria-label': tab.label } : { 'aria-labelledby': `tab-${tab.id}` })}
           hidden={tab.id !== current}
         >
           {tab.locked ? null : panel(tab.id)}

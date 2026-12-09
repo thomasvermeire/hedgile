@@ -20,6 +20,7 @@ const report: UploadReport = {
       line: 4,
       existing: '11500.00',
       existingSource: 'manual',
+      existingAdjusted: false,
       incoming: '11999.99',
     },
   ],
@@ -75,12 +76,13 @@ describe('monthly averages', () => {
       />
     );
     expect(screen.getByRole('columnheader', { name: 'Average (USD/t)' })).toBeInTheDocument();
-    const row = screen.getByRole('rowheader', { name: '2019-01' }).closest('tr') as HTMLElement;
+    const row = screen.getByRole('rowheader', { name: 'Jan 2019' }).closest('tr') as HTMLElement;
     expect(within(row).getByText('11,454.55')).toBeInTheDocument();
   });
 
-  it('AC3: shows nothing before the first price', () => {
-    const { container } = render(<PriceAverages averages={[]} unitLabel="USD/t" />);
-    expect(container).toBeEmptyDOMElement();
+  it('AC3: shows an empty card before the first price', () => {
+    render(<PriceAverages averages={[]} unitLabel="USD/t" />);
+    expect(screen.getByText('No prices yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).toBeNull();
   });
 });

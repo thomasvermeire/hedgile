@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ContractOverviewPage } from './ContractOverviewPage';
@@ -296,26 +296,43 @@ function renderPage() {
   return render(<RouterProvider router={router} />);
 }
 
+/** Opens a section that is not pinned: through the More menu (its button shows the open section). */
+function openFromMore(label: string) {
+  const more = screen
+    .getAllByRole('button')
+    .find((b) => b.getAttribute('aria-haspopup') === 'true');
+  if (!more) throw new Error('No More menu');
+  fireEvent.click(more);
+  fireEvent.click(within(screen.getByRole('group', { name: 'More sections' })).getByText(label));
+}
+
 describe('ContractOverviewPage', () => {
   it('AC1 shows the edit tabs beside the overview tabs and switches between their panels', () => {
     renderPage();
     const tabs = screen.getAllByRole('tab').map((t) => t.textContent);
-    expect(tabs).toEqual([...formTabs, ...overviewTabs].map((t) => t.label));
+    // the edit tabs, Overview and the pinned sections; the others sit in the More menu
+    expect(tabs).toEqual([
+      ...formTabs.map((t) => t.label),
+      'Overview',
+      'Deliveries and lots',
+      'Invoices',
+    ]);
+    expect(overviewTabs).toHaveLength(8);
     expect(screen.getByRole('tabpanel', { name: 'Details' })).toBeTruthy();
     expect(screen.queryByRole('tabpanel', { name: 'Invoices' })).toBeNull(); // hidden until selected
     fireEvent.click(screen.getByRole('tab', { name: 'Invoices' }));
     expect(screen.getByRole('tabpanel', { name: 'Invoices' }).textContent).toContain('PI000001');
-    fireEvent.click(screen.getByRole('tab', { name: 'Hedging lines' }));
+    openFromMore('Hedging lines');
     const hedging = screen.getByRole('tabpanel', { name: 'Hedging lines' });
     expect(hedging.textContent).toContain('2019-01-03');
     expect(hedging.textContent).toContain('KNOWN');
     expect(hedging.textContent).toContain('LAST KNOWN');
     expect(hedging.textContent).toContain('Total 10800.00000 kg');
-    fireEvent.click(screen.getByRole('tab', { name: 'Pricing lines' }));
+    openFromMore('Pricing lines');
     const pricing = screen.getByRole('tabpanel', { name: 'Pricing lines' });
     expect(pricing.textContent).toContain('LME Nickel Cash');
     expect(pricing.textContent).toContain('2019-01-012019-01-31');
-    fireEvent.click(screen.getByRole('tab', { name: 'Documents' }));
+    openFromMore('Documents');
     expect(screen.getByTitle('bl.pdf').getAttribute('src')).toBe('/attachments/att_1');
   });
 

@@ -1,9 +1,12 @@
 import { useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { SegmentedControl } from '../ui/SegmentedControl';
+import { formatDate } from '../ui/format';
+import { monthLabel } from './averages';
 import {
   DEFAULT_PRESET,
   PRESETS,
   dayNumber,
-  isoFromDay,
+  monthStarts,
   panWindow,
   presetWindow,
   type ChartWindow,
@@ -22,9 +25,11 @@ interface Props {
   unitLabel: string;
 }
 
-const WIDTH = 720;
-const HEIGHT = 260;
-const PAD = { left: 64, right: 16, top: 12, bottom: 28 };
+const WIDTH = 1000;
+const HEIGHT = 270;
+const PAD = { left: 60, right: 20, top: 30, bottom: 40 };
+/** Month names closer than this (in chart units) to the one before are left out. */
+const MIN_LABEL_GAP = 90;
 const KEY_STEP_DAYS = 7;
 
 function formatTick(value: number): string {
@@ -45,7 +50,11 @@ export function PriceChart({ points, unitLabel }: Props) {
   const drag = useRef<{ x: number; view: ChartWindow } | null>(null);
 
   if (!first || !last) {
-    return <p className="muted">No prices yet.</p>;
+    return (
+      <section className="card mp-chart">
+        <p className="muted">No prices yet.</p>
+      </section>
+    );
   }
 
   const view: ChartWindow = custom ?? presetWindow(preset ?? DEFAULT_PRESET, first, last);
@@ -74,7 +83,19 @@ export function PriceChart({ points, unitLabel }: Props) {
     .map((p, i) => `${i === 0 ? 'M' : 'L'}${x(p.date).toFixed(1)} ${y(Number(p.value)).toFixed(1)}`)
     .join(' ');
   const yTicks = [0, 1, 2, 3].map((i) => yMin + ((yMax - yMin) * i) / 3);
-  const xTicks = [0, 1, 2, 3].map((i) => isoFromDay(startDay + Math.round((span * i) / 3)));
+  // month names: each month that starts inside the window; the window's own first month is named at
+  // the left edge unless the next month starts too close to it
+  const starts = monthStarts(view.from, view.to);
+  const xTicks: { date: string; label: string }[] = [];
+  if (starts.length === 0 || x(starts[0] as string) - x(view.from) >= MIN_LABEL_GAP) {
+    xTicks.push({ date: view.from, label: monthLabel(view.from.slice(0, 7)) });
+  }
+  for (const d of starts) {
+    const previous = xTicks[xTicks.length - 1];
+    if (!previous || x(d) - x(previous.date) >= MIN_LABEL_GAP) {
+      xTicks.push({ date: d, label: monthLabel(d.slice(0, 7)) });
+    }
+  }
 
   function choose(next: Preset) {
     setPreset(next);
@@ -116,30 +137,23 @@ export function PriceChart({ points, unitLabel }: Props) {
   }
 
   return (
-    <div className="price-chart">
-      <div className="price-chart__bar">
-        <div role="group" aria-label="Chart view" className="price-chart__presets">
-          {PRESETS.map((p) => (
-            <button
-              key={p}
-              type="button"
-              className="button button--small"
-              aria-pressed={preset === p}
-              onClick={() => choose(p)}
-            >
-              {p === 'all' ? 'All' : p}
-            </button>
-          ))}
-        </div>
-        <span className="muted" data-testid="chart-view">
-          {view.from} to {view.to}
+    <section className="card mp-chart">
+      <div className="mp-chart__bar">
+        <SegmentedControl
+          label="Chart view"
+          segments={PRESETS.map((p) => ({ id: p, label: p === 'all' ? 'All' : p }))}
+          active={preset ?? ''}
+          onChange={(id) => choose(id as Preset)}
+        />
+        <span className="mp-chart__range" data-testid="chart-view">
+          {formatDate(view.from)} – {formatDate(view.to)}
         </span>
       </div>
       <svg
-        className="price-chart__svg"
+        className="mp-chart__svg"
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         role="img"
-        aria-label={`Price chart in ${unitLabel}, ${view.from} to ${view.to}. Drag or use the arrow keys to move the view.`}
+        aria-label={`Price chart in ${unitLabel}, ${formatDate(view.from)} to ${formatDate(view.to)}. Drag or use the arrow keys to move the view.`}
         tabIndex={0}
         onMouseDown={onMouseDown}
         onMouseMove={onMouseMove}
@@ -154,45 +168,44 @@ export function PriceChart({ points, unitLabel }: Props) {
               x2={WIDTH - PAD.right}
               y1={y(v)}
               y2={y(v)}
-              className="price-chart__grid"
+              className="mp-chart__grid"
             />
-            <text x={PAD.left - 6} y={y(v) + 4} textAnchor="end" className="price-chart__tick">
+            <text x={PAD.left - 6} y={y(v) + 4} textAnchor="end" className="mp-chart__tick">
               {formatTick(v)}
             </text>
           </g>
         ))}
-        {xTicks.map((d, i) => (
+        {xTicks.map((t) => (
           <text
-            key={d}
-            x={x(d)}
-            y={HEIGHT - 8}
-            textAnchor={i === 0 ? 'start' : i === xTicks.length - 1 ? 'end' : 'middle'}
-            className="price-chart__tick"
+            key={t.date}
+            x={x(t.date)}
+            y={HEIGHT - 12}
+            textAnchor={t.date === view.from ? 'start' : 'middle'}
+            className="mp-chart__tick"
           >
-            {d}
+            {t.label}
           </text>
         ))}
-        {path ? <path d={path} className="price-chart__line" fill="none" /> : null}
+        {path ? <path d={path} className="mp-chart__line" fill="none" /> : null}
         {visible.length <= 120
           ? visible.map((p) => (
               <circle
                 key={p.date}
                 cx={x(p.date)}
                 cy={y(Number(p.value))}
-                r={2.5}
-                className="price-chart__dot"
+                r={3.5}
+                className="mp-chart__dot"
               >
-                <title>{`${p.date}: ${p.value} ${unitLabel}`}</title>
+                <title>{`${formatDate(p.date)}: ${p.value} ${unitLabel}`}</title>
               </circle>
             ))
           : null}
         {visible.length === 0 ? (
-          <text x={WIDTH / 2} y={HEIGHT / 2} textAnchor="middle" className="price-chart__tick">
+          <text x={WIDTH / 2} y={HEIGHT / 2} textAnchor="middle" className="mp-chart__tick">
             No prices in this view
           </text>
         ) : null}
       </svg>
-      <p className="muted price-chart__unit">{unitLabel}</p>
-    </div>
+    </section>
   );
 }

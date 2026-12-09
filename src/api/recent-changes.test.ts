@@ -86,6 +86,19 @@ describe('Settings > Recent changes', () => {
     expect(by('organisation.updated')?.before).toMatch(/\(USD\)$/);
   });
 
+  it('AC1: a demo reset is listed as "Demo data reset" with who and when', async () => {
+    expect((await send(anna, 'POST', '/api/settings/reset-demo')).status).toBe(200);
+    const reset = (await changes(anna)).find((c) => c.action === 'demo.reset');
+    expect(reset).toMatchObject({
+      kind: 'setting',
+      subject: 'Demo data reset',
+      before: null,
+      after: 'Demo data restored',
+      who: 'Anna',
+    });
+    expect(Date.parse(reset?.at ?? '')).not.toBeNaN();
+  });
+
   it("AC1: the list shows only the organisation's own changes, and only to admins", async () => {
     expect((await send(bob, 'GET', '/api/recent-changes')).status).toBe(403);
     await send(rival, 'PUT', '/api/settings/test-mode', { testMode: true });
