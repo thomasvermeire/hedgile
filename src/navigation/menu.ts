@@ -73,7 +73,7 @@ export function buildMenu(activeReferences: MetalReference[]): MenuItem[] {
             entry('/process/purchasing', 'Deliveries'),
             entry('/process/purchasing', 'Inbound Delivery'),
             entry('/process/purchasing', 'Lots'),
-            entry('/process/purchasing', 'Invoices', true),
+            entry('/process/purchasing', 'Invoices'),
           ],
         },
         {

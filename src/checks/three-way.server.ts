@@ -91,6 +91,26 @@ async function qualityOf(
   return { assay, stage: stages.size === 1 ? ([...stages][0] ?? 'none') : 'mixed' };
 }
 
+/** The NDW-weighted percentage per element of the metal content recorded on the lots themselves. */
+function lotContentAssay(lots: Lot[]): Map<string, Amount> {
+  const sums = new Map<string, { weighted: Amount; ndw: Amount }>();
+  for (const lot of lots) {
+    const ndw = amount(lot.ndwKg);
+    for (const e of lot.elements) {
+      const entry = sums.get(e.element) ?? { weighted: ZERO, ndw: ZERO };
+      sums.set(e.element, {
+        weighted: add(entry.weighted, mul(ndw, amount(e.percentage))),
+        ndw: add(entry.ndw, ndw),
+      });
+    }
+  }
+  const assay = new Map<string, Amount>();
+  for (const [element, { weighted, ndw }] of sums) {
+    if (ndw.num !== 0n) assay.set(element, div(weighted, ndw));
+  }
+  return assay;
+}
+
 function status(
   expected: Amount | null,
   actual: Amount | null,
@@ -197,6 +217,21 @@ export async function threeWayMatch(
     expectedSource: 'Lots of the delivery',
     actual: kgTo(amount(invoice.ndwKg), 'mt'),
   });
+  // Water % is derived from the two weights: (NWW - NDW) / NWW x 100, exact.
+  const h2oOf = (nww: Amount, ndw: Amount): Amount | null =>
+    nww.num === 0n ? null : mul(div(sub(nww, ndw), nww), HUNDRED);
+  const h2oDelivery = h2oOf(nwwDelivery, ndwDelivery);
+  row({
+    ...blank,
+    key: 'h2o',
+    group: 'quantity',
+    label: 'Water (H2O)',
+    unit: '%',
+    delivery: show(h2oDelivery),
+    expected: h2oDelivery,
+    expectedSource: 'Lots of the delivery',
+    actual: h2oOf(amount(invoice.nwwKg), amount(invoice.ndwKg)),
+  });
   for (const line of invoice.lines) {
     const unit = elementUnit(line.element);
     // pounds are shown to 2 decimals, tonnes to 5
@@ -250,6 +285,23 @@ export async function threeWayMatch(
       expected: analysed,
       expectedSource:
         quality.stage === 'lots' ? 'Lots of the delivery' : `${quality.stage} analysis`,
+      actual: amount(line.assayPct),
+    });
+  }
+
+  // The same assays against the metal content recorded on the lots (not the analysis).
+  const lotAssay = lotContentAssay(lots);
+  for (const line of invoice.lines) {
+    const onLots = lotAssay.get(line.element) ?? null;
+    row({
+      ...blank,
+      key: `lotAssay:${line.element}`,
+      group: 'quality',
+      label: `${line.element} assay vs lot content`,
+      unit: '%',
+      delivery: show(onLots),
+      expected: onLots,
+      expectedSource: 'Metal content of the lots (NDW-weighted)',
       actual: amount(line.assayPct),
     });
   }
