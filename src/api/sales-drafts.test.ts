@@ -26,11 +26,11 @@ const reading = {
   customerName: 'Traxys',
 };
 
-async function setup(opts: { fetch?: typeof fetch; key?: string | null } = {}) {
+async function setup(opts: { fetch?: typeof fetch; key?: string | null; now?: () => Date } = {}) {
   const ctx = await testApp({
     fetch: opts.fetch,
     env: opts.key === null ? { ANTHROPIC_API_KEY: undefined } : { ANTHROPIC_API_KEY: 'sk-test' },
-    now: () => new Date('2026-12-08T10:00:00Z'),
+    now: opts.now ?? (() => new Date('2026-12-08T10:00:00Z')),
   });
   await seedOrgWithUser(ctx.db, {
     orgId: 'org_hedgile',
@@ -95,17 +95,22 @@ describe('/api/sales-drafts', () => {
   });
 
   it('AC3 a future posting date is refused outside test mode; today is the default', async () => {
-    const { app, env, cookie } = await setup();
+    // The system date is stamped by the database with the real clock, so this test runs the app
+    // on the real clock too: with a fixed app date, "today" stops matching the system date the
+    // day after that date and the default posting date reads as backdated.
+    const { app, env, cookie } = await setup({ now: () => new Date() });
+    const today = new Date().toISOString().slice(0, 10);
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
     const future = await call(app, env, 'POST', '/api/sales-drafts', {
       cookie,
-      body: { postingDate: '2027-01-01' },
+      body: { postingDate: tomorrow },
     });
     expect(future.status).toBe(400);
     const created = await call(app, env, 'POST', '/api/sales-drafts', { cookie, body: {} });
     const { id } = (await created.json()) as { id: string };
     const got = await call(app, env, 'GET', `/api/sales-drafts/${id}`, { cookie });
     const { draft } = (await got.json()) as { draft: { postingDate: string; backdated: boolean } };
-    expect(draft).toMatchObject({ postingDate: '2026-12-08', backdated: false });
+    expect(draft).toMatchObject({ postingDate: today, backdated: false });
   });
 
   it('answers 503 without a Claude key, 404 for an unknown draft, 400 for an incomplete one', async () => {
