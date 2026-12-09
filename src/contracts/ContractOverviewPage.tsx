@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Form, Link } from 'react-router';
 import { hedgingTotals } from '../hedging/lines';
 import { HedgingLinesTable, PricingLinesTable } from '../hedging/LineTables';
 import { hedgingUrl } from '../hedging/views';
@@ -13,7 +13,13 @@ import { PostingDates } from '../ui/PostingDates';
 import { DocumentViewer } from '../ui/DocumentViewer';
 import { ProvenanceValue } from '../ui/ProvenanceValue';
 import { WaterfallTab } from '../snapshots/WaterfallTab';
+import { StatusChip } from '../ui/DataTable';
+import { formatNumber } from '../ui/format';
+import { RecordPage, type RecordTab } from '../ui/RecordPage';
+import { useTestMode } from '../deliveries/ProcessPages';
 import { directionLabels } from './contracts';
+import { useContractForm, type ContractPickers } from './ContractForm';
+import { formTabs, tabsWithErrors } from './form-view';
 import { overviewTabs, type ContractOverview, type OverviewTabId } from './overview';
 
 /** A figure that opens "Why this value" (see overviewFigures for the full list). */
@@ -73,7 +79,7 @@ function Totals({
   );
 }
 
-function DetailsTab({ o }: { o: ContractOverview }) {
+function OverviewTab({ o }: { o: ContractOverview }) {
   const c = o.contract;
   return (
     <>
@@ -434,16 +440,116 @@ function DocumentsTab({ o }: { o: ContractOverview }) {
   );
 }
 
-/** One page per contract that brings everything together, in tabs. */
-export function ContractOverviewPage({ overview }: { overview: ContractOverview }) {
-  const [tab, setTab] = useState<OverviewTabId>('details');
+const FORM_ID = 'contract-form';
+const LOCKED_NOTE =
+  'Deliveries, invoices, hedging lines, waterfall and documents open once the contract is saved.';
+
+type Errors = Partial<Record<string, string>>;
+
+function breadcrumbOf(direction: 'purchase' | 'sales', last: string) {
+  const labels = directionLabels[direction];
+  return [
+    { label: 'Process' },
+    { label: direction === 'purchase' ? 'Purchasing' : 'Sales' },
+    { label: 'Contracts', to: `/process/${labels.menu}/contracts` },
+    { label: last },
+  ];
+}
+
+/** The tab to open when a save failed: the first edit tab that has an error. */
+function firstErrorTab(errors: Errors): string | null {
+  const withErrors = tabsWithErrors(errors);
+  return formTabs.find((t) => withErrors.has(t.id))?.id ?? null;
+}
+
+const NO_ERRORS: Errors = {};
+
+/** The open tab; after a failed save it moves to the first tab that has an error. */
+function useTabOnErrors(errors: Errors) {
+  const [tab, setTab] = useState<string>(() => firstErrorTab(errors) ?? 'details');
+  const [seen, setSeen] = useState(errors);
+  if (seen !== errors) {
+    setSeen(errors);
+    const first = firstErrorTab(errors);
+    if (first) setTab(first);
+  }
+  return [tab, setTab] as const;
+}
+
+/** `contracts/new`: the contract form on a full-width page; the overview tabs wait until it is saved. */
+export function NewContractPage({
+  direction,
+  pickers,
+  errors = NO_ERRORS,
+}: {
+  direction: 'purchase' | 'sales';
+  pickers: ContractPickers;
+  errors?: Errors | undefined;
+}) {
+  const form = useContractForm({
+    direction,
+    contract: null,
+    pickers,
+    errors,
+    testMode: useTestMode(),
+    contractValue: 'After save',
+  });
+  const [tab, setTab] = useTabOnErrors(errors);
+  const locked: RecordTab[] = overviewTabs.map((t) => ({ id: t.id, label: t.label, locked: true }));
+  return (
+    <Form method="post" id={FORM_ID} noValidate>
+      <RecordPage
+        breadcrumb={breadcrumbOf(direction, form.title)}
+        title={form.title}
+        status={<StatusChip>Draft</StatusChip>}
+        listUrl={`/process/${directionLabels[direction].menu}/contracts`}
+        formId={FORM_ID}
+        saveLabel="Create contract"
+        summary={form.summary}
+        tabs={[...form.tabs, ...locked]}
+        activeTab={tab}
+        onTabChange={setTab}
+        lockedNote={LOCKED_NOTE}
+        hasErrors={form.hasErrors}
+        panel={(id) => form.panel(id)}
+      />
+    </Form>
+  );
+}
+
+/**
+ * One page per contract: the edit tabs (Details, Item and quality, Pricing conditions, Charges and
+ * limits) beside the overview tabs that bring everything together.
+ */
+export function ContractOverviewPage({
+  overview,
+  pickers,
+  errors = NO_ERRORS,
+  contractValue = null,
+}: {
+  overview: ContractOverview;
+  pickers: ContractPickers;
+  errors?: Errors | undefined;
+  contractValue?: { total: string; currency: string } | null | undefined;
+}) {
+  const [tab, setTab] = useTabOnErrors(errors);
   const c = overview.contract;
+  const form = useContractForm({
+    direction: c.direction,
+    contract: c,
+    pickers,
+    errors,
+    testMode: useTestMode(),
+    contractValue: contractValue
+      ? `${formatNumber(contractValue.total)} ${contractValue.currency}`
+      : 'Not valued yet',
+  });
   const checks = useContractChecks(
     c.id,
     tab === 'quality' || tab === 'deliveries' || tab === 'invoices'
   );
   const panels: Record<OverviewTabId, ReactNode> = {
-    details: <DetailsTab o={overview} />,
+    overview: <OverviewTab o={overview} />,
     deliveries: <DeliveriesTab o={overview} checks={checks} />,
     quality: <QualityTab o={overview} checks={checks} />,
     invoices: <InvoicesTab o={overview} checks={checks} />,
@@ -453,40 +559,25 @@ export function ContractOverviewPage({ overview }: { overview: ContractOverview 
     documents: <DocumentsTab o={overview} />,
   };
   return (
-    <>
-      <p className="breadcrumb">
-        Process / {directionLabels[c.direction].menu === 'purchasing' ? 'Purchasing' : 'Sales'} /
-        Contracts
-      </p>
-      <h1>
-        {c.number} · {c.partnerName}
-      </h1>
-      <div className="tabs" role="tablist" aria-label="Contract">
-        {overviewTabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            id={`tab-${t.id}`}
-            aria-selected={tab === t.id}
-            aria-controls={`panel-${t.id}`}
-            onClick={() => setTab(t.id)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-      {overviewTabs.map((t) => (
-        <div
-          key={t.id}
-          role="tabpanel"
-          id={`panel-${t.id}`}
-          aria-labelledby={`tab-${t.id}`}
-          hidden={tab !== t.id}
-        >
-          {panels[t.id]}
-        </div>
-      ))}
-    </>
+    <Form method="post" id={FORM_ID} noValidate>
+      <RecordPage
+        breadcrumb={breadcrumbOf(c.direction, c.number)}
+        title={c.number}
+        status={
+          <StatusChip tone={c.status === 'open' ? 'success' : 'neutral'}>
+            {c.status === 'open' ? 'Open' : 'Closed'}
+          </StatusChip>
+        }
+        listUrl={`/process/${directionLabels[c.direction].menu}/contracts`}
+        {...(form.editable ? { formId: FORM_ID } : {})}
+        saveLabel="Save changes"
+        summary={form.summary}
+        tabs={[...form.tabs, ...overviewTabs.map((t) => ({ id: t.id, label: t.label }))]}
+        activeTab={tab}
+        onTabChange={setTab}
+        hasErrors={form.hasErrors}
+        panel={(id) => form.panel(id) ?? panels[id as OverviewTabId]}
+      />
+    </Form>
   );
 }

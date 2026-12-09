@@ -75,7 +75,7 @@ describe('company card', () => {
     expect(within(base).getByRole('link')).toHaveAttribute('href', '/settings/currencies');
     expect(
       screen.getByRole('link', { name: 'Edit reporting currency of Hedgile Limited' })
-    ).toHaveAttribute('href', '/master-data/companies?edit=co_hedgile_limited');
+    ).toHaveAttribute('href', '/master-data/companies/co_hedgile_limited?tab=currencies');
   });
 
   it('shows the base currency as the default reporting currency, and an explicit one as chosen', () => {

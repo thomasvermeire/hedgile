@@ -238,4 +238,44 @@ describe('/api/contracts', () => {
       latest: { trigger: 'pricing_conditions', value: '5000' },
     });
   });
+
+  it('AC4 a contract with one pricing row and no charges or container limits is accepted', async () => {
+    const sample = sampleContract() as { items: { pricing: unknown[] }[] };
+    const item = { ...sample.items[0]!, pricing: [sample.items[0]!.pricing[0]] };
+    const res = await post(sampleContract({ charges: [], containerLimits: [], items: [item] }));
+    expect(res.status).toBe(201);
+    const { id } = await json<{ id: string }>(res);
+    const contract = await json<ContractDetail>(
+      await call(s.t.app, s.t.env, 'GET', `/api/contracts/${id}`, { cookie: s.cookie })
+    );
+    expect(contract.charges).toEqual([]);
+    expect(contract.containerLimits).toEqual([]);
+    expect(contract.items[0]?.pricing).toHaveLength(1);
+  });
+
+  it('AC4 a pricing row without a reference is refused with the field named, so the form can mark its tab', async () => {
+    const sample = sampleContract() as { items: { pricing: unknown[] }[] };
+    const item = {
+      ...sample.items[0]!,
+      pricing: [{ metalReferenceId: '', payablePct: '75', qpRule: 'spot' }],
+    };
+    const res = await post(sampleContract({ items: [item] }));
+    expect(res.status).toBe(400);
+    const body = await json<{ issues: Record<string, string> }>(res);
+    expect(Object.keys(body.issues)).toContain('items.0.pricing.0.metalReferenceId');
+  });
+
+  it('AC1 the list carries the materials of each contract for the material filter', async () => {
+    await createSampleContract(s);
+    const { contracts } = await json<{
+      contracts: { materials: { id: string; code: string }[] }[];
+    }>(
+      await call(s.t.app, s.t.env, 'GET', '/api/contracts?direction=purchase', {
+        cookie: s.cookie,
+      })
+    );
+    expect(contracts[0]?.materials).toEqual([
+      expect.objectContaining({ id: 'mat_m0001', code: 'M-0001' }),
+    ]);
+  });
 });

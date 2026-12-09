@@ -1,8 +1,9 @@
 /**
  * The menu, in the order of the foundations spec. Locked entries are shown
- * with a lock and open nothing; the modules that unlock them come later.
+ * with a lock and open nothing (except the locked Settings sections, which open their explanation page); the modules that unlock them come later.
  * Icon names refer to src/navigation/icons.ts, the one place to swap the icon set.
  */
+import { settingsPath, settingsSections } from '../settings/sections';
 import type { IconName } from './icons';
 
 export interface MenuItem {
@@ -12,6 +13,12 @@ export interface MenuItem {
   /** Where the entry goes. Locked entries and plain groups have none. */
   path?: string;
   locked?: boolean;
+  /** Only the exact path is active, not the pages below it (General is /settings, not /settings/books). */
+  exact?: boolean;
+  /** A group at the top level that stays folded unless one of its pages is open. */
+  foldedUnlessActive?: boolean;
+  /** The `data-tour` target the help tours point at. */
+  tour?: string;
   children?: MenuItem[];
 }
 
@@ -30,8 +37,35 @@ function entry(base: string, label: string, locked = false): MenuItem {
     : { id: `${base}/${slug}`, label, path: `${base}/${slug}` };
 }
 
-/** Build the menu; Market Data > Metals has one entry per active metal reference. */
-export function buildMenu(activeReferences: MetalReference[]): MenuItem[] {
+/**
+ * The Settings group, one entry per section of src/settings/sections.ts (the one source).
+ * Admin-only sections are left out for members; locked sections keep their path (their
+ * explanation page) and come last.
+ */
+function settingsGroup(isAdmin: boolean): MenuItem {
+  const visible = settingsSections.filter((s) => isAdmin || !s.adminOnly);
+  const sorted = [...visible.filter((s) => !s.locked), ...visible.filter((s) => s.locked)];
+  return {
+    id: 'settings',
+    label: 'Settings',
+    icon: 'settings',
+    foldedUnlessActive: true,
+    tour: 'settings-nav',
+    children: sorted.map((s) => ({
+      id: `settings/${s.path || 'general'}`,
+      label: s.label,
+      path: settingsPath(s),
+      ...(s.locked ? { locked: true } : {}),
+      ...(s.path === '' ? { exact: true } : {}),
+    })),
+  };
+}
+
+/**
+ * Build the menu; Market Data > Metals has one entry per active metal reference.
+ * `isAdmin` (the session's role) decides whether the admin-only Settings sections are listed.
+ */
+export function buildMenu(activeReferences: MetalReference[], isAdmin = false): MenuItem[] {
   return [
     {
       id: 'market-data',
@@ -125,7 +159,7 @@ export function buildMenu(activeReferences: MetalReference[]): MenuItem[] {
         entry('/master-data', 'Vendors'),
       ],
     },
-    { id: 'settings', label: 'Settings', icon: 'settings', path: '/settings' },
+    settingsGroup(isAdmin),
     { id: 'claude', label: 'Claude', icon: 'claude', path: '/claude' },
   ];
 }

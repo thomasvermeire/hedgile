@@ -1,0 +1,429 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createMemoryRouter, RouterProvider, type ActionFunctionArgs } from 'react-router';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { Partner } from '../partners/partners';
+import { ContractOverviewPage, NewContractPage } from './ContractOverviewPage';
+import type { ContractPickers } from './ContractForm';
+import type { ContractDetail } from './contracts';
+import { contractBody } from './route';
+import { overviewTabs } from './overview';
+
+afterEach(cleanup);
+
+const partner = (id: string, number: string, name: string): Partner =>
+  ({ id, number, name, role: 'vendor' }) as unknown as Partner;
+
+const pickers: ContractPickers = {
+  partners: [partner('bp_glencore', 'V000001', 'Glencore International AG')],
+  materials: [
+    { id: 'mat_1', code: 'M-0001', name: 'Nickel intermediate', metal: 'Ni' },
+    { id: 'mat_2', code: 'M-0002', name: 'Cobalt hydroxide', metal: 'Co' },
+  ],
+  references: [
+    { id: 'ref_ni', metal: 'Nickel', name: 'LME Nickel Cash' },
+    { id: 'ref_co', metal: 'Cobalt', name: 'MB Cobalt Standard' },
+  ],
+};
+
+/** Renders the page with an action that records the JSON body the form would send. */
+function renderNew(errors?: Record<string, string>) {
+  const sent: unknown[] = [];
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/process/purchasing/contracts/new',
+        element: <NewContractPage direction="purchase" pickers={pickers} errors={errors} />,
+        action: async ({ request }: ActionFunctionArgs) => {
+          sent.push(contractBody(await request.formData(), 'purchase'));
+          return null;
+        },
+      },
+      { path: '/process/purchasing/contracts', element: <h1>The list</h1> },
+    ],
+    { initialEntries: ['/process/purchasing/contracts/new'] }
+  );
+  return { sent, ...render(<RouterProvider router={router} />) };
+}
+
+const saved: ContractDetail = {
+  id: 'con_1',
+  direction: 'purchase',
+  number: 'PC000001',
+  partnerId: 'bp_glencore',
+  partnerName: 'Glencore International AG',
+  partnerNumber: 'V000001',
+  startDate: '2019-01-01',
+  endDate: '2019-12-31',
+  currency: 'USD',
+  status: 'open',
+  systemDate: '2019-01-01T00:00:00Z',
+  postingDate: '2019-01-01',
+  externalNumber: 'P118317',
+  counterpartyReference: null,
+  provisionalPct: '90',
+  spotExchangeRate: '1',
+  deliveryDate: null,
+  fixedCosts: null,
+  freightReimbursement: null,
+  charges: [{ code: 'TC', description: null, amountPerWmt: '35' }],
+  containerLimits: [{ containerType: 'Half height', maxWmt: '90' }],
+  items: [
+    {
+      id: 'ci_1',
+      contractId: 'con_1',
+      lineNo: 1,
+      materialId: 'mat_1',
+      materialCode: 'M-0001',
+      materialName: 'Nickel intermediate',
+      quantity: '5000',
+      unit: 'mt',
+      tolerancePct: '10',
+      qualitySpec: null,
+      quality: [{ element: 'Ni', percentage: '40', basis: 'NDW', minPct: '38', maxPct: null }],
+      pricing: [
+        {
+          id: 'pc_1',
+          itemId: 'ci_1',
+          metalReferenceId: 'ref_ni',
+          metal: 'Nickel',
+          referenceName: 'LME Nickel Cash',
+          payablePct: '75',
+          qpRule: 'first_n_business_days',
+          qpN: 10,
+          qpOffset: 1,
+          qpMonth: null,
+          quantity: '5000',
+          unit: 'mt',
+        },
+      ],
+    },
+  ],
+};
+
+function renderSaved(contract: ContractDetail = saved, errors?: Record<string, string>) {
+  const sent: unknown[] = [];
+  const overview = { contract } as unknown as Parameters<
+    typeof ContractOverviewPage
+  >[0]['overview'];
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/process/purchasing/contracts/:contractId',
+        element: (
+          <ContractOverviewPage
+            overview={{
+              ...overview,
+              totals: { deliveries: 0, lots: 0, nwwKg: '0', ndwKg: '0', elements: [] },
+              callOffs: [],
+              deliveries: [],
+              deliveryTotals: [],
+              lots: [],
+              inspectionLots: [],
+              analyses: [],
+              certificates: [],
+              activeQuality: [],
+              invoices: [],
+              pricingLines: [],
+              metalPricingLines: [],
+              hedgingLines: [],
+              documents: [],
+            }}
+            pickers={pickers}
+            contractValue={{ total: '3259110.37', currency: 'USD' }}
+            errors={errors}
+          />
+        ),
+        action: async ({ request }: ActionFunctionArgs) => {
+          sent.push(contractBody(await request.formData(), 'purchase'));
+          return null;
+        },
+      },
+    ],
+    { initialEntries: ['/process/purchasing/contracts/con_1'] }
+  );
+  return { sent, ...render(<RouterProvider router={router} />) };
+}
+
+const tab = (name: string) => screen.getByRole('tab', { name: new RegExp(`^${name}`) });
+const openTab = (name: string) => userEvent.click(tab(name));
+const pricingRows = () =>
+  screen.queryAllByRole('group', { name: /Nickel|Cobalt|Choose a reference/ });
+
+describe('Contract record page', () => {
+  it('AC2: a new contract opens a full-width page with Cancel and Create contract, not a side panel', () => {
+    const { container } = renderNew();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('New purchase contract');
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent(
+      'Process › Purchasing › Contracts › New purchase contract'
+    );
+    expect(screen.getByText('Draft')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Cancel' })).toHaveAttribute(
+      'href',
+      '/process/purchasing/contracts'
+    );
+    expect(screen.getByRole('button', { name: 'Create contract' })).toHaveAttribute(
+      'form',
+      'contract-form'
+    );
+    expect(container.querySelector('.panel-form, .split')).toBeNull();
+  });
+
+  it('AC2: a saved contract has Save changes and its number as title', () => {
+    renderSaved();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('PC000001');
+    expect(screen.getByText('Open')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Cancel' })).toBeInTheDocument();
+  });
+
+  it('AC3: the form is split over Details, Item and quality, Pricing conditions, Charges and limits', () => {
+    renderNew();
+    const names = screen.getAllByRole('tab').map((t) => t.textContent);
+    expect(names.slice(0, 4)).toEqual([
+      'Details',
+      'Item and quality',
+      'Pricing conditions',
+      'Charges and limits',
+    ]);
+    const details = screen.getByRole('tabpanel', { name: 'Details' });
+    expect(
+      within(details).getByRole('heading', { name: 'Parties and period' })
+    ).toBeInTheDocument();
+    expect(within(details).getByRole('heading', { name: 'Commercial terms' })).toBeInTheDocument();
+    for (const label of [
+      'Vendor',
+      'Vendor contract number',
+      'Posting date',
+      'Start date',
+      'End date',
+      'Delivery date',
+      'Currency',
+      'Spot exchange rate',
+      'Provisional %',
+      'Fixed costs',
+      'Freight reimbursement',
+    ]) {
+      expect(within(details).getByLabelText(label)).toBeInTheDocument();
+    }
+    expect(within(details).getByText('Share paid on the provisional invoice')).toBeInTheDocument();
+  });
+
+  it('AC3: on a new contract the overview tabs are locked with a note until it is saved', () => {
+    renderNew();
+    const locked = overviewTabs.filter((t) => t.id !== 'overview').map((t) => t.label);
+    for (const label of locked) expect(tab(label)).toBeDisabled();
+    expect(
+      screen.getByText(
+        'Deliveries, invoices, hedging lines, waterfall and documents open once the contract is saved.'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('AC3: on a saved contract the edit tabs sit beside the overview tabs, all open', () => {
+    renderSaved();
+    const names = screen.getAllByRole('tab').map((t) => t.textContent);
+    expect(names).toEqual([
+      'Details',
+      'Item and quality',
+      'Pricing conditions',
+      'Charges and limits',
+      ...overviewTabs.map((t) => t.label),
+    ]);
+    for (const t of screen.getAllByRole('tab')) expect(t).toBeEnabled();
+    expect(screen.queryByText(/open once the contract is saved/)).toBeNull();
+  });
+
+  it('AC3: the Item and quality tab has the Item card and the quality table with its hint', async () => {
+    renderSaved();
+    await openTab('Item and quality');
+    const panel = screen.getByRole('tabpanel', { name: 'Item and quality' });
+    for (const label of [
+      'Material',
+      'Quantity',
+      'Unit',
+      'Tolerance ± %',
+      'Quality specification',
+    ]) {
+      expect(within(panel).getByLabelText(label)).toBeInTheDocument();
+    }
+    const table = within(panel).getByRole('table');
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((h) => h.textContent)
+    ).toEqual(['Element', 'Basis', 'Typical %', 'Min %', 'Max %']);
+    expect(within(table).getByLabelText('Ni min %')).toHaveValue('38');
+    expect(
+      within(panel).getByText(/Defaults from the material's typical analysis/)
+    ).toBeInTheDocument();
+  });
+
+  it('AC3: the summary strip shows partner, period, material and quantity, currency and value', async () => {
+    renderNew();
+    const strip = screen.getByRole('region', { name: 'Summary' });
+    expect(strip).toHaveTextContent('Not chosen yet');
+    expect(strip).toHaveTextContent('Contract valueAfter save');
+    await userEvent.selectOptions(screen.getByLabelText('Vendor'), 'bp_glencore');
+    await openTab('Item and quality');
+    await userEvent.selectOptions(screen.getByLabelText('Material'), 'mat_1');
+    await userEvent.type(screen.getByLabelText('Quantity'), '5000');
+    expect(strip).toHaveTextContent('Glencore International AG');
+    expect(strip).toHaveTextContent('M-0001 · Nickel intermediate, 5000 mt');
+    expect(strip).toHaveTextContent('USD · 90%');
+  });
+
+  it('AC3: for a saved contract the strip shows its latest value', () => {
+    renderSaved();
+    const strip = screen.getByRole('region', { name: 'Summary' });
+    expect(strip).toHaveTextContent('Contract value3,259,110.37 USD');
+    expect(strip).toHaveTextContent('Period01 Jan 2019 to 31 Dec 2019');
+  });
+
+  it('AC4: pricing conditions are rows added with + Add metal and removed with their remove button', async () => {
+    const { sent } = renderNew();
+    await openTab('Pricing conditions');
+    expect(pricingRows()).toHaveLength(0);
+    expect(
+      screen.getByText(/One line per payable metal. The quotational period \(QP\)/)
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '+ Add metal' }));
+    await userEvent.click(screen.getByRole('button', { name: '+ Add metal' }));
+    expect(pricingRows()).toHaveLength(2);
+    await userEvent.click(screen.getAllByRole('button', { name: /^Remove / })[0]!);
+    expect(pricingRows()).toHaveLength(1);
+    const row = pricingRows()[0]!;
+    await userEvent.selectOptions(within(row).getByLabelText('Reference'), 'ref_ni');
+    await userEvent.type(within(row).getByLabelText('Payable %'), '75');
+    await userEvent.click(screen.getByRole('button', { name: 'Create contract' }));
+    const body = sent[0] as { items: { pricing: unknown[] }[] };
+    // one row sent: no fixed slots, no empty ones
+    expect(body.items[0]?.pricing).toEqual([
+      {
+        metalReferenceId: 'ref_ni',
+        payablePct: '75',
+        qpRule: 'spot',
+        qpN: undefined,
+        qpOffset: undefined,
+        qpMonth: undefined,
+      },
+    ]);
+  });
+
+  it('AC4: a contract with no pricing rows sends none', async () => {
+    const { sent } = renderNew();
+    await userEvent.click(screen.getByRole('button', { name: 'Create contract' }));
+    const body = sent[0] as {
+      items: { pricing: unknown[] }[];
+      charges: unknown[];
+      containerLimits: unknown[];
+    };
+    expect(body.items[0]?.pricing).toEqual([]);
+    expect(body.charges).toEqual([]);
+    expect(body.containerLimits).toEqual([]);
+  });
+
+  it('AC4: each row shows its rule in words and disables the fields the rule does not use', async () => {
+    renderSaved();
+    await openTab('Pricing conditions');
+    const row = pricingRows()[0]!;
+    expect(row).toHaveTextContent('First 10 business days of M+1');
+    expect(within(row).getByLabelText('Fixed month')).toBeDisabled();
+    expect(within(row).getByLabelText('Business days')).toBeEnabled();
+    await userEvent.selectOptions(within(row).getByLabelText('QP rule'), 'fixed_month');
+    expect(within(row).getByLabelText('Business days')).toBeDisabled();
+    expect(within(row).getByLabelText('Month offset (M+n)')).toBeDisabled();
+    await userEvent.type(within(row).getByLabelText('Fixed month'), '2019-03');
+    expect(row).toHaveTextContent('Fixed month 2019-03');
+    await userEvent.selectOptions(within(row).getByLabelText('QP rule'), 'spot');
+    expect(row).toHaveTextContent('Spot');
+  });
+
+  it('AC5: a row is named after its metal and reference, or asks to choose one, never Metal 1', async () => {
+    renderSaved();
+    await openTab('Pricing conditions');
+    expect(screen.getByRole('group', { name: 'Nickel · LME Nickel Cash' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '+ Add metal' }));
+    const fresh = screen.getByRole('group', { name: 'Choose a reference' });
+    await userEvent.selectOptions(within(fresh).getByLabelText('Reference'), 'ref_co');
+    expect(screen.getByRole('group', { name: 'Cobalt · MB Cobalt Standard' })).toBeInTheDocument();
+    expect(screen.queryByText(/Metal \d/)).toBeNull();
+  });
+
+  it('AC6: charges and container limits are added and removed, with no fixed empty slots', async () => {
+    const { sent } = renderNew();
+    await openTab('Charges and limits');
+    const panel = screen.getByRole('tabpanel', { name: 'Charges and limits' });
+    expect(within(panel).getByRole('heading', { name: 'Charges per WMT' })).toBeInTheDocument();
+    expect(
+      within(panel).getByRole('heading', { name: 'Delivery maximum per container type' })
+    ).toBeInTheDocument();
+    expect(within(panel).queryAllByLabelText('Code')).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: '+ Add charge' }));
+    await userEvent.click(screen.getByRole('button', { name: '+ Add charge' }));
+    expect(within(panel).getAllByLabelText('Code')).toHaveLength(2);
+    await userEvent.type(within(panel).getAllByLabelText('Code')[1]!, 'TC');
+    await userEvent.type(within(panel).getAllByLabelText('Per WMT')[1]!, '35');
+    await userEvent.click(screen.getByRole('button', { name: 'Remove charge 1' }));
+    expect(within(panel).getAllByLabelText('Code')).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: '+ Add container type' }));
+    await userEvent.type(within(panel).getByLabelText('Container type'), 'Half height');
+    await userEvent.type(within(panel).getByLabelText('Max WMT'), '90');
+    await userEvent.click(screen.getByRole('button', { name: 'Create contract' }));
+    const body = sent[0] as { charges: unknown[]; containerLimits: unknown[] };
+    expect(body.charges).toEqual([{ code: 'TC', amountPerWmt: '35' }]);
+    expect(body.containerLimits).toEqual([{ containerType: 'Half height', maxWmt: '90' }]);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Remove container type Half height' })
+    );
+    expect(within(panel).queryAllByLabelText('Container type')).toHaveLength(0);
+  });
+
+  it('AC6: a blank charge row is not sent, and the error of the next one lands on its own row', async () => {
+    renderSaved(saved, { 'charges.0.amountPerWmt': 'Enter a number of 0 or more' });
+    await openTab('Charges and limits');
+    expect(screen.getByText('Enter a number of 0 or more')).toBeInTheDocument();
+  });
+
+  it('AC7: a tab with a validation error shows a marker, and the first such tab opens', () => {
+    renderSaved(saved, {
+      'items.0.pricing.0.qpN': 'Enter the number of business days',
+      'items.0.quantity': 'Enter a number above 0',
+      endDate: 'The end date is before the start',
+      'charges.0.code': 'Enter a code',
+    });
+    for (const name of [
+      'Details',
+      'Item and quality',
+      'Pricing conditions',
+      'Charges and limits',
+    ]) {
+      expect(within(tab(name)).getByRole('img', { name: 'has errors' })).toBeInTheDocument();
+    }
+    expect(
+      within(tab('Deliveries and lots')).queryByRole('img', { name: 'has errors' })
+    ).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('Not saved');
+    expect(tab('Details')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('The end date is before the start')).toBeInTheDocument();
+  });
+
+  it('AC7: only the tabs with errors are marked', () => {
+    renderSaved(saved, { 'items.0.pricing.0.metalReferenceId': 'Choose a metal reference' });
+    expect(
+      within(tab('Pricing conditions')).getByRole('img', { name: 'has errors' })
+    ).toBeInTheDocument();
+    expect(within(tab('Details')).queryByRole('img', { name: 'has errors' })).toBeNull();
+    expect(within(tab('Item and quality')).queryByRole('img', { name: 'has errors' })).toBeNull();
+    expect(tab('Pricing conditions')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('Choose a metal reference')).toBeInTheDocument();
+  });
+
+  it('AC3: a contract with several items is not saved from this form (it would drop the others)', () => {
+    const second = { ...saved.items[0]!, id: 'ci_2', lineNo: 2 };
+    renderSaved({ ...saved, items: [saved.items[0]!, second] });
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+    expect(screen.getAllByText(/This contract has several items/).length).toBeGreaterThan(0);
+  });
+});

@@ -20,6 +20,44 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.5',
+    date: '2026-12-09',
+    changes: [
+      {
+        type: 'story',
+        title:
+          'List page standard: New button, search, filters and the 10 most recent rows on call-offs, deliveries and the quality lists',
+        laimonadeId: '6b191cd1bd58247ad3d9f779',
+      },
+      {
+        type: 'story',
+        title:
+          'Record pages with tabs: contracts, materials, vendors, customers, companies and plants open full width',
+        laimonadeId: '6b191cd3bd58247ad3d9f7b0',
+      },
+      {
+        type: 'story',
+        title: 'Settings sections in the main menu',
+        laimonadeId: '6b191cd5bd58247ad3d9f80a',
+      },
+      {
+        type: 'story',
+        title: 'Compact Parameters page: one table, one Save changes',
+        laimonadeId: '6b191cd4bd58247ad3d9f7dd',
+      },
+      {
+        type: 'improvement',
+        title: 'The menu opens one group at a time',
+        laimonadeId: null,
+      },
+      {
+        type: 'bug',
+        title: 'The empty Invoices list now points to Process › Documents',
+        laimonadeId: null,
+      },
+    ],
+  },
+  {
     version: '0.3.4',
     date: '2026-12-09',
     changes: [

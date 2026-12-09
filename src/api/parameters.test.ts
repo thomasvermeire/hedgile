@@ -86,4 +86,38 @@ describe('/api/parameters', () => {
     expect((await put(user, KEY, '9')).status).toBe(403);
     expect((await list(admin)).parameters[0]?.value).toBe('5');
   });
+
+  const putMany = (cookie: string, values: Record<string, unknown>) =>
+    call(t.app, t.env, 'PUT', '/api/parameters', { cookie, body: { values } });
+
+  it('AC5: an admin saves several values at once, each audited as parameter.changed', async () => {
+    const res = await putMany(admin, { [KEY]: '6', receipt_deviation_threshold_pct: '12' });
+    expect(res.status).toBe(200);
+    const body = await list(admin);
+    expect(body.parameters[0]?.value).toBe('6');
+    expect(body.parameters[1]?.value).toBe('12');
+    expect(body.parameters[0]?.history[0]).toMatchObject({ oldValue: 5, newValue: 6 });
+    expect(body.parameters[1]?.history[0]).toMatchObject({ oldValue: 10, newValue: 12 });
+  });
+
+  it('AC5: one invalid value refuses the whole save with its message on that key', async () => {
+    const res = await putMany(admin, { [KEY]: '6', receipt_deviation_threshold_pct: 'abc' });
+    expect(res.status).toBe(400);
+    const issues = ((await res.json()) as { issues: Record<string, string> }).issues;
+    expect(issues.receipt_deviation_threshold_pct).toBeTruthy();
+    expect(issues[KEY]).toBeUndefined();
+    expect((await list(admin)).parameters[0]?.value).toBe('5');
+  });
+
+  it('AC5: a member cannot save, an unknown or rounding key is 404', async () => {
+    expect((await putMany(user, { [KEY]: '6' })).status).toBe(403);
+    expect((await putMany(admin, { nope: '6' })).status).toBe(404);
+    expect((await putMany(admin, { value_decimals: '3' })).status).toBe(404);
+  });
+
+  it('AC1: the listing carries a one-line hint and the default of each parameter', async () => {
+    const first = (await list(admin)).parameters[0] as unknown as { hint: string; default: string };
+    expect(first.hint).toBeTruthy();
+    expect(first.default).toBe('5');
+  });
 });

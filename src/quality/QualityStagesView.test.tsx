@@ -2,7 +2,8 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
-import { SettingsNav } from '../settings/SettingsNav';
+import { buildMenu } from '../navigation/menu';
+import { Sidebar } from '../navigation/Sidebar';
 import { precedenceRule, QualityStagesView } from './QualityStagesView';
 import type { QualityStage } from './stages';
 
@@ -103,19 +104,18 @@ describe('Quality stages page', () => {
     expect(screen.queryByRole('button', { name: 'Deactivate' })).toBeNull();
   });
 
-  it('AC4: the Settings sub-menu groups the locked sections under Coming later with a lock icon', () => {
-    const router = createMemoryRouter([{ path: '*', element: <SettingsNav /> }], {
+  it('AC4: the locked sections sit last in the Settings menu group, with a lock icon', () => {
+    const router = createMemoryRouter([{ path: '*', element: <Sidebar menu={buildMenu([])} /> }], {
       initialEntries: ['/settings'],
     });
     render(<RouterProvider router={router} />);
-    expect(screen.getByText('Coming later')).toBeTruthy();
-    const later = screen.getByRole('list', { name: 'Coming later' });
-    for (const label of ['Connections', 'Ledgers', 'Valuation & result recognition']) {
-      const link = within(later).getByRole('link', { name: new RegExp(label) });
-      expect(within(link).getByText(`${label} is locked`)).toBeTruthy();
-    }
-    const nav = screen.getByRole('navigation', { name: 'Settings' });
-    expect(within(nav).getAllByRole('list')[0]!.textContent).not.toContain('Connections');
-    expect(within(nav).getByRole('link', { name: 'Quality stages' })).toBeTruthy();
+    const group = screen.getByText('Settings').closest('details')!;
+    const links = within(group).getAllByRole('link');
+    expect(links.slice(-3).map((l) => l.textContent)).toEqual([
+      'Connections' + 'Connections is locked',
+      'Ledgers' + 'Ledgers is locked',
+      'Valuation & result recognition' + 'Valuation & result recognition is locked',
+    ]);
+    expect(within(group).getByRole('link', { name: 'Quality stages' })).toBeTruthy();
   });
 });

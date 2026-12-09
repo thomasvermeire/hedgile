@@ -118,3 +118,10 @@ export const materialInput = z
     );
   });
 export type MaterialInput = z.infer<typeof materialInput>;
+
+/** A row of the Materials list: the material with its payable metals, typical analysis and creation time. */
+export interface MaterialRow extends Material {
+  createdAt: string;
+  payableMetals: string[];
+  typicalAnalysis: AnalysisLine[];
+}

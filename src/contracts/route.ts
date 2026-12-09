@@ -1,14 +1,11 @@
-import { redirect, type ActionFunctionArgs, type LoaderFunctionArgs } from 'react-router';
+import { data, redirect, type ActionFunctionArgs, type LoaderFunctionArgs } from 'react-router';
+import { sideOf } from '../deliveries/route';
 import type { Material } from '../master-data/materials';
 import type { Partner } from '../partners/partners';
 import { api } from '../web/api';
-import {
-  directionLabels,
-  partnerRoleOf,
-  type ContractDetail,
-  type ContractSummary,
-  type Direction,
-} from './contracts';
+import { directionLabels, partnerRoleOf, type ContractListRow, type Direction } from './contracts';
+import type { ContractPickers } from './ContractForm';
+import type { ContractOverview } from './overview';
 
 export interface ReferenceOption {
   id: string;
@@ -16,32 +13,48 @@ export interface ReferenceOption {
   name: string;
 }
 
-/** Client loader of a contracts page: the list, and the contract being edited with the pickers. */
+async function loadPickers(direction: Direction): Promise<ContractPickers> {
+  const [{ partners }, { materials }, { references }] = await Promise.all([
+    api.get<{ partners: Partner[] }>(`/partners?role=${partnerRoleOf[direction]}`),
+    api.get<{ materials: Material[] }>('/materials'),
+    api.get<{ references: ReferenceOption[] }>('/contracts/references'),
+  ]);
+  return { partners, materials, references };
+}
+
+/** Client loader of the contracts list. */
 export function contractsLoader(direction: Direction) {
-  return async function loader({ request }: LoaderFunctionArgs) {
-    const url = new URL(request.url);
-    const editId = url.searchParams.get('edit');
-    const creating = url.searchParams.has('new');
-    const { contracts } = await api.get<{ contracts: ContractSummary[] }>(
+  return async function loader() {
+    const { contracts } = await api.get<{ contracts: ContractListRow[] }>(
       `/contracts?direction=${direction}`
     );
-    const editing = editId
-      ? await api.get<ContractDetail>(`/contracts/${encodeURIComponent(editId)}`)
-      : null;
-    let pickers: {
-      partners: Partner[];
-      materials: Material[];
-      references: ReferenceOption[];
-    } | null = null;
-    if (creating || editing) {
-      const [{ partners }, { materials }, { references }] = await Promise.all([
-        api.get<{ partners: Partner[] }>(`/partners?role=${partnerRoleOf[direction]}`),
-        api.get<{ materials: Material[] }>('/materials'),
-        api.get<{ references: ReferenceOption[] }>('/contracts/references'),
-      ]);
-      pickers = { partners, materials, references };
-    }
-    return { contracts, editing, creating, pickers, direction };
+    return { contracts, direction };
+  };
+}
+
+/** Client loader of `contracts/new`: the pickers of the form. */
+export async function contractNewLoader({ params }: LoaderFunctionArgs) {
+  const direction = sideOf(params);
+  return { direction, pickers: await loadPickers(direction) };
+}
+
+/** Client loader of a saved contract: its overview, the form pickers and its latest value. */
+export async function contractLoader({ params }: LoaderFunctionArgs) {
+  if (!params.contractId) throw data('Not found', { status: 404 });
+  const id = encodeURIComponent(params.contractId);
+  const overview = await api.get<ContractOverview>(`/contracts/${id}/overview`);
+  const direction = overview.contract.direction;
+  const [pickers, { snapshots }] = await Promise.all([
+    loadPickers(direction),
+    api.get<{ snapshots: { totalValue: string; currency: string }[] }>(
+      `/snapshots/contracts/${id}`
+    ),
+  ]);
+  const latest = snapshots[snapshots.length - 1];
+  return {
+    overview,
+    pickers,
+    contractValue: latest ? { total: latest.totalValue, currency: latest.currency } : null,
   };
 }
 
@@ -72,6 +85,7 @@ export function contractBody(form: FormData, direction: Direction) {
   return {
     direction,
     partnerId: text(form, 'partnerId'),
+    externalNumber: text(form, 'externalNumber'),
     startDate: text(form, 'startDate'),
     endDate: text(form, 'endDate'),
     currency: text(form, 'currency'),
@@ -111,16 +125,15 @@ export function contractBody(form: FormData, direction: Direction) {
   };
 }
 
-/** Client action of a contracts page: create, or update when the form carries an id. */
-export function contractsAction(direction: Direction) {
-  return async function action({ request }: ActionFunctionArgs) {
-    const form = await request.formData();
-    const id = text(form, 'id');
-    const body = contractBody(form, direction);
-    const result = id
-      ? await api.put<{ id: string }>(`/contracts/${encodeURIComponent(id)}`, body)
-      : await api.post<{ id: string }>('/contracts', body);
-    if (!result.ok) return { errors: result.errors };
-    return redirect(`/process/${directionLabels[direction].menu}/contracts/${result.data.id}`);
-  };
+/** Client action of the contract record page: create, or update the contract in the address. */
+export async function contractSaveAction({ request, params }: ActionFunctionArgs) {
+  const direction = sideOf(params);
+  const form = await request.formData();
+  const id = params.contractId ?? '';
+  const body = contractBody(form, direction);
+  const result = id
+    ? await api.put<{ id: string }>(`/contracts/${encodeURIComponent(id)}`, body)
+    : await api.post<{ id: string }>('/contracts', body);
+  if (!result.ok) return { errors: result.errors };
+  return redirect(`/process/${directionLabels[direction].menu}/contracts/${result.data.id}`);
 }

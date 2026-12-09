@@ -277,6 +277,11 @@ export interface ContractSummary {
   counterpartyReference: string | null;
 }
 
+/** A row of the contracts list: the summary and the materials of the contract's items (for the filter). */
+export interface ContractListRow extends ContractSummary {
+  materials: { id: string; code: string; name: string }[];
+}
+
 export interface ContractDetail extends ContractSummary {
   provisionalPct: string;
   spotExchangeRate: string;

@@ -8,19 +8,19 @@ afterEach(cleanup);
 
 describe('ReleaseList', () => {
   it('lists releases newest first with changes grouped by type', () => {
-    render(<ReleaseList releases={releases} currentVersion="0.3.4" />);
+    render(<ReleaseList releases={releases} currentVersion="0.3.5" />);
     const items = screen.getAllByRole('listitem').filter((li) => li.classList.contains('release'));
     expect(items).toHaveLength(releases.length);
     const newest = within(items[0] as HTMLElement);
-    expect(newest.getByRole('heading', { level: 2 })).toHaveTextContent('v0.3.4');
+    expect(newest.getByRole('heading', { level: 2 })).toHaveTextContent('v0.3.5');
     expect(newest.getByText('Running')).toBeInTheDocument();
-    expect(newest.getByText('Changes since v0.3.3')).toBeInTheDocument();
+    expect(newest.getByText('Changes since v0.3.4')).toBeInTheDocument();
     expect(newest.getByRole('heading', { name: 'Stories' })).toBeInTheDocument();
-    expect(newest.queryByRole('heading', { name: 'Bugs' })).toBeNull();
+    expect(newest.getByRole('heading', { name: 'Bugs' })).toBeInTheDocument();
     const previous = within(items[1] as HTMLElement);
-    expect(previous.getByRole('heading', { level: 2 })).toHaveTextContent('v0.3.3');
+    expect(previous.getByRole('heading', { level: 2 })).toHaveTextContent('v0.3.4');
     expect(previous.queryByText('Running')).toBeNull();
-    expect(previous.getByText('Changes since v0.3.2')).toBeInTheDocument();
+    expect(previous.getByText('Changes since v0.3.3')).toBeInTheDocument();
     expect(previous.getByRole('heading', { name: 'Stories' })).toBeInTheDocument();
     const oldest = within(items[items.length - 1] as HTMLElement);
     expect(oldest.queryByText('Running')).toBeNull();

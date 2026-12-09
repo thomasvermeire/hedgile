@@ -21,7 +21,10 @@ session.get('/', async (c) => {
     role: tenant.role,
     testMode: await getTestMode(tenant),
     version: getAppVersion(),
-    menu: buildMenu(references.map((r) => ({ id: r.id, name: r.name }))),
+    menu: buildMenu(
+      references.map((r) => ({ id: r.id, name: r.name })),
+      tenant.role === 'admin'
+    ),
     laimonEnabled: Boolean(c.env.ANTHROPIC_API_KEY),
   };
   return c.json(body);

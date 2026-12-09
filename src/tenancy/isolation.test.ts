@@ -29,6 +29,7 @@ import {
   createCompany,
   getCompany,
   listCompanies,
+  listCompanyRows,
   updateCompany,
   companyInput,
 } from '../master-data/companies.server';
@@ -46,6 +47,7 @@ import {
   createMaterial,
   getMaterial,
   listMaterials,
+  listMaterialRows,
   materialInput,
   updateMaterial,
   defaultQualityFromTypicalAnalysis,
@@ -291,6 +293,8 @@ describe('AC6 organisation isolation', () => {
   it('AC6 Hedgile sees its own data', async () => {
     expect((await listCompanies(hedgile)).map((c) => c.name)).toEqual(['Hedgile Limited']);
     expect(await listMaterials(hedgile)).toHaveLength(3);
+    expect(await listMaterialRows(hedgile)).toHaveLength(3);
+    expect((await listCompanyRows(hedgile)).map((c) => c.name)).toEqual(['Hedgile Limited']);
     expect(await listActiveReferences(hedgile)).toHaveLength(2);
     expect((await listBookMetals(hedgile)).map((m) => m.symbol)).toEqual(['Co', 'Ni']);
     expect(await getAttachment(hedgile, 'att_h')).not.toBeNull();
@@ -308,6 +312,8 @@ describe('AC6 organisation isolation', () => {
   it('AC6 another organisation lists none of it', async () => {
     expect(await listCompanies(other)).toEqual([]);
     expect(await listMaterials(other)).toEqual([]);
+    expect(await listCompanyRows(other)).toEqual([]);
+    expect(await listMaterialRows(other)).toEqual([]);
     expect(await listPlants(other)).toEqual([]);
     expect(await listPlants(other, 'co_hedgile_limited')).toEqual([]);
     expect(await listStorageLocationOptions(other)).toEqual([]);

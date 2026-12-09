@@ -62,9 +62,9 @@ describe('contract overview', () => {
     await call(s.t.app, s.t.env, 'POST', '/api/documents', { cookie: s.cookie, body: form });
   });
 
-  it('AC1 the tabs are details, deliveries and lots, quality, invoices, pricing lines, hedging lines, waterfall, documents', () => {
+  it('AC1 the tabs are overview, deliveries and lots, quality, invoices, pricing lines, hedging lines, waterfall, documents', () => {
     expect(overviewTabs.map((t) => t.label)).toEqual([
-      'Details',
+      'Overview',
       'Deliveries and lots',
       'Quality',
       'Invoices',

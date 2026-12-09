@@ -1,21 +1,32 @@
-import { redirect, type ActionFunctionArgs, type LoaderFunctionArgs } from 'react-router';
+import { data, redirect, type ActionFunctionArgs, type LoaderFunctionArgs } from 'react-router';
 import { api } from '../web/api';
-import { partnerRoleLabels, type Partner, type PartnerRole } from './partners';
+import type { Partner, PartnerRole } from './partners';
+import { partnerRoleLabels } from './partners';
 
-/** Client loader of a vendors or customers page: the list, and the partner being edited. */
+function base(role: PartnerRole): string {
+  return `/master-data/${partnerRoleLabels[role].plural.toLowerCase()}`;
+}
+
+/** Client loader of a vendors or customers list: all partners of the role. */
 export function partnersLoader(role: PartnerRole) {
-  return async function loader({ request }: LoaderFunctionArgs) {
-    const url = new URL(request.url);
-    const editId = url.searchParams.get('edit');
-    const [{ partners }, editing] = await Promise.all([
-      api.get<{ partners: Partner[] }>(`/partners?role=${role}`),
-      editId ? api.get<Partner>(`/partners/${encodeURIComponent(editId)}`) : null,
-    ]);
-    return { partners, editing, creating: url.searchParams.has('new') };
+  return async function loader() {
+    const { partners } = await api.get<{ partners: Partner[] }>(`/partners?role=${role}`);
+    return { partners };
   };
 }
 
-/** Client action of a vendors or customers page: create, or update when the form has an id. */
+/** Client loader of a record page (`<list>/new` has no `partnerId`, `<list>/:partnerId` the partner). */
+export function partnerRecordLoader(role: PartnerRole) {
+  return async function loader({ params }: LoaderFunctionArgs) {
+    if (!params.partnerId) return { partner: null };
+    const partner = await api.get<Partner>(`/partners/${encodeURIComponent(params.partnerId)}`);
+    // The page of a vendor never opens a customer (and the other way round).
+    if (partner.role !== role) throw data('Not found', { status: 404 });
+    return { partner };
+  };
+}
+
+/** Client action of a record page: create, or update when the form has an id. */
 export function partnersAction(role: PartnerRole) {
   return async function action({ request }: ActionFunctionArgs) {
     const form = await request.formData();
@@ -26,6 +37,6 @@ export function partnersAction(role: PartnerRole) {
       ? await api.put(`/partners/${encodeURIComponent(id)}`, body)
       : await api.post('/partners', { ...body, role });
     if (!result.ok) return { errors: result.errors };
-    return redirect(`/master-data/${partnerRoleLabels[role].plural.toLowerCase()}`);
+    return redirect(base(role));
   };
 }

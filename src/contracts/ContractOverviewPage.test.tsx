@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ContractOverviewPage } from './ContractOverviewPage';
+import { formTabs } from './form-view';
 import { overviewFigures, overviewTabs, type ContractOverview } from './overview';
 
 afterEach(cleanup);
@@ -285,15 +286,21 @@ const overview: ContractOverview = {
   ],
 };
 
+const pickers = { partners: [], materials: [], references: [] };
+
+function renderPage() {
+  const router = createMemoryRouter(
+    [{ path: '/', element: <ContractOverviewPage overview={overview} pickers={pickers} /> }],
+    { initialEntries: ['/'] }
+  );
+  return render(<RouterProvider router={router} />);
+}
+
 describe('ContractOverviewPage', () => {
-  it('AC1 shows the eight tabs and switches between their panels', () => {
-    render(
-      <MemoryRouter>
-        <ContractOverviewPage overview={overview} />
-      </MemoryRouter>
-    );
+  it('AC1 shows the edit tabs beside the overview tabs and switches between their panels', () => {
+    renderPage();
     const tabs = screen.getAllByRole('tab').map((t) => t.textContent);
-    expect(tabs).toEqual(overviewTabs.map((t) => t.label));
+    expect(tabs).toEqual([...formTabs, ...overviewTabs].map((t) => t.label));
     expect(screen.getByRole('tabpanel', { name: 'Details' })).toBeTruthy();
     expect(screen.queryByRole('tabpanel', { name: 'Invoices' })).toBeNull(); // hidden until selected
     fireEvent.click(screen.getByRole('tab', { name: 'Invoices' }));
@@ -313,11 +320,7 @@ describe('ContractOverviewPage', () => {
   });
 
   it('AC2 every figure is a button that opens its provenance', () => {
-    const { container } = render(
-      <MemoryRouter>
-        <ContractOverviewPage overview={overview} />
-      </MemoryRouter>
-    );
+    const { container } = renderPage();
     const buttons = container.querySelectorAll('button.provenance__figure');
     expect(buttons.length).toBe(overviewFigures(overview).length);
     // each of them is a labelled popover trigger

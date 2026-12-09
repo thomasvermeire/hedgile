@@ -1,8 +1,9 @@
 import { auditStatement } from '../db/audit.js';
-import { sql } from '../db/client.js';
+import { sql, type Statement } from '../db/client.js';
 import { requireAdmin, type Tenant } from '../tenancy/tenant.js';
 import {
   parameterDefinitions,
+  parameterKeys,
   type ParameterChange,
   type ParameterKey,
   type ParameterValue,
@@ -41,23 +42,13 @@ export async function getParameter<K extends ParameterKey>(
   return parsed.data as ParameterValue<K>;
 }
 
-/**
- * Admin only. Validates, upserts and writes the audit entry
- * `{ key, oldValue, newValue }` in the same batch. Returns the stored value.
- */
-export async function setParameter<K extends ParameterKey>(
+function writeStatements(
   tenant: Tenant,
-  key: K,
-  value: unknown
-): Promise<ParameterValue<K>> {
-  requireAdmin(tenant);
-  const parsed = parameterDefinitions[key].schema.safeParse(value);
-  if (!parsed.success) {
-    throw new InvalidParameterError(key, parsed.error.issues[0]?.message ?? 'Invalid value');
-  }
-  const newValue = parsed.data as ParameterValue<K>;
-  const oldValue = await getParameter(tenant, key);
-  await tenant.db.batch([
+  key: ParameterKey,
+  newValue: unknown,
+  oldValue: unknown
+): Statement[] {
+  return [
     sql(
       `INSERT INTO organisation_parameters (organisation_id, key, value, updated_at, updated_by)
        VALUES ($1, $2, $3, now_iso(), $4)
@@ -76,8 +67,62 @@ export async function setParameter<K extends ParameterKey>(
       objectId: key,
       details: { key, oldValue, newValue },
     }),
-  ]);
+  ];
+}
+
+/**
+ * Admin only. Validates, upserts and writes the audit entry
+ * `{ key, oldValue, newValue }` in the same batch. Returns the stored value.
+ */
+export async function setParameter<K extends ParameterKey>(
+  tenant: Tenant,
+  key: K,
+  value: unknown
+): Promise<ParameterValue<K>> {
+  requireAdmin(tenant);
+  const parsed = parameterDefinitions[key].schema.safeParse(value);
+  if (!parsed.success) {
+    throw new InvalidParameterError(key, parsed.error.issues[0]?.message ?? 'Invalid value');
+  }
+  const newValue = parsed.data as ParameterValue<K>;
+  const oldValue = await getParameter(tenant, key);
+  await tenant.db.batch(writeStatements(tenant, key, newValue, oldValue));
   return newValue;
+}
+
+/** Thrown by `setParameters` when some values are invalid: one message per key, nothing written. */
+export class InvalidParametersError extends Error {
+  constructor(public readonly issues: Record<string, string>) {
+    super('Some parameter values are invalid');
+    this.name = 'InvalidParametersError';
+  }
+}
+
+/**
+ * Admin only. Several parameters in one atomic batch: every value is checked by its registry
+ * schema first, and if any is invalid nothing is written (`InvalidParametersError`, one message per
+ * key). Each parameter gets its own `parameter.changed` audit entry.
+ */
+export async function setParameters(
+  tenant: Tenant,
+  values: Partial<Record<ParameterKey, unknown>>
+): Promise<ParameterKey[]> {
+  requireAdmin(tenant);
+  const issues: Record<string, string> = {};
+  const parsedValues: [ParameterKey, unknown][] = [];
+  for (const key of parameterKeys) {
+    if (!(key in values)) continue;
+    const parsed = parameterDefinitions[key].schema.safeParse(values[key]);
+    if (parsed.success) parsedValues.push([key, parsed.data]);
+    else issues[key] = parsed.error.issues[0]?.message ?? 'Invalid value';
+  }
+  if (Object.keys(issues).length > 0) throw new InvalidParametersError(issues);
+  const statements: Statement[] = [];
+  for (const [key, newValue] of parsedValues) {
+    statements.push(...writeStatements(tenant, key, newValue, await getParameter(tenant, key)));
+  }
+  if (statements.length > 0) await tenant.db.batch(statements);
+  return parsedValues.map(([key]) => key);
 }
 
 /** Changes of one parameter, newest first. */

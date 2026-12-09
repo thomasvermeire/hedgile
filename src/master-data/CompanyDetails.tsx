@@ -121,7 +121,7 @@ export function CompanyDetails({
               {reporting.code}{' '}
               {reporting.isDefault && <span className="badge badge--default">Default</span>}
               <Link
-                to={`?edit=${c.id}`}
+                to={`/master-data/companies/${c.id}?tab=currencies`}
                 className="icon-button icon-button--small"
                 aria-label={`Edit reporting currency of ${c.name}`}
                 title="Edit reporting currency"

@@ -878,70 +878,86 @@ a.topbar__user:hover {
   font-size: 1.25rem;
 }
 
-/* Settings: sub-menu beside each settings page */
+/* Settings: pages use the full content width; the sections are in the main menu */
 .settings {
-  display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: 24px;
-  align-items: start;
-}
-.settings__nav ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  position: sticky;
-  top: 16px;
-}
-.settings__link {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: 6px;
-  color: var(--text);
-  text-decoration: none;
-}
-.settings__link:hover {
-  background: var(--surface);
-}
-.settings__link.is-active {
-  background: var(--brand-soft);
-  color: var(--brand-strong);
-  font-weight: 600;
-}
-@media (max-width: 900px) {
-  .settings {
-    grid-template-columns: 1fr;
-  }
-  .settings__nav ul {
-    position: static;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
+  min-width: 0;
 }
 
 /* Parameters */
-.parameter__value {
+.parameters-actions {
   display: flex;
-  align-items: flex-end;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
 }
-.parameter__unit {
-  padding-bottom: 8px;
-  color: var(--muted);
+.parameters-actions__count {
+  color: #b45f06;
+  font-weight: 700;
 }
-.parameter__history {
+.parameters-actions .button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.parameters-card {
+  background: var(--surface);
+  border: 1px solid var(--border, #d8dee4);
+  border-radius: 10px;
+  overflow: hidden;
+  margin: 12px 0;
+}
+.parameters-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.9rem;
 }
-.parameter__history th,
-.parameter__history td {
-  padding: 6px 8px;
+.parameters-table th,
+.parameters-table td {
+  padding: 10px 14px;
   text-align: left;
+  vertical-align: top;
   border-bottom: 1px solid var(--border, #d8dee4);
+}
+.parameters-table tbody tr:last-child th,
+.parameters-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.parameters-row__name {
+  font-weight: 400;
+}
+.parameters-row__name strong,
+.parameters-row__name span {
+  display: block;
+}
+.parameters-row--edited {
+  background: #fffaf3;
+}
+.parameters-field {
+  display: flex;
+  align-items: stretch;
+  width: 9rem;
+  border: 1px solid var(--border, #d8dee4);
+  border-radius: 6px;
+  overflow: hidden;
+  background: #fff;
+}
+.parameters-field--edited {
+  border-color: #c0622e;
+}
+.parameters-field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  padding: 6px 8px;
+  text-align: right;
+  font: inherit;
+}
+.parameters-field__unit {
+  padding: 6px 8px;
+  background: #f4f6f8;
+  color: var(--muted);
+}
+.parameters-history {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.9rem;
 }
 
 /* Quality stages */
@@ -1682,22 +1698,6 @@ a.topbar__user:hover {
   color: var(--accent);
   font-size: 0.75rem;
   font-weight: 700;
-}
-
-/* Settings sub-menu as a card */
-.settings__nav {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-card);
-  padding: 8px;
-}
-.settings__nav ul {
-  position: static;
-}
-.settings__group {
-  margin: 12px 10px 4px;
-  display: block;
 }
 
 /* Quality stages */
@@ -3332,4 +3332,157 @@ rect.arch-source--feed {
   border-radius: 6px;
   padding: 10px 12px;
   font-size: 0.9rem;
+}
+
+/* List page standard (src/ui/ListPage.tsx): filter card, "Showing ..." line, page size, Show more */
+.list-page .filter-bar {
+  border-bottom: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin-bottom: 12px;
+}
+.list-page .data-table {
+  border-radius: var(--radius);
+}
+.list-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 8px;
+}
+.list-toolbar p {
+  margin: 0;
+}
+.page-size {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+}
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.segmented__option {
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: none;
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 5px 12px;
+  cursor: pointer;
+  color: var(--text);
+}
+.segmented__option:first-child {
+  border-left: 0;
+}
+.segmented__option[aria-pressed='true'] {
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+  font-weight: 700;
+}
+.show-more {
+  display: flex;
+  justify-content: center;
+  margin: 14px 0 0;
+}
+.empty-state--centered {
+  text-align: center;
+  padding: 40px 24px;
+}
+.empty-state--centered p {
+  margin: 0 0 8px;
+}
+
+/* Record page: one record on a full-width page with a summary strip and tabs (src/ui/RecordPage.tsx) */
+.record-page__summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  padding: 16px 24px;
+  margin-bottom: 16px;
+}
+.record-page__summary-label {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.record-page__summary-value {
+  font-weight: 600;
+  margin-top: 4px;
+}
+.record-page__tabs {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+.record-page__tabs [role='tab'] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  white-space: nowrap;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+}
+.record-page__tabs [role='tab'][aria-selected='true'] {
+  color: var(--brand-strong);
+  border-bottom-color: var(--brand);
+}
+.record-page__tabs [role='tab']:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.record-page__error-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #b42318;
+}
+.record-page__note {
+  margin: -8px 0 16px;
+  font-size: 0.85rem;
+}
+
+/* Contract record page: rows the user adds and removes (pricing conditions, charges, container limits) */
+.record-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.record-row {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.record-row__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.record-row__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+.record-row__rule {
+  margin: 8px 0 0;
+}
+.record-row--inline {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 12px;
+  align-items: end;
+}
+.record-row__remove {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
 }

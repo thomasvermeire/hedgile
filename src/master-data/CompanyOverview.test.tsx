@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Company } from './companies';
-import { CompaniesView, companySummary, initials } from './CompanyCard';
+import { companySummary } from './CompanyPages';
+import { CompanyDetails } from './CompanyDetails';
 
 afterEach(cleanup);
 
@@ -33,31 +34,29 @@ const hedgileLimited: Company = {
 
 function show(companies: Company[] = [hedgileLimited]) {
   const router = createMemoryRouter(
-    [{ path: '*', element: <CompaniesView companies={companies} attachments={[]} /> }],
+    [
+      {
+        path: '*',
+        element: (
+          <>
+            {companies.map((c) => (
+              <section key={c.id} className="company-card panel-card" aria-label={c.name}>
+                <CompanyDetails company={c} attachments={[]} />
+              </section>
+            ))}
+          </>
+        ),
+      },
+    ],
     { initialEntries: ['/master-data/companies'] }
   );
   return render(<RouterProvider router={router} />);
 }
 
-describe('Companies page', () => {
-  it('AC1: each company is a full-width card with name, summary line and an Edit button', () => {
-    show([hedgileLimited, { ...hedgileLimited, id: 'co_2', name: 'Rival BV', country: 'NL' }]);
-    const cards = screen.getAllByRole('region', { name: /Hedgile Limited|Rival BV/ });
-    expect(cards).toHaveLength(2);
-    const card = screen.getByRole('region', { name: 'Hedgile Limited' });
-    expect(card).toHaveClass('company-card');
-    expect(within(card).getByRole('heading', { name: 'Hedgile Limited' })).toBeTruthy();
-    expect(within(card).getByText('HK · WAVG · USD')).toBeTruthy();
-    expect(within(card).getByText('HL')).toBeTruthy();
-    expect(within(card).getByRole('link', { name: 'Edit Hedgile Limited' })).toHaveAttribute(
-      'href',
-      '/master-data/companies?edit=co_hedgile_limited'
-    );
-    expect(initials('Hedgile Limited')).toBe('HL');
+describe('Company overview', () => {
+  it('the company summary line is country, stock valuation and base currency', () => {
+    expect(companySummary(hedgileLimited)).toBe('HK · WAVG · USD');
     expect(companySummary({ ...hedgileLimited, stockValuationMethod: null })).toBe('HK · USD');
-    // Full width: the card is a block panel, not a narrow grid cell.
-    const css = readFileSync('src/styles/app.css', 'utf8');
-    expect(css).not.toMatch(/\.company-card\s*\{[^}]*max-width/);
   });
 
   it('AC2: fields are grouped under Identity, Address and Accounting with labels above values', () => {
@@ -117,7 +116,7 @@ describe('Companies page', () => {
     expect(within(reporting).getByText('Default')).toBeTruthy();
     expect(
       within(reporting).getByRole('link', { name: 'Edit reporting currency of Hedgile Limited' })
-    ).toHaveAttribute('href', '/master-data/companies?edit=co_hedgile_limited');
+    ).toHaveAttribute('href', '/master-data/companies/co_hedgile_limited?tab=currencies');
   });
 
   it('AC4: an explicit reporting currency has no Default badge', () => {
@@ -125,15 +124,5 @@ describe('Companies page', () => {
     const reporting = screen.getByText('Reporting currency').nextElementSibling as HTMLElement;
     expect(reporting).toHaveTextContent('EUR');
     expect(within(reporting).queryByText('Default')).toBeNull();
-  });
-
-  it('AC5: New company is a labelled pill button', () => {
-    show();
-    const link = screen.getByRole('link', { name: 'New company' });
-    expect(link).toHaveClass('button', 'button--primary');
-    expect(link).toHaveAttribute('href', '/master-data/companies?new');
-    expect(screen.queryByRole('link', { name: 'Create company' })).toBeNull();
-    const css = readFileSync('src/styles/app.css', 'utf8');
-    expect(css).toMatch(/\.button \{[^}]*border-radius: 999px/);
   });
 });

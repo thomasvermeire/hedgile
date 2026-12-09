@@ -240,3 +240,29 @@ export async function listTypicalAnalyses(tenant: Tenant): Promise<Record<string
   for (const { materialId, ...line } of rows) (byMaterial[materialId] ??= []).push(line);
   return byMaterial;
 }
+
+/** The list row of the Materials page: the material, when it was created and its payable metals. */
+export interface MaterialListRow extends Material {
+  createdAt: string;
+  payableMetals: string[];
+}
+
+export async function listMaterialRows(tenant: Tenant): Promise<MaterialListRow[]> {
+  const [materials, payable] = await Promise.all([
+    tenant.db.query<Material & { createdAt: string }>(
+      `SELECT id, code, name, metal, created_at AS "createdAt"
+         FROM materials WHERE organisation_id = $1 ORDER BY code`,
+      [tenant.organisationId]
+    ),
+    tenant.db.query<{ materialId: string; symbol: string }>(
+      `SELECT material_id AS "materialId", symbol FROM material_payable_metals
+        WHERE organisation_id = $1 ORDER BY material_id, sort_order`,
+      [tenant.organisationId]
+    ),
+  ]);
+  const byMaterial = new Map<string, string[]>();
+  for (const { materialId, symbol } of payable) {
+    byMaterial.set(materialId, [...(byMaterial.get(materialId) ?? []), symbol]);
+  }
+  return materials.map((m) => ({ ...m, payableMetals: byMaterial.get(m.id) ?? [] }));
+}
