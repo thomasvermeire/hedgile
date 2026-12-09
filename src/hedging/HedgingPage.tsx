@@ -1,8 +1,45 @@
 import { Form, useSubmit } from 'react-router';
 import { HedgingLinesTable } from './LineTables';
+import type { ExposureRow } from './quantity-basis';
 import { PRICE_STATUSES, type HedgingFilter, type HedgingOverview } from './views';
 
 const STATUS_LABELS = { KNOWN: 'KNOWN', LAST_KNOWN: 'LAST KNOWN', UNPRICED: 'NO PRICE' } as const;
+
+/** Expected payable metal per pricing line with the range the contract's tolerance allows. */
+export function ExposureTable({ rows }: { rows: ExposureRow[] }) {
+  if (rows.length === 0) return null;
+  return (
+    <section aria-label="Exposure with tolerance">
+      <h2>Exposure</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Contract</th>
+            <th>Metal</th>
+            <th>Tolerance</th>
+            <th>Min (kg)</th>
+            <th>Expected (kg)</th>
+            <th>Max (kg)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.pricingLineId}>
+              <td>{r.contractNumber}</td>
+              <td>{r.metal}</td>
+              <td>
+                {r.tolerancePct && /[1-9]/.test(r.tolerancePct) ? `± ${r.tolerancePct} %` : 'none'}
+              </td>
+              <td data-exposure="min">{r.minKg}</td>
+              <td data-exposure="expected">{r.expectedKg}</td>
+              <td data-exposure="max">{r.maxKg}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
 
 /** Process > Hedging: every hedging line, filtered by metal, contract, KNOWN / LAST KNOWN and backtrading. */
 export function HedgingPage({
@@ -86,6 +123,7 @@ export function HedgingPage({
         </noscript>
       </Form>
       {filter.pricingLineId && <p className="muted">Showing the lines of one pricing line.</p>}
+      <ExposureTable rows={overview.exposure} />
       <HedgingLinesTable lines={overview.lines} totals={overview.totals} showContext />
     </>
   );

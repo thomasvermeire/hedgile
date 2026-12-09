@@ -7,10 +7,11 @@
 import { qpEventLabels, type QpEvent } from '../contracts/contracts.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import { createLogger } from '../utils/logger.js';
-import { amount, div, toDecimalString } from '../units/decimal.js';
+import { add, amount, div, sub, toDecimalString } from '../units/decimal.js';
 import { convert, type Unit } from '../units/units.js';
 import { generatePricingLines, type GenerationOptions } from './hedging.server.js';
-import { containedMetalKg, type PricingInput } from './input.js';
+import type { PricingInput } from './input.js';
+import { basisFormula, payableMetalKg, type QuantityBasis } from './quantity-basis.js';
 
 export interface SyncResult {
   /** Pricing lines that now have hedging lines for their final QP. */
@@ -26,6 +27,9 @@ interface LineRow {
   quantity: string;
   unit: Unit;
   qpEvent: QpEvent | null;
+  basis: QuantityBasis | null;
+  basisElement: string | null;
+  payablePct: string;
 }
 
 interface QualityRow {
@@ -66,7 +70,8 @@ export async function syncHedgingLines(
   const eventDate = contract.deliveryDate ?? contract.startDate;
   const lines = await tenant.db.query<LineRow>(
     `SELECT l.id, l.item_id AS "itemId", l.metal, trim_scale(l.quantity)::text AS quantity, l.unit,
-            l.qp_event AS "qpEvent"
+            l.qp_event AS "qpEvent", i.quantity_basis AS basis,
+            i.quantity_basis_element AS "basisElement", trim_scale(l.payable_pct)::text AS "payablePct"
        FROM pricing_lines l JOIN contract_items i ON i.id = l.item_id
       WHERE l.organisation_id = $1 AND l.contract_id = $2 ORDER BY i.line_no, l.metal`,
     [org, contractId]
@@ -133,18 +138,33 @@ async function inputFor(
     [org, line.itemId]
   );
   const element = quality.find((q) => q.element.toLowerCase() === metal.symbol.toLowerCase());
-  if (!element) return `The item has no ${metal.symbol} in its quality`;
+  // A contained-metal item states its element directly, so the metal itself may be missing from the
+  // typical analysis only when it is that element.
+  const statesElement =
+    line.basis === 'contained_metal' &&
+    line.basisElement?.toLowerCase() === metal.symbol.toLowerCase();
+  if (!element && !statesElement) return `The item has no ${metal.symbol} in its quality`;
   const water = quality.find((q) => q.element === 'H2O');
+  const basisQuality =
+    line.basis === 'contained_metal' && !statesElement
+      ? quality.find((q) => q.element.toLowerCase() === line.basisElement?.toLowerCase())
+      : undefined;
 
-  const waterPct = fraction(water?.percentage ?? '0');
-  const metalPct = fraction(element.percentage);
   const quantityKgProduct = convert(amount(line.quantity), line.unit, 'kg');
-  const quantityKgMetal = containedMetalKg({
-    quantityKgProduct,
-    waterPct,
-    metalPct,
-    metalBasis: element.basis,
+  const quantityKgMetal = payableMetalKg({
+    quantityKg: quantityKgProduct,
+    basis: line.basis,
+    basisElement: line.basisElement,
+    element: metal.symbol,
+    waterPct: fraction(water?.percentage ?? '0'),
+    metalPct: fraction(element?.percentage ?? '0'),
+    metalBasis: element?.basis ?? 'NDW',
+    basisElementPct: basisQuality ? fraction(basisQuality.percentage) : null,
+    basisElementBasis: basisQuality?.basis ?? null,
+    payablePct: fraction(line.payablePct),
   });
+  if (quantityKgMetal === null)
+    return `The item has no ${line.basisElement ?? 'basis element'} in its quality to derive ${metal.symbol} from`;
   if (!/[1-9]/.test(quantityKgMetal)) return `The contained ${metal.symbol} is zero`;
 
   const lots = await tenant.db.query<{ lotId: string; kg: string }>(
@@ -157,20 +177,53 @@ async function inputFor(
       ORDER BY l.number`,
     [org, line.itemId, metal.symbol]
   );
+  // Lots drive as before. Only with a quantity basis (the payable % can bring the contract's figure below
+  // the lots' contained metal) do lots that add up to more set the total; without one nothing changes.
+  const inLots = lots.reduce((sum, l) => add(sum, amount(l.kg)), amount('0'));
+  const total =
+    line.basis && sub(inLots, amount(quantityKgMetal)).num > 0n
+      ? toDecimalString(inLots, 5)
+      : quantityKgMetal;
   return {
     pricingLineId: line.id,
-    quantityKgMetal,
+    quantityKgMetal: total,
     eventDate,
     ...(lots.length > 0
       ? { lots: lots.map((l) => ({ lotId: l.lotId, quantityKgMetal: l.kg })) }
       : {}),
     quantityBasis: {
-      formula: 'quantity × (1 − H2O%) × metal%',
+      formula: basisFormula(line.basis, basisQuality ? line.basisElement : null),
       inputs: [
-        { name: 'quantity (kg)', value: toDecimalString(quantityKgProduct, 5) },
-        { name: 'H2O% (on NWW)', value: water?.percentage ?? '0' },
-        { name: `${metal.symbol}% (on ${element.basis})`, value: element.percentage },
+        {
+          name: line.basis
+            ? `quantity (kg of ${basisLabel(line.basis, line.basisElement)})`
+            : 'quantity (kg)',
+          value: toDecimalString(quantityKgProduct, 5),
+        },
+        ...(line.basis === 'contained_metal'
+          ? []
+          : [{ name: 'H2O% (on NWW)', value: water?.percentage ?? '0' }]),
+        ...(element
+          ? [{ name: `${metal.symbol}% (on ${element.basis})`, value: element.percentage }]
+          : []),
+        ...(basisQuality
+          ? [
+              {
+                name: `${basisQuality.element}% (on ${basisQuality.basis})`,
+                value: basisQuality.percentage,
+              },
+            ]
+          : []),
+        ...(line.basis ? [{ name: 'payable%', value: line.payablePct }] : []),
+        ...(line.basis ? [{ name: 'quantity basis', value: line.basis }] : []),
       ],
     },
   };
 }
+
+const basisLabel = (basis: QuantityBasis, element: string | null): string =>
+  basis === 'wet_product'
+    ? 'wet product'
+    : basis === 'dry_product'
+      ? 'dry product'
+      : `contained ${element ?? 'metal'}`;
