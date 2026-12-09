@@ -11,7 +11,7 @@ import type { Company } from './companies';
 import { CompaniesList, type CompanyRow } from './CompanyPages';
 import { MaterialsList } from './MaterialPages';
 import type { MaterialRow } from './materials';
-import { LocationForm, PlantRecord, PlantsList } from './PlantPages';
+import { PlantsList } from './PlantPages';
 import type { Plant } from './plants';
 
 beforeEach(() => window.localStorage.clear());
@@ -185,8 +185,7 @@ describe('master data lists (the list page standard)', () => {
 });
 
 describe('master data record pages', () => {
-  it('AC8: plants open full width; storage locations are a tab, and a form page of their own', async () => {
-    const user = userEvent.setup();
+  it('AC8: the plants list opens each plant on its own page', () => {
     show(<PlantsList plants={[plant]} companies={[company]} />, '/master-data/plants');
     expect(screen.getByRole('link', { name: 'New plant' })).toHaveAttribute(
       'href',
@@ -196,24 +195,5 @@ describe('master data record pages', () => {
       'href',
       '/master-data/plants/pl_1'
     );
-    cleanup();
-    show(<PlantRecord plant={plant} companies={[company]} />, '/master-data/plants/pl_1');
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
-      'General',
-      'Storage locations',
-    ]);
-    await user.click(screen.getByRole('tab', { name: 'Storage locations' }));
-    expect(screen.getByRole('link', { name: 'Add storage location' })).toHaveAttribute(
-      'href',
-      '/master-data/plants/pl_1/locations/new'
-    );
-    cleanup();
-    show(<PlantRecord plant={null} companies={[company]} companyId="co_1" />);
-    expect(screen.getByRole('tab', { name: /Storage locations/ })).toBeDisabled();
-    cleanup();
-    show(<LocationForm plant={plant} location={plant.storageLocations[0] ?? null} />);
-    expect(screen.getByRole('heading', { level: 1, name: 'Edit A1' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Description')).toHaveValue('Shed A');
-    expect(document.querySelector('.split, .panel-form')).toBeNull();
   });
 });

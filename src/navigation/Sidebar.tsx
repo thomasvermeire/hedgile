@@ -4,8 +4,17 @@ import { Lock } from '../ui/Lock';
 import { icons } from './icons';
 import type { MenuItem } from './menu';
 
+function under(path: string, pathname: string): boolean {
+  return pathname === path || pathname.startsWith(`${path}/`);
+}
+
+/** The entry's own path, or one of its `also` paths, holds `pathname`. */
+function owns(item: MenuItem, pathname: string): boolean {
+  return [item.path, ...(item.also ?? [])].some((p) => p !== undefined && under(p, pathname));
+}
+
 function contains(item: MenuItem, pathname: string): boolean {
-  if (item.path && (pathname === item.path || pathname.startsWith(`${item.path}/`))) return true;
+  if (owns(item, pathname)) return true;
   return item.children?.some((c) => contains(c, pathname)) ?? false;
 }
 
@@ -37,6 +46,7 @@ function Entry({
   parentPath: string[];
   accordion: Accordion;
 }) {
+  const { pathname } = useLocation();
   const Icon = item.icon ? icons[item.icon] : null;
   const label = (
     <>
@@ -96,7 +106,11 @@ function Entry({
       <NavLink
         to={item.path ?? '/'}
         end={item.exact}
-        className={({ isActive }) => (isActive ? 'nav__item is-active' : 'nav__item')}
+        className={({ isActive }) =>
+          isActive || (item.also ?? []).some((p) => under(p, pathname))
+            ? 'nav__item is-active'
+            : 'nav__item'
+        }
       >
         {label}
         {item.locked && <Lock label={`${item.label} is locked`} />}

@@ -12,6 +12,7 @@ import { companyInput, type Company } from './companies';
 import { CompanyRecord, companyAddress, companyFormValues, companySummary } from './CompanyPages';
 import { MaterialRecord, materialBody, materialFields } from './MaterialPages';
 import { materialInput, type MaterialDetail } from './materials';
+import { PlantRecord } from './PlantPages';
 import type { Plant } from './plants';
 import type { RelatedContract } from './related-contracts';
 
@@ -449,5 +450,93 @@ describe('master data record pages (two-item menu, equal cards, edit in the card
         address: 'Old one-line address',
       })
     ).toBe('Old one-line address');
+  });
+});
+
+describe('the plant page (laid out like the other master data records)', () => {
+  it('has the two-item menu, the company in the crumb and no page-level Save or Cancel', () => {
+    show(<PlantRecord plant={plant} companies={[company]} />);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'General',
+      'Storage locations',
+    ]);
+    expect(screen.getByRole('heading', { level: 1, name: 'Hong Kong yard' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Hedgile Limited' })).toHaveAttribute(
+      'href',
+      '/master-data/companies/co_1?tab=plants'
+    );
+    expect(screen.queryByRole('button', { name: /Save changes|Cancel/ })).toBeNull();
+    expect(cardValues('General').map((t) => t.textContent)).toEqual([
+      'Company',
+      'Code',
+      'Plant number',
+      'Address',
+    ]);
+  });
+
+  it('edits General in its card and sends only the plant fields', async () => {
+    const user = userEvent.setup();
+    show(<PlantRecord plant={plant} companies={[company]} />);
+    await user.click(within(card('General')).getByRole('button', { name: 'Edit' }));
+    const description = within(card('General')).getByLabelText('Description');
+    await user.clear(description);
+    await user.type(description, 'Hong Kong trading plant');
+    await user.click(within(card('General')).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({
+      intent: 'card',
+      card: 'general',
+      id: 'pl_1',
+      code: 'HK1',
+      description: 'Hong Kong trading plant',
+    });
+    expect(sent[0]).not.toHaveProperty('companyId');
+  });
+
+  it('lists storage locations as cards, edited in place', async () => {
+    const user = userEvent.setup();
+    show(<PlantRecord plant={plant} companies={[company]} />);
+    await user.click(screen.getByRole('tab', { name: 'Storage locations' }));
+    expect(card('Shed A')).toBeInTheDocument();
+    expect(card('Shed B')).toBeInTheDocument();
+    await user.click(within(card('Shed B')).getByRole('button', { name: 'Edit' }));
+    const code = within(card('Shed B')).getByLabelText('Code');
+    await user.clear(code);
+    await user.type(code, 'B3');
+    await user.click(within(card('Shed B')).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ card: 'location:sl_2', id: 'pl_1', code: 'B3' });
+    await waitFor(() => expect(card('Shed B')).not.toHaveClass('mdr-card--editing'));
+  });
+
+  it('adds a storage location in a new card on the same page', async () => {
+    const user = userEvent.setup();
+    show(<PlantRecord plant={plant} companies={[company]} />, '/?tab=locations');
+    await user.click(screen.getByRole('button', { name: '+ Add storage location' }));
+    const fresh = card('New storage location');
+    await user.type(within(fresh).getByLabelText('Code'), 'C3');
+    await user.type(within(fresh).getByLabelText('Description'), 'Shed C');
+    await user.click(within(fresh).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({
+      card: 'location:new',
+      id: 'pl_1',
+      code: 'C3',
+      description: 'Shed C',
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'New storage location' })).toBeNull()
+    );
+  });
+
+  it('a new plant is one create form that starts with the company it came from', () => {
+    show(<PlantRecord plant={null} companies={[company]} companyId="co_1" />);
+    expect(screen.queryByRole('tab')).toBeNull();
+    expect(screen.getByLabelText('Company')).toHaveValue('co_1');
+    expect(screen.getByRole('link', { name: 'Cancel' })).toHaveAttribute(
+      'href',
+      '/master-data/companies/co_1?tab=plants'
+    );
+    expect(screen.getByRole('button', { name: 'Create plant' })).toBeInTheDocument();
   });
 });
