@@ -975,6 +975,27 @@ select:focus {
   color: var(--muted);
   font-style: italic;
 }
+.readings__versions {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  font-size: 0.9rem;
+}
+.readings__table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 12px;
+}
+.readings__table th,
+.readings__table td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.corrections label {
+  display: block;
+  margin-bottom: 8px;
+}
 .confidence {
   font-weight: 600;
 }

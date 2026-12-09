@@ -94,6 +94,8 @@ function page(kind: string, over: { hasFile?: boolean; links?: LinkResult | null
     },
     kindLabel: info.label,
     fieldLabels: info.fields,
+    readings: [],
+    comparison: null,
     links: over.links === undefined ? (kind === 'purchase_contract' ? null : proposed) : over.links,
     options,
   };

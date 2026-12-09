@@ -90,6 +90,13 @@ import { getCurrencies, setReportingCurrency } from '../currencies/currencies.se
 import { getParameter, parameterHistory, setParameter } from '../parameters/parameters.server';
 import { getTestMode, setTestMode } from '../posting/test-mode.server';
 import { changeRole, inviteMember, listMembers } from '../settings/members.server';
+import {
+  acceptReadingFields,
+  editDraftFields,
+  getComparison,
+  listReadings,
+  ReadingError,
+} from '../laimon/readings.server';
 import { claimDraft, DraftClosedError, getDraft, discardDraft } from '../laimon/drafts.server';
 import { matchPartner } from '../laimon/partner-match.server';
 import {
@@ -279,6 +286,9 @@ describe('AC6 organisation isolation', () => {
       sql(
         "INSERT INTO extraction_drafts (id, organisation_id, user_id, kind, status, r2_key, filename, content_type, size, fields) VALUES ('drf_h', 'org_hedgile', 'u_h', 'company', 'draft', 'k2', 'b.pdf', 'application/pdf', 1, '{}')"
       ),
+      sql(
+        "INSERT INTO draft_readings (id, organisation_id, draft_id, version, source, user_id, kind, fields, previous_fields) VALUES ('drr_h1', 'org_hedgile', 'drf_h', 1, 'claude', 'u_h', 'company', '{}', NULL), ('drr_h2', 'org_hedgile', 'drf_h', 2, 'claude', 'u_h', 'company', '{\"name\":{\"value\":\"New\",\"confidence\":1,\"evidence\":null}}', '{\"name\":{\"value\":\"Old\",\"confidence\":1,\"evidence\":null,\"edited\":true}}')"
+      ),
       provenanceStatement(hedgile, {
         objectType: 'line',
         objectId: 'l1',
@@ -377,6 +387,19 @@ describe('AC6 organisation isolation', () => {
     expect((await getCompany(hedgile, 'co_hedgile_limited'))?.name).toBe('Hedgile Limited');
     expect((await getMaterial(hedgile, 'mat_ni_cathode'))?.name).toBe('Nickel cathodes');
     expect((await getDraft(hedgile, 'drf_h'))?.status).toBe('draft');
+  });
+
+  it('AC6 another organisation cannot see, edit or accept the readings of a Hedgile draft', async () => {
+    expect((await listReadings(hedgile, 'drf_h')).map((r) => r.version)).toEqual([1, 2]);
+    expect((await getComparison(hedgile, 'drf_h'))?.changes).toHaveLength(1);
+    expect(await listReadings(other, 'drf_h')).toEqual([]);
+    expect(await getComparison(other, 'drf_h')).toBeNull();
+    await expect(acceptReadingFields(other, 'drf_h', 'all')).rejects.toBeInstanceOf(ReadingError);
+    await expect(editDraftFields(other, 'drf_h', { name: 'X' })).rejects.toBeInstanceOf(
+      ReadingError
+    );
+    expect((await listReadings(hedgile, 'drf_h')).length).toBe(2);
+    expect((await getDraft(hedgile, 'drf_h'))?.fields).toEqual({});
   });
 
   it('AC6 another organisation cannot enter a price on a Hedgile reference', async () => {

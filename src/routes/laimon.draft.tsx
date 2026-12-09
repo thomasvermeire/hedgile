@@ -17,8 +17,11 @@ import {
   type ConfirmOptions,
   type VendorMatch,
 } from '../laimon/ConfirmDocumentFields';
+import { DraftCorrections } from '../laimon/DraftCorrections';
 import { DraftFileDrop } from '../laimon/DraftFileDrop';
 import { confidenceLevel, type DraftFields } from '../laimon/kinds';
+import { ReadingCompare } from '../laimon/ReadingCompare';
+import type { Comparison, ReadingInfo } from '../laimon/readings';
 import type { LinkResult } from '../linking/linking';
 import { companyInput } from '../master-data/companies';
 import type { Material } from '../master-data/materials';
@@ -41,6 +44,9 @@ interface DraftPage {
   };
   kindLabel: string;
   fieldLabels: Record<string, string>;
+  /** Every reading of the document, oldest first, and what the latest one changed. */
+  readings: ReadingInfo[];
+  comparison: Comparison | null;
   /** Where Laimon would link a document (not for a company). */
   links: LinkResult | null;
   /** What the confirm form's selects offer (documents only). */
@@ -110,7 +116,8 @@ export async function action({ request, params }: ActionFunctionArgs) {
 }
 
 export default function LaimonDraft() {
-  const { draft, kindLabel, fieldLabels, links, options } = useLoaderData<DraftPage>();
+  const { draft, kindLabel, fieldLabels, links, options, readings, comparison } =
+    useLoaderData<DraftPage>();
   const revalidator = useRevalidator();
   const actionData = useActionData<{ errors: Partial<Record<string, string>> }>();
   const errors: Partial<Record<string, string>> = actionData?.errors ?? {};
@@ -162,7 +169,22 @@ export default function LaimonDraft() {
         disabled={!open}
         onAttached={() => void revalidator.revalidate()}
       />
-      <Form method="post" className="panel-form draft">
+      <ReadingCompare
+        draftId={draft.id}
+        comparison={comparison}
+        readings={readings}
+        fieldLabels={fieldLabels}
+        disabled={!open}
+        onChanged={() => void revalidator.revalidate()}
+      />
+      <DraftCorrections
+        draftId={draft.id}
+        fields={draft.fields}
+        fieldLabels={fieldLabels}
+        disabled={!open}
+        onSaved={() => void revalidator.revalidate()}
+      />
+      <Form method="post" className="panel-form draft" key={JSON.stringify(draft.fields)}>
         <fieldset disabled={!open || busy}>
           {Object.entries(fieldLabels).map(([name, label]) => {
             const field = draft.fields[name];
@@ -185,9 +207,11 @@ export default function LaimonDraft() {
                 )}
                 <p className="draft__meta">
                   <span className={`confidence confidence--${level}`}>
-                    {field?.value == null
-                      ? 'not found'
-                      : `${level} confidence (${Math.round((field?.confidence ?? 0) * 100)}%)`}
+                    {field?.edited
+                      ? 'edited by you'
+                      : field?.value == null
+                        ? 'not found'
+                        : `${level} confidence (${Math.round((field?.confidence ?? 0) * 100)}%)`}
                   </span>
                   {field?.evidence && <span className="draft__evidence">“{field.evidence}”</span>}
                 </p>
