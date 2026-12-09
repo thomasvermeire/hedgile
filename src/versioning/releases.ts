@@ -20,6 +20,23 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.4',
+    date: '2026-12-09',
+    changes: [
+      {
+        type: 'story',
+        title:
+          'Purchasing › Invoices: list invoices and reconcile them against lots, analyses and the provisional invoice',
+        laimonadeId: '6b183c2e0dcae151b2849cf5',
+      },
+      {
+        type: 'improvement',
+        title: 'The first entry under Process is now called Documents',
+        laimonadeId: '6b191798bd58247ad3d9885f',
+      },
+    ],
+  },
+  {
     version: '0.3.3',
     date: '2026-12-08',
     changes: [

@@ -19,26 +19,20 @@ describe('buildMenu', () => {
     expect(child(marketData?.children, 'Currencies')?.locked).toBe(true);
   });
 
-  it('opens Process with Process Documents, the page where a PDF is handed to Claude', () => {
+  it('AC1: opens Process with Documents, the page where a PDF is handed to Claude', () => {
     const first = child(menu, 'Process')?.children?.[0];
     expect(first).toMatchObject({
-      label: 'Process Documents',
+      label: 'Documents',
       path: '/laimon/documents/new',
       icon: 'documents',
     });
     expect(first?.locked).toBeUndefined();
-    expect(findByPath(menu, '/laimon/documents/new')?.item.label).toBe('Process Documents');
+    expect(findByPath(menu, '/laimon/documents/new')?.item.label).toBe('Documents');
   });
 
   it('has every Process entry in order, with the locks from the spec', () => {
     const process = child(menu, 'Process')?.children;
-    expect(labels(process)).toEqual([
-      'Process Documents',
-      'Purchasing',
-      'Sales',
-      'Quality',
-      'Hedging',
-    ]);
+    expect(labels(process)).toEqual(['Documents', 'Purchasing', 'Sales', 'Quality', 'Hedging']);
     const shape = (label: string) =>
       child(process, label)?.children?.map((i) => `${i.label}${i.locked ? ' (locked)' : ''}`);
     expect(shape('Purchasing')).toEqual([
@@ -48,7 +42,7 @@ describe('buildMenu', () => {
       'Deliveries',
       'Inbound Delivery',
       'Lots',
-      'Invoices (locked)',
+      'Invoices',
     ]);
     expect(shape('Sales')).toEqual([
       'Quotes (locked)',
@@ -69,6 +63,17 @@ describe('buildMenu', () => {
     ]);
   });
 
+  it('AC1: Purchasing > Invoices opens /process/purchasing/invoices; Sales > Invoices stays locked', () => {
+    const process = child(menu, 'Process')?.children;
+    const purchasing = child(child(process, 'Purchasing')?.children, 'Invoices');
+    expect(purchasing?.locked).toBeUndefined();
+    expect(purchasing?.path).toBe('/process/purchasing/invoices');
+    expect(findByPath(menu, '/process/purchasing/invoices')?.item.label).toBe('Invoices');
+    const sales = child(child(process, 'Sales')?.children, 'Invoices');
+    expect(sales?.locked).toBe(true);
+    expect(sales?.path).toBeUndefined();
+  });
+
   it('has the Master Data entries in order', () => {
     expect(labels(child(menu, 'Master Data')?.children)).toEqual([
       'Companies',
@@ -87,7 +92,7 @@ describe('buildMenu', () => {
       });
     walk(menu);
     const locked = all.filter((i) => i.locked);
-    expect(locked).toHaveLength(7);
+    expect(locked).toHaveLength(6);
     expect(locked.every((i) => i.path === undefined)).toBe(true);
   });
 

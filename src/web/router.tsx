@@ -111,6 +111,14 @@ export const routes: RouteObject[] = [
             path: 'process/purchasing/inbound-delivery',
             ...page(() => import('../routes/process.deliveries')),
           },
+          {
+            path: 'process/purchasing/invoices',
+            ...page(() => import('../routes/process.purchasing.invoices')),
+          },
+          {
+            path: 'process/purchasing/invoices/:invoiceId',
+            ...page(() => import('../routes/process.purchasing.invoice')),
+          },
           { path: 'process/:side/lots', ...page(() => import('../routes/process.lots')) },
           { path: 'process/:side/lots/new', ...page(() => import('../routes/process.lots.new')) },
           { path: 'process/:side/lots/:lotId', ...page(() => import('../routes/process.lot')) },
