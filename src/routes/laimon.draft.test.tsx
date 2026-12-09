@@ -122,7 +122,7 @@ const input = (label: string | RegExp) => screen.getByLabelText(label) as HTMLIn
 const confirmButton = () => screen.getByRole('button', { name: 'Confirm and save' });
 
 const confirmForms: [string, string, string, string][] = [
-  ['purchase_contract', 'Contract number (the vendor’s)', 'P118317', 'Vendor'],
+  ['purchase_contract', 'Our contract number (the buyer’s reference)', 'P118317', 'Vendor'],
   ['proforma_invoice', 'Invoice number', 'GLN-PI-2018-0412', 'Contract'],
   ['final_invoice', 'Invoice number', 'GLN-FI-2019-0187', 'Provisional invoice it settles'],
   ['certificate_of_inspection', 'Certificate number', 'MM/52651', 'Delivery'],
@@ -152,9 +152,9 @@ describe('the confirm form on the draft page', () => {
     await screen.findByLabelText('Vendor');
     expect(input('Vendor').value).toBe('bp_glencore');
     expect(input('Start date').value).toBe('2018-11-18');
-    expect(input('End date').value).toBe('2018-12-13');
-    expect(input('Quantity').value).toBe('1643518.52');
-    expect(input('Unit').value).toBe('kg');
+    expect(input('End date').value).toBe('2019-04-30');
+    expect(input('Quantity').value).toBe('355');
+    expect(input('Unit').value).toBe('mt');
     expect(input('Currency').value).toBe('USD');
     expect(input('Material').value).toBe('mat_m0001');
     expect(screen.getByText(/Glencore International AG is the vendor Laimon linked/)).toBeTruthy();

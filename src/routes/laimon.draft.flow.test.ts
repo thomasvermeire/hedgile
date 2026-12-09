@@ -102,7 +102,7 @@ describe('the specimen P118317 purchase contract, from Claude to the contract', 
 
     // What the form starts with, plus what the user chooses: vendor, material, pricing
     const start = prefillFor('purchase_contract', page.draft.fields);
-    expect(start).toMatchObject({ externalNumber: 'P118317', quantity: '1643518.52', unit: 'kg' });
+    expect(start).toMatchObject({ ourReference: 'P118317', quantity: '355', unit: 'mt' });
     const entries = {
       kind: 'purchase_contract',
       partnerId: page.options.vendorMatch.partner.id,
@@ -123,16 +123,16 @@ describe('the specimen P118317 purchase contract, from Claude to the contract', 
     expect(created).not.toBeNull();
     const contractId = created![1]!;
 
-    const contract = await s.t.db.first<{ number: string; externalNumber: string }>(
-      `SELECT number, external_number AS "externalNumber" FROM contracts WHERE id = $1`,
+    const contract = await s.t.db.first<{ ourReference: string; externalNumber: string }>(
+      `SELECT our_reference AS "ourReference", external_number AS "externalNumber" FROM contracts WHERE id = $1`,
       [contractId]
     );
-    expect(contract?.externalNumber).toBe('P118317');
+    expect(contract).toEqual({ ourReference: 'P118317', externalNumber: '54917731' });
     const item = await s.t.db.first<{ quantity: string; unit: string }>(
       `SELECT trim_scale(quantity)::text AS quantity, unit FROM contract_items WHERE contract_id = $1`,
       [contractId]
     );
-    expect(item).toEqual({ quantity: '1643518.52', unit: 'kg' });
+    expect(item).toEqual({ quantity: '355', unit: 'mt' });
     const docs = await call(
       s.t.app,
       s.t.env,
@@ -174,7 +174,7 @@ describe('the specimen P118317 purchase contract, from Claude to the contract', 
     expect(second.data.errors.endDate).toBe('The end date is before the start');
     expect(second.data.errors['items.0.materialId']).toBe('Choose a material');
     const contracts = await s.t.db.first<{ n: number }>(
-      `SELECT COUNT(*)::int AS n FROM contracts WHERE external_number = 'P118317'`
+      `SELECT COUNT(*)::int AS n FROM contracts WHERE our_reference = 'P118317'`
     );
     expect(contracts?.n).toBe(0);
     const open = await s.t.db.first<{ status: string }>(
@@ -196,7 +196,7 @@ describe('the specimen P118317 purchase contract, from Claude to the contract', 
     })) as unknown as { data: { errors: Record<string, string> } };
     expect(result.data.errors.file).toBeTruthy();
     const none = await s.t.db.first<{ n: number }>(
-      `SELECT COUNT(*)::int AS n FROM contracts WHERE external_number = 'P118317'`
+      `SELECT COUNT(*)::int AS n FROM contracts WHERE our_reference = 'P118317'`
     );
     expect(none?.n).toBe(0);
   });

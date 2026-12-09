@@ -13,6 +13,7 @@ import {
   newDraftNeeded,
   UNREAD_KIND,
 } from '../../laimon/drafts.server.js';
+import { contractDraftProblems } from '../../laimon/contract-draft.js';
 import { listReadings } from '../../laimon/readings.server.js';
 import { DOCUMENT_RULES, documentExtractionKinds } from '../../laimon/kinds.server.js';
 import { referencesFromDraft } from '../../linking/draft-references.js';
@@ -177,6 +178,14 @@ export const createDocumentDraftTool = organisationTool({
           ...(unknown.length > 0 ? [`Unknown: ${unknown.join(', ')}.`] : []),
         ].join('\n')
       );
+    }
+    if (kind.id === 'purchase_contract') {
+      const problems = contractDraftProblems((name) => input.fields[name]?.value);
+      if (problems.length > 0) {
+        throw new ToolError(
+          `fields: the contract fields cannot be read as written. Fix these and call again (formats are in list_document_kinds):\n${problems.join('\n')}`
+        );
+      }
     }
     if (input.documentId) await requireOpenDocument(ctx.tenant, input.documentId);
     else if (!input.fileName) throw new ToolError('fileName: give the name of the PDF');
