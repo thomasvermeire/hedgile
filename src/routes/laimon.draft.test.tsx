@@ -153,8 +153,8 @@ describe('the confirm form on the draft page', () => {
     renderPage(page('purchase_contract'));
     await screen.findByLabelText('Vendor');
     expect(input('Vendor').value).toBe('bp_glencore');
-    expect(input('Start date').value).toBe('2018-11-18');
-    expect(input('End date').value).toBe('2019-04-30');
+    expect(input('Start date').value).toBe('18 Nov 2018');
+    expect(input('End date').value).toBe('30 Apr 2019');
     // Item lines read with confidence are read-only (hidden inputs hold what is posted)
     const posted = (name: string) =>
       (document.querySelector(`input[name="${name}"]`) as HTMLInputElement | null)?.value;
