@@ -59,6 +59,15 @@ export interface McpHost {
   tools?: McpTool[];
 }
 
+/** The icons Claude shows for the connector (MCP `Implementation.icons`), served from `public/`. */
+export function serverIcons(baseUrl: string): { src: string; mimeType: string; sizes: string[] }[] {
+  return [
+    { src: `${baseUrl}/favicon.svg`, mimeType: 'image/svg+xml', sizes: ['any'] },
+    { src: `${baseUrl}/icon-192.png`, mimeType: 'image/png', sizes: ['192x192'] },
+    { src: `${baseUrl}/icon-512.png`, mimeType: 'image/png', sizes: ['512x512'] },
+  ];
+}
+
 function failure(id: string | number | null, code: number, message: string): JsonRpcResponse {
   return { jsonrpc: '2.0', id, error: { code, message } };
 }
@@ -194,7 +203,13 @@ export async function handleMessage(
         result: {
           protocolVersion: version,
           capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: 'hedgile', title: 'Hedgile', version: '1.0.0' },
+          serverInfo: {
+            name: 'hedgile',
+            title: 'Hedgile',
+            version: '1.0.0',
+            websiteUrl: host.baseUrl,
+            icons: serverIcons(host.baseUrl),
+          },
           instructions: SERVER_INSTRUCTIONS,
         },
       };
