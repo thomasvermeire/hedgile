@@ -116,7 +116,7 @@ describe('a contract draft in review mode', () => {
       'Item',
       'Quality · contractual analysis',
       'Delivery maximum per container type',
-      'Pricing conditions',
+      'Metal pricing conditions',
       'Charges per WMT',
     ]) {
       expect(screen.getByRole('heading', { name: title, hidden: true })).toBeTruthy();
@@ -142,14 +142,16 @@ describe('a contract draft in review mode', () => {
     expect((within(charges).getAllByLabelText('Unit cost') as HTMLInputElement[])[0]!.value).toBe(
       '-80'
     );
+    // the pricing lines are read-only; hidden inputs keep their rows and field names
     const pricing = panel('pricing-conditions');
-    const refs = within(pricing).getAllByLabelText(
-      'Metal reference'
-    ) as unknown as HTMLSelectElement[];
-    expect(refs.map((r) => r.name)).toEqual(
-      [0, 1, 2, 3].map((n) => `pricing.${n}.metalReferenceId`)
-    );
-    expect(refs.map((r) => r.value)).toEqual(['ref_ni', 'ref_ni', 'ref_co', 'ref_co']);
+    const posted = (name: string) =>
+      (pricing.querySelector(`input[name="${name}"]`) as HTMLInputElement).value;
+    expect([0, 1, 2, 3].map((n) => posted(`pricing.${n}.metalReferenceId`))).toEqual([
+      'ref_ni',
+      'ref_ni',
+      'ref_co',
+      'ref_co',
+    ]);
     const item = panel('item');
     expect(
       within(item).getByRole('button', { name: /^Source of Contractual analysis:/, hidden: true })
@@ -157,7 +159,8 @@ describe('a contract draft in review mode', () => {
     expect(within(item).getByText('+ Add element')).toBeTruthy();
     // Each block has a chip of its own: the specimen has charges and pricing, no contractual analysis
     expect(chip('Charges').textContent).toContain('Laimon');
-    expect(chip('Pricing conditions').textContent).toContain('Laimon');
+    expect(chip('Nickel pricing').textContent).toContain('Laimon');
+    expect(chip('Cobalt pricing').textContent).toContain('Laimon');
     expect(chip('Contractual analysis').textContent).toBe('–Not in PDF');
   });
 

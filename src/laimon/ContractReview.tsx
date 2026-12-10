@@ -14,7 +14,7 @@ import { parseAnalysisLines, parseChargeLines, parsePricingLines } from './contr
 import { DraftFileDrop } from './DraftFileDrop';
 import type { DraftFields, ExtractedField } from './kinds';
 import {
-  cardDefs,
+  cardDef,
   cardSummary,
   chipGlyph,
   chipText,
@@ -32,6 +32,7 @@ import {
   type SourceStatus,
 } from './review-mode';
 import { ItemTab } from './ReviewItemTab';
+import { MetalPricingSection, pricingLineOf } from './ReviewPricingTab';
 import { ReviewEnvProvider, SourcePill, type ReviewEnv } from './ReviewLine';
 
 type Errors = Partial<Record<string, string>>;
@@ -281,16 +282,14 @@ export function ContractReview({
   const counts = sourceCounts(draft.fields);
 
   const toggle = (key: string) => setSelected((current) => (current === key ? null : key));
-  const summaries = Object.fromEntries(
-    Object.entries(cardDefs).map(([key, def]) => [
-      key,
-      cardSummary(draft.fields, def.names, (n) => statuses[n] ?? 'missing'),
-    ])
-  );
+  const summaryOf = (key: string): CardSummary | undefined => {
+    const def = cardDef(key);
+    return def ? cardSummary(draft.fields, def.names, (n) => statuses[n] ?? 'missing') : undefined;
+  };
   /** The one source pill of a card (top right): the average confidence of its values. */
   const cardPill = (key: string): ReactNode => {
-    const summary = summaries[key];
-    const def = cardDefs[key];
+    const summary = summaryOf(key);
+    const def = cardDef(key);
     if (!summary || !def) return null;
     return (
       <SourcePill
@@ -302,6 +301,9 @@ export function ContractReview({
       />
     );
   };
+  const pricingLines = parsePricingLines(draft.fields.pricingLines?.value).lines.map((line) =>
+    pricingLineOf(line, pickByName(options.references, line.reference, (r) => r.name)?.id ?? '')
+  );
   const flagged = (names: readonly string[]) => names.some((n) => statuses[n] === 'check');
   const env: ReviewEnv = {
     errors,
@@ -385,14 +387,12 @@ export function ContractReview({
         );
       case 'pricing-conditions':
         return (
-          <FormSection
-            title="Pricing conditions"
-            subtitle="One line per payable metal. The quotational period (QP) decides which prices are averaged."
-            aside={chip('pricing')}
-            columns={1}
-          >
-            {parts.pricing}
-          </FormSection>
+          <MetalPricingSection
+            env={env}
+            options={options}
+            lines={pricingLines}
+            pillFor={(metal) => cardPill(`card:pricing:${metal}`)}
+          />
         );
       default:
         return (
@@ -558,7 +558,7 @@ export function ContractReview({
               fieldLabels={fieldLabels}
               selected={selected}
               statuses={statuses}
-              summaries={summaries}
+              summaryOf={summaryOf}
               fieldRules={fieldRules}
               showAll={showAll}
               onToggleAll={() => setShowAll((v) => !v)}
@@ -681,7 +681,7 @@ function SourcePanel({
   fieldLabels,
   selected,
   statuses,
-  summaries,
+  summaryOf,
   fieldRules,
   showAll,
   onToggleAll,
@@ -691,19 +691,19 @@ function SourcePanel({
   fieldLabels: Record<string, string>;
   selected: string | null;
   statuses: Record<string, SourceStatus>;
-  summaries: Record<string, CardSummary>;
+  summaryOf: (key: string) => CardSummary | undefined;
   fieldRules: Record<string, { id: string; instruction: string }>;
   showAll: boolean;
   onToggleAll: () => void;
   onClose: () => void;
 }) {
-  const card = isCard(selected) ? cardDefs[selected] : undefined;
+  const card = isCard(selected) ? cardDef(selected) : undefined;
   // The draft fields behind a card, each once, in the card's order
   const cardNames = card
     ? [...new Set(card.names.map((n) => sourceOf(draft.fields, n)?.name ?? ''))].filter(Boolean)
     : [];
   const picked = selected && !card ? sourceOf(draft.fields, selected) : null;
-  const summary = selected ? summaries[selected] : undefined;
+  const summary = selected ? summaryOf(selected) : undefined;
   return (
     <div className="rv-panel">
       <div className="rv-panel__head">

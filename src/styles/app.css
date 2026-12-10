@@ -5033,3 +5033,27 @@ rect.arch-source--feed {
 .rv-printed {
   overflow-wrap: anywhere;
 }
+.rv-section {
+  margin-bottom: 24px;
+}
+.rv-section__title {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+.rv-card__tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.rv-card__reference {
+  padding: 0 20px 8px;
+}
+.rv-reads {
+  grid-column: 1 / -1;
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.rv-reads strong {
+  color: var(--text);
+}

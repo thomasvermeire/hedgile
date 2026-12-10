@@ -223,6 +223,9 @@ export function ReviewRow({
   cells,
   edit,
   columns,
+  removable = true,
+  overrides,
+  normalise,
   onRemove,
   onSaved,
 }: {
@@ -239,6 +242,12 @@ export function ReviewRow({
   cells: (values: Values) => ReactNode[];
   edit: (values: Values, nameOf: (field: string) => string) => ReactNode;
   columns: number;
+  /** A row that cannot be removed has no remove button (a metal's final pricing line). */
+  removable?: boolean;
+  /** Values the screen decides (posted instead of the row's own, e.g. the card's metal reference). */
+  overrides?: Values;
+  /** What a saved row is tidied to (values the chosen rule does not use are cleared). */
+  normalise?: (values: Values) => Values;
   onRemove: () => void;
   onSaved?: (values: Values) => void;
 }) {
@@ -257,7 +266,8 @@ export function ReviewRow({
   }
 
   function save() {
-    const next = readInputs(box.current, names, values);
+    const read = readInputs(box.current, names, values);
+    const next = normalise ? normalise(read) : read;
     const changed = !same(next, values) || !saved;
     setValues(next);
     setSaved(true);
@@ -278,6 +288,9 @@ export function ReviewRow({
         <td colSpan={columns} ref={box}>
           <div className="rv-line__inputs">{edit(values, nameOf)}</div>
           <EditActions onCancel={cancel} onSave={save} />
+          {Object.entries(overrides ?? {}).map(([f, v]) => (
+            <input key={f} type="hidden" name={nameOf(f)} value={v} />
+          ))}
         </td>
       </tr>
     );
@@ -289,9 +302,9 @@ export function ReviewRow({
       ))}
       <td className="rv-row__actions">
         <PencilButton label={label} onClick={() => setEditing(true)} />
-        <RemoveIcon label={`Remove ${label}`} onClick={onRemove} />
+        {removable && <RemoveIcon label={`Remove ${label}`} onClick={onRemove} />}
         {fields.map((f) => (
-          <input key={f} type="hidden" name={nameOf(f)} value={values[f] ?? ''} />
+          <input key={f} type="hidden" name={nameOf(f)} value={overrides?.[f] ?? values[f] ?? ''} />
         ))}
       </td>
     </tr>
@@ -315,5 +328,9 @@ export function useKeyedRows<T>(start: readonly T[]) {
     rows,
     add: (line: T) => setRows((r) => [...r, { key: next.current++, line, fresh: true }]),
     remove: (key: number) => setRows((r) => r.filter((row) => row.key !== key)),
+    patch: (key: number, change: Partial<T>) =>
+      setRows((r) =>
+        r.map((row) => (row.key === key ? { ...row, line: { ...row.line, ...change } } : row))
+      ),
   };
 }

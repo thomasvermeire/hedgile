@@ -161,6 +161,19 @@ export const cardDefs: Record<string, CardDef> = {
   'card:quality': { label: 'Contractual analysis', names: ['analysis'] },
 };
 
+/** The definition of a card by its key; a metal's pricing card is `card:pricing:<metal>`. */
+export function cardDef(key: string): CardDef | undefined {
+  const pricing = 'card:pricing:';
+  if (key.startsWith(pricing)) {
+    return {
+      label: `${key.slice(pricing.length)} pricing`,
+      names: ['pricing'],
+      printed: ['priceBasis'],
+    };
+  }
+  return cardDefs[key];
+}
+
 export function isCard(key: string | null | undefined): key is string {
   return typeof key === 'string' && key.startsWith(CARD_PREFIX);
 }
