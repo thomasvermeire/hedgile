@@ -122,7 +122,7 @@ const input = (label: string | RegExp) => screen.getByLabelText(label) as HTMLIn
 const confirmButton = () => screen.getByRole('button', { name: /^Confirm and save/ });
 
 const confirmForms: [string, string, string, string][] = [
-  ['purchase_contract', 'Our contract number (the buyer’s reference)', 'P118317', 'Vendor'],
+  ['purchase_contract', 'Our contract number', 'P118317', 'Vendor'],
   ['proforma_invoice', 'Invoice number', 'GLN-PI-2018-0412', 'Contract'],
   ['final_invoice', 'Invoice number', 'GLN-FI-2019-0187', 'Provisional invoice it settles'],
   ['certificate_of_inspection', 'Certificate number', 'MM/52651', 'Delivery'],
@@ -134,6 +134,10 @@ describe('the confirm form on the draft page', () => {
     'AC1: %s has a confirm form prefilled from the draft, and every field can be edited',
     async (kind, label, printed) => {
       renderPage(page(kind));
+      if (kind === 'purchase_contract') {
+        // the review screen shows its values read-only: the pencil opens the line
+        fireEvent.click(await screen.findByRole('button', { name: `Edit ${label}`, hidden: true }));
+      }
       const field = input(await screen.findByLabelText(label).then(() => label));
       expect(field.value).toBe(printed);
       fireEvent.change(field, { target: { value: 'EDITED' } });
@@ -144,25 +148,30 @@ describe('the confirm form on the draft page', () => {
         name: 'Confirm this document',
       });
       const controls = form.querySelectorAll('input:not([type=hidden]), select, textarea');
-      expect(controls.length).toBeGreaterThan(5);
+      // the contract review has read-only lines: only the open ones hold controls
+      expect(controls.length).toBeGreaterThan(kind === 'purchase_contract' ? 0 : 5);
       expect([...controls].every((c) => !(c as HTMLInputElement).disabled)).toBe(true);
     }
   );
 
   it('AC1: the contract form starts with the specimen figures, the vendor and the material', async () => {
     renderPage(page('purchase_contract'));
-    await screen.findByLabelText('Vendor');
-    expect(input('Vendor').value).toBe('bp_glencore');
-    expect(input('Start date').value).toBe('18 Nov 2018');
-    expect(input('End date').value).toBe('30 Apr 2019');
-    // Item lines read with confidence are read-only (hidden inputs hold what is posted)
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
+    // The header lines are read-only (hidden inputs hold what is posted); dates read as 18 Nov 2018
     const posted = (name: string) =>
       (document.querySelector(`input[name="${name}"]`) as HTMLInputElement | null)?.value;
+    expect(posted('partnerId')).toBe('bp_glencore');
+    expect(posted('startDate')).toBe('2018-11-18');
+    expect(posted('endDate')).toBe('2019-04-30');
+    expect(screen.getByText('18 Nov 2018 → 30 Apr 2019')).toBeTruthy();
+    expect(screen.getByText('Glencore International AG · V000001')).toBeTruthy();
     expect(posted('quantity')).toBe('355');
     expect(posted('unit')).toBe('mt');
-    expect(input('Currency').value).toBe('USD');
+    expect(posted('currency')).toBe('USD');
     expect(posted('materialId')).toBe('mat_m0001');
     expect(screen.getByText('355 mt contained Ni')).toBeTruthy();
+    // the pencil of the vendor line says which vendor Laimon linked
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Vendor', hidden: true }));
     expect(screen.getByText(/Glencore International AG is the vendor Laimon linked/)).toBeTruthy();
   });
 
@@ -213,7 +222,7 @@ describe('the confirm form on the draft page', () => {
 
   it('AC5: with the PDF attached there is no such notice and Confirm is enabled', async () => {
     renderPage(page('purchase_contract'));
-    await screen.findByLabelText('Vendor');
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
     expect(screen.queryByText(/Attach the PDF first/)).toBeNull();
     expect(confirmButton().hasAttribute('disabled')).toBe(false);
   });

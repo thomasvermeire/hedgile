@@ -217,13 +217,13 @@ describe('Contract review: non-metal pricing conditions', () => {
   it('E AC6: the review has three tabs and no Charges and limits tab', async () => {
     await ready();
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
-      'Details',
+      'Header',
       'Item and quality',
       'Pricing conditions',
     ]);
     expect(screen.queryByRole('tab', { name: /Charges and limits/ })).toBeNull();
     expect(document.getElementById('panel-charges')).toBeNull();
-    // the costs left Details too
+    // the costs are not on the Header tab
     expect(within(panelOf('details')).queryByLabelText('Fixed costs')).toBeNull();
   });
 

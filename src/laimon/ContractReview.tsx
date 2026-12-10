@@ -3,8 +3,6 @@ import { Form, useBlocker } from 'react-router';
 import { ContractTabBar } from '../contracts/ContractTabBar';
 import { useTestMode } from '../deliveries/ProcessPages';
 import { StatusChip } from '../ui/DataTable';
-import { FormSection } from '../ui/FormTemplate';
-import { PostingDateField } from '../ui/PostingDateField';
 import { RecordPage, type RecordTab } from '../ui/RecordPage';
 import { pickByName, prefillFor } from './confirm-form';
 import { placed, type ConfirmOptions } from './ConfirmDocumentFields';
@@ -31,6 +29,7 @@ import {
   type SourceStatus,
 } from './review-mode';
 import { NonMetalSection } from './ReviewCostsTab';
+import { HeaderTab } from './ReviewHeaderTab';
 import { ItemTab } from './ReviewItemTab';
 import { MetalPricingSection, pricingLineOf } from './ReviewPricingTab';
 import { ReviewEnvProvider, SourcePill, type ReviewEnv } from './ReviewLine';
@@ -45,38 +44,12 @@ export interface ReviewDraft {
   hasFile: boolean;
 }
 
-/** The labels the side panel and the chips name a field by. */
-const LABELS: Record<string, string> = {
-  partnerId: 'Vendor',
-  ourReference: 'Our contract number',
-  externalNumber: 'Their reference',
-  startDate: 'Start date',
-  endDate: 'End date',
-  deliveryDate: 'Delivery date',
-  expectedDeliveryMonth: 'Expected delivery month',
-  expectedShipmentMonth: 'Expected shipment month',
-  currency: 'Currency',
-  provisionalPct: 'Provisional %',
-  paymentDaysProvisional: 'Payment days, provisional invoice',
-  paymentDaysFinal: 'Payment days, final invoice',
-  materialId: 'Material',
-  quantity: 'Quantity',
-  unit: 'Unit',
-  quantityBasis: 'Quantity basis',
-  quantityBasisElement: 'Element of the contained metal',
-  tolerancePct: 'Tolerance %',
-  toleranceOption: 'Tolerance option holder',
-  charges: 'Charges',
-  pricing: 'Pricing conditions',
-  analysis: 'Contractual analysis',
-};
-
 /**
  * The tabs of the review screen. The contract screen's own list (`formTabs`) has a fourth, Charges
  * and limits; here charges and costs belong to Pricing conditions and the limits to Item and quality.
  */
 const reviewTabs = [
-  { id: 'details', label: 'Details' },
+  { id: 'details', label: 'Header' },
   { id: 'item', label: 'Item and quality' },
   { id: 'pricing-conditions', label: 'Pricing conditions' },
 ] as const;
@@ -108,36 +81,6 @@ function firstErrorTab(errors: Errors): string | null {
     .filter(([, message]) => Boolean(message))
     .map(([key]) => tabOfError(key));
   return reviewTabs.find((t) => tabs.includes(t.id))?.id ?? null;
-}
-
-/** The source chip of a field: a button, with a glyph and a text so colour is never the only signal. */
-function SourceChip({
-  status,
-  text,
-  label,
-  selected,
-  onSelect,
-}: {
-  status: SourceStatus;
-  text: string;
-  label: string;
-  selected: boolean;
-  onSelect: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      className={`rv-chip rv-chip--${status}`}
-      aria-pressed={selected}
-      aria-label={`Source of ${label}: ${text}`}
-      onClick={onSelect}
-    >
-      <span aria-hidden="true" className="rv-chip__glyph">
-        {chipGlyph[status]}
-      </span>
-      {text}
-    </button>
-  );
 }
 
 interface ReviewProps {
@@ -325,27 +268,6 @@ export function ContractReview({
     onCommit,
   };
 
-  const chip = (name: string): ReactNode => {
-    const status = statuses[name];
-    if (!status) return null;
-    return (
-      <SourceChip
-        status={status}
-        text={chipText(status, sourceOf(draft.fields, name)?.field)}
-        label={LABELS[name] ?? name}
-        selected={selected === name}
-        onSelect={() => toggle(name)}
-      />
-    );
-  };
-
-  const hooks = {
-    chip,
-    inputClass: (name: string) =>
-      statuses[name] === 'missing' ? 'rv-input rv-input--missing' : undefined,
-    wrapperClass: (name: string) => (selected === name ? 'rv-field--selected' : undefined),
-  };
-
   const tabs: RecordTab[] = reviewTabs.map((t) => ({
     id: t.id,
     label: t.label,
@@ -362,29 +284,20 @@ export function ContractReview({
     switch (id) {
       case 'details':
         return (
-          <>
-            <FormSection
-              title="Parties and period"
-              subtitle="Who the contract is with and when it runs."
-              columns={3}
-            >
-              {parts.vendor}
-              {parts.notices}
-              {parts.refs}
-              <PostingDateField testMode={testMode} error={errors.postingDate} />
-              {parts.dates}
-              {parts.months}
-            </FormSection>
-            <FormSection
-              title="Commercial terms"
-              subtitle="Settlement currency and provisional invoicing."
-              columns={3}
-            >
-              {parts.currency}
-              {parts.provisional}
-              {parts.paymentTerms}
-            </FormSection>
-          </>
+          <HeaderTab
+            env={env}
+            options={options}
+            starts={starts}
+            flagged={flagged}
+            vendorName={String(draft.fields.vendor?.value ?? '')}
+            testMode={testMode}
+            notices={parts.notices}
+            pills={{
+              parties: cardPill('card:parties'),
+              dates: cardPill('card:dates'),
+              terms: cardPill('card:terms'),
+            }}
+          />
         );
       case 'item':
         return (
@@ -508,7 +421,6 @@ export function ContractReview({
                 fields={draft.fields}
                 options={options}
                 error={error}
-                review={hooks}
                 render={(parts) => (
                   <RecordPage
                     breadcrumb={[
@@ -571,7 +483,6 @@ export function ContractReview({
               draft={draft}
               fieldLabels={fieldLabels}
               selected={selected}
-              statuses={statuses}
               summaryOf={summaryOf}
               fieldRules={fieldRules}
               showAll={showAll}
@@ -694,7 +605,6 @@ function SourcePanel({
   draft,
   fieldLabels,
   selected,
-  statuses,
   summaryOf,
   fieldRules,
   showAll,
@@ -704,7 +614,6 @@ function SourcePanel({
   draft: ReviewDraft;
   fieldLabels: Record<string, string>;
   selected: string | null;
-  statuses: Record<string, SourceStatus>;
   summaryOf: (key: string) => CardSummary | undefined;
   fieldRules: Record<string, { id: string; instruction: string }>;
   showAll: boolean;
@@ -716,7 +625,6 @@ function SourcePanel({
   const cardNames = card
     ? [...new Set(card.names.map((n) => sourceOf(draft.fields, n)?.name ?? ''))].filter(Boolean)
     : [];
-  const picked = selected && !card ? sourceOf(draft.fields, selected) : null;
   const summary = selected ? summaryOf(selected) : undefined;
   return (
     <div className="rv-panel">
@@ -765,15 +673,6 @@ function SourcePanel({
             ) : null
           )}
         </div>
-      ) : selected ? (
-        <SourceEntry
-          draft={draft}
-          label={LABELS[selected] ?? selected}
-          status={statuses[selected] ?? 'missing'}
-          name={picked?.name ?? null}
-          field={picked?.field}
-          fieldRules={fieldRules}
-        />
       ) : (
         <p className="muted">Select a source chip to see where Laimon read a value.</p>
       )}

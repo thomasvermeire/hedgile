@@ -1,3 +1,6 @@
+import { formatDate } from '../ui/format';
+import { monthName } from './qp-sentence';
+
 /**
  * How the read-only lines of the review screen word what is in the form (browser-safe, pure). Empty
  * text means "not set": the screen shows it grey and opens the line for editing.
@@ -45,4 +48,49 @@ export function limitText(limit: string | undefined): string {
 /** True when every value is blank. */
 export function allEmpty(values: Record<string, string | undefined>): boolean {
   return Object.values(values).every((v) => (v ?? '').trim() === '');
+}
+
+const DASH = '—';
+
+/** "18 Nov 2018 → 30 Apr 2019"; a missing end shows as a dash; empty without a start and an end. */
+export function periodText(v: { startDate?: string; endDate?: string }): string {
+  const start = (v.startDate ?? '').trim();
+  const end = (v.endDate ?? '').trim();
+  if (!start && !end) return '';
+  return `${start ? formatDate(start) : DASH} → ${end ? formatDate(end) : DASH}`;
+}
+
+/** "15 Dec 2018 · expected December 2018"; "Expected December 2018" with no date; empty with neither. */
+export function deliveryText(v: { deliveryDate?: string; expectedDeliveryMonth?: string }): string {
+  const date = (v.deliveryDate ?? '').trim();
+  const month = (v.expectedDeliveryMonth ?? '').trim();
+  if (date && month) return `${formatDate(date)} · expected ${monthName(month)}`;
+  if (date) return formatDate(date);
+  return month ? `Expected ${monthName(month)}` : '';
+}
+
+/** "Expected January 2019"; empty without a month. */
+export function shipmentText(v: { expectedShipmentMonth?: string }): string {
+  const month = (v.expectedShipmentMonth ?? '').trim();
+  return month ? `Expected ${monthName(month)}` : '';
+}
+
+/** "90% of the commercial invoice"; empty without a percentage. */
+export function provisionalText(v: { provisionalPct?: string }): string {
+  const pct = (v.provisionalPct ?? '').trim();
+  return pct ? `${pct}% of the commercial invoice` : '';
+}
+
+/** "5 days after the provisional invoice · 5 days after the final invoice"; only the days that are set. */
+export function paymentText(v: {
+  paymentDaysProvisional?: string;
+  paymentDaysFinal?: string;
+}): string {
+  const days = (n: string) => `${n} ${n === '1' ? 'day' : 'days'}`;
+  const parts: string[] = [];
+  const provisional = (v.paymentDaysProvisional ?? '').trim();
+  const final = (v.paymentDaysFinal ?? '').trim();
+  if (provisional) parts.push(`${days(provisional)} after the provisional invoice`);
+  if (final) parts.push(`${days(final)} after the final invoice`);
+  return parts.join(' · ');
 }

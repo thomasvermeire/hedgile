@@ -146,6 +146,7 @@ export function ReviewLine({
   openAtStart,
   errorKeys,
   display,
+  hint,
   edit,
   onSaved,
 }: {
@@ -156,6 +157,8 @@ export function ReviewLine({
   openAtStart: boolean;
   errorKeys: readonly string[];
   display: (values: Values) => string;
+  /** A grey note after the value ("YOUR REFERENCE NO"), also when the value is not set. */
+  hint?: string;
   edit: (values: Values) => ReactNode;
   onSaved?: (values: Values) => void;
 }) {
@@ -198,7 +201,10 @@ export function ReviewLine({
   return (
     <div className="rv-line">
       <span className="rv-line__label">{label}</span>
-      <span className="rv-line__value">{text || <span className="muted">Not set</span>}</span>
+      <span className="rv-line__value">
+        {text || <span className="muted">Not set</span>}
+        {hint && <span className="muted"> · {hint}</span>}
+      </span>
       <PencilButton label={label} onClick={() => setEditing(true)} />
       {Object.entries(names).map(([field, name]) => (
         <input key={name} type="hidden" name={name} value={values[field] ?? ''} />

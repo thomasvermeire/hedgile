@@ -146,6 +146,26 @@ export interface CardDef {
 export const CARD_PREFIX = 'card:';
 
 export const cardDefs: Record<string, CardDef> = {
+  'card:parties': {
+    label: 'Parties and references',
+    names: ['partnerId', 'ourReference', 'externalNumber'],
+  },
+  'card:dates': {
+    label: 'Dates',
+    names: [
+      'startDate',
+      'endDate',
+      'deliveryDate',
+      'expectedDeliveryMonth',
+      'expectedShipmentMonth',
+    ],
+  },
+  'card:terms': {
+    label: 'Commercial terms',
+    names: ['currency', 'provisionalPct', 'paymentDaysProvisional', 'paymentDaysFinal'],
+    // the payment terms clause is only in the Source panel, never on the page
+    printed: ['paymentTerms'],
+  },
   'card:item': {
     label: 'Item',
     names: [
