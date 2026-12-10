@@ -172,6 +172,16 @@ export function ContractReview({
     if (first) setTab(first);
   }
 
+  // Escape unselects the current source chip
+  useEffect(() => {
+    if (selected === null) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelected(null);
+    };
+    document.addEventListener('keydown', close);
+    return () => document.removeEventListener('keydown', close);
+  }, [selected]);
+
   const recompute = useCallback(() => {
     if (formRef.current) setToFill(emptyRequired(new FormData(formRef.current)));
   }, []);
@@ -256,7 +266,7 @@ export function ContractReview({
         text={chipText(status, sourceOf(draft.fields, name)?.field)}
         label={LABELS[name] ?? name}
         selected={selected === name}
-        onSelect={() => setSelected(name)}
+        onSelect={() => setSelected((current) => (current === name ? null : name))}
       />
     );
   };
@@ -500,6 +510,7 @@ export function ContractReview({
             fieldRules={fieldRules}
             showAll={showAll}
             onToggleAll={() => setShowAll((v) => !v)}
+            onClose={() => setSelected(null)}
           />
         </aside>
       </div>
@@ -559,6 +570,7 @@ function SourcePanel({
   fieldRules,
   showAll,
   onToggleAll,
+  onClose,
 }: {
   draft: ReviewDraft;
   fieldLabels: Record<string, string>;
@@ -567,6 +579,7 @@ function SourcePanel({
   fieldRules: Record<string, { id: string; instruction: string }>;
   showAll: boolean;
   onToggleAll: () => void;
+  onClose: () => void;
 }) {
   const picked = selected ? sourceOf(draft.fields, selected) : null;
   const source = picked?.field;
@@ -574,7 +587,19 @@ function SourcePanel({
   const page = source?.page ?? null;
   return (
     <div className="rv-panel">
-      <h2>Source</h2>
+      <div className="rv-panel__head">
+        <h2>Source</h2>
+        {selected && (
+          <button
+            type="button"
+            className="rv-panel__close"
+            aria-label="Close source"
+            onClick={onClose}
+          >
+            ×
+          </button>
+        )}
+      </div>
       {selected ? (
         <div className="rv-panel__field">
           <p className="rv-panel__label">

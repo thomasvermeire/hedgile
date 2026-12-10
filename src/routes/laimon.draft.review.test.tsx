@@ -459,4 +459,49 @@ describe('a contract draft in review mode', () => {
     window.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
   });
+  it('AC1: clicking the chip of the selected field again unselects it: outline and highlight go, the panel returns to its empty state', async () => {
+    renderPage(page('purchase_contract'));
+    await screen.findByLabelText('Vendor');
+    fireEvent.click(chip('Quantity'));
+    expect(chip('Quantity').getAttribute('aria-pressed')).toBe('true');
+    expect(input('Quantity').closest('.field')?.className).toContain('rv-field--selected');
+    expect(within(sidePanel()).getByText(QUANTITY_QUOTE)).toBeTruthy();
+    fireEvent.click(chip('Quantity'));
+    expect(chip('Quantity').getAttribute('aria-pressed')).toBe('false');
+    expect(input('Quantity').closest('.field')?.className).not.toContain('rv-field--selected');
+    expect(screen.queryByText(QUANTITY_QUOTE)).toBeNull();
+    expect(sidePanel().textContent).toContain('Select a source chip');
+  });
+
+  it('AC2: pressing Escape unselects the current chip, and does nothing when none is selected', async () => {
+    renderPage(page('purchase_contract'));
+    await screen.findByLabelText('Vendor');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(sidePanel().textContent).toContain('Select a source chip');
+    fireEvent.click(chip('Quantity'));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(chip('Quantity').getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByText(QUANTITY_QUOTE)).toBeNull();
+  });
+
+  it('AC3: the Source panel has a close button that unselects the chip, and only while one is selected', async () => {
+    renderPage(page('purchase_contract'));
+    await screen.findByLabelText('Vendor');
+    expect(within(sidePanel()).queryByRole('button', { name: 'Close source' })).toBeNull();
+    fireEvent.click(chip('Quantity'));
+    fireEvent.click(within(sidePanel()).getByRole('button', { name: 'Close source' }));
+    expect(chip('Quantity').getAttribute('aria-pressed')).toBe('false');
+    expect(within(sidePanel()).queryByRole('button', { name: 'Close source' })).toBeNull();
+  });
+
+  it('AC4: clicking a different chip moves the selection to that field', async () => {
+    renderPage(page('purchase_contract'));
+    await screen.findByLabelText('Vendor');
+    fireEvent.click(chip('Quantity'));
+    fireEvent.click(chip('Our contract number'));
+    expect(chip('Quantity').getAttribute('aria-pressed')).toBe('false');
+    expect(chip('Our contract number').getAttribute('aria-pressed')).toBe('true');
+    expect(within(sidePanel()).getByText(NUMBER_QUOTE)).toBeTruthy();
+    expect(screen.queryByText(QUANTITY_QUOTE)).toBeNull();
+  });
 });
