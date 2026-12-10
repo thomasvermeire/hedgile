@@ -4700,8 +4700,12 @@ rect.arch-source--feed {
 .rv-side {
   position: sticky;
   top: 16px;
+  min-width: 0;
 }
 .rv-panel {
+  min-width: 0;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
   padding: 16px;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -4739,7 +4743,16 @@ rect.arch-source--feed {
 .rv-panel__toggle {
   margin-top: 8px;
 }
+.rv-panel__file,
+.rv-read,
+.rv-panel__field,
+.rv-all li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .rv-quote {
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 8px 0;
   padding: 8px 12px;
   border-left: 3px solid var(--brand);

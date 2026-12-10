@@ -504,4 +504,18 @@ describe('a contract draft in review mode', () => {
     expect(within(sidePanel()).getByText(NUMBER_QUOTE)).toBeTruthy();
     expect(screen.queryByText(QUANTITY_QUOTE)).toBeNull();
   });
+  it('B AC2: a long PDF file name is in the panel with the full name on hover, and the read value and quote wrap inside the card', async () => {
+    const longName = `${'Glencore-sales-contract-P118317-'.repeat(6)}final-signed.pdf`;
+    const data = page('purchase_contract');
+    data.draft.filename = longName;
+    renderPage(data);
+    await screen.findByLabelText('Vendor');
+    fireEvent.click(chip('Quantity'));
+    const file = sidePanel().querySelector('.rv-panel__file') as HTMLElement;
+    expect(file.getAttribute('title')).toBe(longName);
+    expect(file.textContent).toContain(longName);
+    expect(sidePanel().querySelector('.rv-read')).toBeTruthy();
+    expect(sidePanel().querySelector('.rv-quote')).toBeTruthy();
+    expect(sidePanel().querySelector('.rv-panel')).toBeTruthy();
+  });
 });

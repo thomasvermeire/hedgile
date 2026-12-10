@@ -625,7 +625,7 @@ function SourcePanel({
           {status !== 'missing' && (
             <p className="muted">Confidence {Math.round((source?.confidence ?? 0) * 100)}%</p>
           )}
-          <p className="muted">
+          <p className="muted rv-panel__file" title={draft.filename}>
             {draft.filename} · {status === 'missing' ? 'Searched all pages' : pageText(page)}
           </p>
           {draft.hasFile && (
