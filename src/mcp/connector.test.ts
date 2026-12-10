@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { call } from '../test/context';
 import { createFakeLaimonId } from '../test/laimon-id';
 import { mcpHarness, type McpHarness } from './test-support';
@@ -56,12 +58,36 @@ describe('MCP connector: LaimonID sign-in (AC1)', () => {
   it('AC1: a signed-in person connects and Claude receives the conventions', async () => {
     const res = await h.rpc('initialize', { protocolVersion: '2025-06-18' }, { token });
     expect(res.status).toBe(200);
-    const result = res.body.result as { instructions: string; serverInfo: { name: string } };
+    const result = res.body.result as {
+      instructions: string;
+      serverInfo: { name: string; icons: { src: string; mimeType: string }[] };
+    };
     expect(result.serverInfo.name).toBe('hedgile');
     expect(result.instructions).toMatch(/decimal strings/);
     expect(result.instructions).toMatch(/null, never 0/);
     expect(result.instructions).toMatch(/`url`/);
     expect(result.instructions).toMatch(/get_help/);
+  });
+
+  it('gives Claude the Hedgile icon, not a guess from the domain', async () => {
+    const res = await h.rpc('initialize', { protocolVersion: '2025-06-18' }, { token });
+    const info = (res.body.result as { serverInfo: { icons: { src: string; mimeType: string }[] } })
+      .serverInfo;
+    expect(info.icons.map((i) => i.src)).toEqual([
+      'http://localhost/favicon.svg',
+      'http://localhost/icon-192.png',
+      'http://localhost/icon-512.png',
+    ]);
+    const files = readdirSync(join(process.cwd(), 'public'));
+    for (const file of [
+      'favicon.svg',
+      'favicon.ico',
+      'icon-192.png',
+      'icon-512.png',
+      'apple-touch-icon.png',
+    ]) {
+      expect(files).toContain(file);
+    }
   });
 
   it('AC1: without the issuer or the connector client id /mcp says it is not configured', async () => {
