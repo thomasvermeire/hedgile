@@ -92,8 +92,22 @@ describe('invoices', () => {
       },
     ]);
     expect(invoice.charges).toEqual([
-      { code: 'S&H', amountPerWmt: '80', amount: '4000' },
-      { code: 'TC', amountPerWmt: '35', amount: '1750' },
+      {
+        code: 'S&H',
+        amountPerWmt: '80',
+        unitBasis: 'wmt',
+        direction: 'deduct',
+        element: null,
+        amount: '4000',
+      },
+      {
+        code: 'TC',
+        amountPerWmt: '35',
+        unitBasis: 'wmt',
+        direction: 'deduct',
+        element: null,
+        amount: '1750',
+      },
     ]);
   });
 
@@ -122,7 +136,16 @@ describe('invoices', () => {
     expect(entered).toMatchObject({ nwwKg: '2000', ndwKg: '1000', chargesTotal: '20' });
     // contained 333.33 kg, 0.33333 mt x 1000.5 = 333.4966..., rounded once to 2 decimals
     expect(entered.lines[0]).toMatchObject({ containedKg: '333.33', amount: '333.5' });
-    expect(entered.charges).toEqual([{ code: 'TC', amountPerWmt: '10', amount: '20' }]);
+    expect(entered.charges).toEqual([
+      {
+        code: 'TC',
+        amountPerWmt: '10',
+        unitBasis: 'wmt',
+        direction: 'deduct',
+        element: null,
+        amount: '20',
+      },
+    ]);
     expect(entered.total).toBe('313.5');
   });
 

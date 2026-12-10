@@ -76,7 +76,14 @@ function rows(form: FormData, prefix: string, fields: string[]): Record<string, 
 
 /** The quality lines of the form (typical % with min and max); undefined keeps the typical analysis. */
 function qualityRows(form: FormData) {
-  const lines = rows(form, 'quality', ['element', 'basis', 'percentage', 'minPct', 'maxPct']);
+  // A row with only its element and basis (the moisture row of a contract that has none) is blank.
+  const lines = rows(form, 'quality', [
+    'element',
+    'basis',
+    'percentage',
+    'minPct',
+    'maxPct',
+  ]).filter((l) => l.percentage || l.minPct || l.maxPct);
   return lines.length > 0 ? lines : undefined;
 }
 
@@ -86,6 +93,13 @@ export function contractBody(form: FormData, direction: Direction) {
     direction,
     partnerId: text(form, 'partnerId'),
     externalNumber: text(form, 'externalNumber'),
+    ourReference: text(form, 'ourReference'),
+    expectedDeliveryMonth: text(form, 'expectedDeliveryMonth'),
+    expectedShipmentMonth: text(form, 'expectedShipmentMonth'),
+    paymentDaysProvisional: text(form, 'paymentDaysProvisional'),
+    paymentDaysFinal: text(form, 'paymentDaysFinal'),
+    freightReimbursementCap: text(form, 'freightReimbursementCap'),
+    holdingTitleDate: text(form, 'holdingTitleDate'),
     startDate: text(form, 'startDate'),
     endDate: text(form, 'endDate'),
     currency: text(form, 'currency'),
@@ -95,7 +109,15 @@ export function contractBody(form: FormData, direction: Direction) {
     fixedCosts: text(form, 'fixedCosts'),
     freightReimbursement: text(form, 'freightReimbursement'),
     postingDate: text(form, 'postingDate'),
-    charges: rows(form, 'charge', ['code', 'amountPerWmt']),
+    // A row is a charge once it has a code or a cost (the basis and currency selects are never empty).
+    charges: rows(form, 'charge', [
+      'code',
+      'amountPerWmt',
+      'unitBasis',
+      'direction',
+      'element',
+      'currency',
+    ]).filter((c) => c.code || c.amountPerWmt),
     containerLimits: rows(form, 'limit', ['containerType', 'maxWmt']),
     items: [
       {
@@ -103,6 +125,9 @@ export function contractBody(form: FormData, direction: Direction) {
         quantity: text(form, 'quantity'),
         unit: text(form, 'unit'),
         tolerancePct: text(form, 'tolerancePct') || undefined,
+        toleranceOption: text(form, 'toleranceOption'),
+        quantityBasis: text(form, 'quantityBasis'),
+        quantityBasisElement: text(form, 'quantityBasisElement'),
         qualitySpec: text(form, 'qualitySpec'),
         quality: qualityRows(form),
         pricing: rows(form, 'pricing', [
@@ -112,8 +137,13 @@ export function contractBody(form: FormData, direction: Direction) {
           'qpN',
           'qpOffset',
           'qpMonth',
+          'kind',
+          'qpEvent',
         ]).map((p) => ({
           metalReferenceId: p.metalReferenceId,
+          // final is what the server assumes when the kind is left out
+          kind: p.kind === 'provisional' ? 'provisional' : undefined,
+          qpEvent: p.qpEvent || undefined,
           payablePct: p.payablePct,
           qpRule: p.qpRule,
           qpN: p.qpN ? Number(p.qpN) : undefined,

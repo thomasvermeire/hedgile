@@ -9,12 +9,13 @@
  * revised, so what the contract was worth at an earlier event cannot be rebuilt later from posted
  * history. Storing the inputs makes every later attribution reproducible.
  */
+import { chargeBasisText } from '../contracts/charges.js';
 import { auditStatement } from '../db/audit.js';
 import { sql, type Statement } from '../db/client.js';
 import { newId } from '../db/ids.js';
 import { FieldInputError } from '../contracts/input-error.js';
 import { getContract } from '../contracts/contracts.server.js';
-import type { ContractDetail, PricingCondition } from '../contracts/contracts.js';
+import { finalLines, type ContractDetail, type PricingCondition } from '../contracts/contracts.js';
 import { listLots } from '../deliveries/deliveries.server.js';
 import { getInvoice } from '../invoices/invoices.server.js';
 import { qpPrice, type QpPrice } from '../checks/qp.server.js';
@@ -166,7 +167,7 @@ async function contractState(
     return { skipped: `Prices are in USD; a ${contract.currency} contract is not valued yet` };
   }
   const symbols = await metalSymbols(tenant);
-  const conditions = contract.items.flatMap((i) => i.pricing);
+  const conditions = contract.items.flatMap((i) => finalLines(i.pricing));
   const elements: {
     element: string;
     payablePct: string;
@@ -248,7 +249,13 @@ async function contractState(
   }
   const stageText = stages.size === 1 ? ([...stages][0] ?? 'none') : 'mixed';
   const inputs = toInputs(agg, metals, {
-    charges: contract.charges.map((c) => ({ code: c.code, amountPerWmt: c.amountPerWmt })),
+    charges: contract.charges.map((c) => ({
+      code: c.code,
+      amountPerWmt: c.amountPerWmt,
+      unitBasis: c.unitBasis,
+      direction: c.direction,
+      element: c.element,
+    })),
     fixedCosts: contract.fixedCosts ?? '0',
     freightReimbursement: contract.freightReimbursement ?? '0',
     sources: {
@@ -286,7 +293,13 @@ function invoiceState(
   }
   const label = `invoice ${invoice.number}`;
   return toInputs(agg, metals, {
-    charges: invoice.charges.map((c) => ({ code: c.code, amountPerWmt: c.amountPerWmt })),
+    charges: invoice.charges.map((c) => ({
+      code: c.code,
+      amountPerWmt: c.amountPerWmt,
+      unitBasis: c.unitBasis,
+      direction: c.direction,
+      element: c.element,
+    })),
     fixedCosts: invoice.fixedCosts,
     freightReimbursement: invoice.freightReimbursement,
     sources: { quantity: label, quality: label, price: label },
@@ -357,7 +370,10 @@ export async function recordSnapshot(
         source: `USD per kg, ${inputs.sources.price}`,
       },
     ]),
-    ...inputs.charges.map((c) => ({ name: `${c.code} per WMT`, value: c.amountPerWmt })),
+    ...inputs.charges.map((c) => ({
+      name: `${c.code} ${chargeBasisText(c)}`,
+      value: c.amountPerWmt,
+    })),
     { name: 'fixed costs', value: inputs.fixedCosts },
     { name: 'freight reimbursement', value: inputs.freightReimbursement },
   ].slice(0, 30);
@@ -389,7 +405,7 @@ export async function recordSnapshot(
     [
       'nonMetalValue',
       value.nonMetalValue,
-      '− charges per WMT × NWW / 1000 − fixed costs + freight',
+      '− charges (each by its unit basis: WMT, DMT or payable lb) − fixed costs + freight',
     ],
     ['totalValue', value.totalValue, 'metal value + non-metal value'],
   ] as const) {

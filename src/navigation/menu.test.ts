@@ -117,6 +117,7 @@ describe('buildMenu', () => {
         'Units of measure',
         'Quality stages',
         'Parameters',
+        'Document reading',
         'Data architecture',
       ];
       const locked = ['Connections', 'Ledgers', 'Valuation & result recognition'];

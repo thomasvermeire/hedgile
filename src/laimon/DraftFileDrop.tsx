@@ -23,7 +23,10 @@ export function fileProblem(file: File): string | null {
   return null;
 }
 
-/** Drop a PDF here or browse for it: the file is stored for the draft and goes with the record when it is confirmed. */
+/**
+ * Drop a PDF here or browse for it: the file is stored for the draft and goes with the record when it is
+ * confirmed. Once a PDF is attached, View PDF opens it and Replace PDF (or a drop) replaces it.
+ */
 export function DraftFileDrop({
   draftId = '',
   endpoint,
@@ -33,6 +36,11 @@ export function DraftFileDrop({
   onAttached,
 }: Props) {
   const inputId = useId();
+  // With a PDF on a draft, the main action shows it; replacing it is the second one
+  const viewUrl =
+    hasFile && draftId && !endpoint
+      ? `/api/laimon/drafts/${encodeURIComponent(draftId)}/file`
+      : null;
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -102,9 +110,25 @@ export function DraftFileDrop({
             ? 'Drop the PDF here. Claude fetches it from Hedgile, so you upload it only once.'
             : 'Drop the PDF here. It is attached to the record when you confirm.'}
       </p>
-      <label htmlFor={inputId} className="button">
-        Browse for a PDF
-      </label>
+      {viewUrl ? (
+        <div className="dropzone__actions">
+          <a
+            className="button button--primary"
+            href={viewUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            View PDF
+          </a>
+          <label htmlFor={inputId} className="button">
+            Replace PDF
+          </label>
+        </div>
+      ) : (
+        <label htmlFor={inputId} className="button">
+          Browse for a PDF
+        </label>
+      )}
       <input
         id={inputId}
         ref={input}

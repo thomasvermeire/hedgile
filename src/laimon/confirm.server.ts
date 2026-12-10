@@ -15,11 +15,19 @@ import { createInvoice, getInvoice } from '../invoices/invoices.server.js';
 import { invoiceInput } from '../invoices/invoices.js';
 import { referencesFromDraft } from '../linking/draft-references.js';
 import { proposeLinks } from '../linking/linking.server.js';
+import { defaultQualityFromTypicalAnalysis } from '../master-data/materials.server.js';
+import { getReference } from '../master-data/references.server.js';
 import { getPartner } from '../partners/partners.server.js';
 import { parseCoaLots } from '../quality/coa-lots.js';
 import { registerCertificate } from '../quality/certificate-intake.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import { claimDraft, finishDraft, releaseDraft, type ClaimedDraft } from './drafts.server.js';
+import {
+  chargeCodes,
+  elementSymbol,
+  finalLineMessage,
+  metalsWithoutFinal,
+} from './contract-draft.js';
 import { matchPartner } from './partner-match.server.js';
 
 export interface Confirmed {
@@ -73,6 +81,130 @@ async function confirmWith(
   return { ...done.confirmed, details: done.details };
 }
 
+/** Each metal of the pricing lines needs a final line; a provisional line is optional. */
+async function requireFinalLines(tenant: Tenant, pricing: unknown): Promise<void> {
+  const lines = Array.isArray(pricing) ? (pricing as Record<string, unknown>[]) : [];
+  const rows: { metal: string; kind: string }[] = [];
+  for (const line of lines) {
+    const reference =
+      typeof line.metalReferenceId === 'string'
+        ? await getReference(tenant, line.metalReferenceId)
+        : null;
+    // An unknown reference is reported by the contract module on its own line.
+    if (reference) {
+      rows.push({
+        metal: reference.metal,
+        kind: line.kind === 'provisional' ? 'provisional' : 'final',
+      });
+    }
+  }
+  const missing = metalsWithoutFinal(rows);
+  if (missing.length > 0) throw new FieldInputError('items.0.pricing', finalLineMessage(missing));
+}
+
+/**
+ * The draft's charge lines as contract charges. The draft reads a deduction as a negative unit cost
+ * (-80 USD/WMT) and an addition as a positive one; the contract stores the cost as a positive number
+ * with its direction, deduct or add (see src/contracts/charges.ts). Unit basis: WMT, DMT, or lb of a
+ * payable metal ('lb Ni', 'lb payable Ni'). Another basis or another currency than the contract's is
+ * refused on its line instead of being stored wrongly.
+ */
+export function chargesToContract(raw: unknown, currency: string) {
+  const lines = Array.isArray(raw) ? (raw as Record<string, unknown>[]) : [];
+  const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const codes = chargeCodes(lines.map((l) => text(l.name)));
+  return lines.map((line, n) => {
+    const name = text(line.name);
+    const cost = text(line.unitCost);
+    const basisText = text(line.unitBasis) || 'WMT';
+    const lineCurrency = text(line.currency).toUpperCase();
+    if (!name) throw new FieldInputError(`charges.${n}.name`, 'Enter the name of the charge');
+    if (!/^[-+]?\d+(\.\d+)?$/.test(cost)) {
+      throw new FieldInputError(`charges.${n}.unitCost`, 'Enter the unit cost as a number');
+    }
+    const basis = chargeBasisOf(basisText);
+    if (!basis) {
+      throw new FieldInputError(
+        `charges.${n}.unitBasis`,
+        'Use WMT, DMT or lb of a payable metal (for example lb Ni)'
+      );
+    }
+    if (lineCurrency && currency && lineCurrency !== currency) {
+      throw new FieldInputError(
+        `charges.${n}.currency`,
+        `Charges are in the contract currency (${currency})`
+      );
+    }
+    return {
+      code: codes[n],
+      description: name,
+      // the draft reads a deduction as a negative cost, an addition as a positive one; the
+      // contract keeps the cost positive with its direction
+      amountPerWmt: cost.replace(/^[-+]/, ''),
+      direction: Number(cost) > 0 ? ('add' as const) : ('deduct' as const),
+      unitBasis: basis.unitBasis,
+      element: basis.element,
+      ...(currency ? { currency } : {}),
+    };
+  });
+}
+
+/** 'WMT' / 'DMT' / 'lb Ni' / 'lb payable Ni' -> the contract's charge basis; null when it is none of them. */
+export function chargeBasisOf(
+  text: string
+): { unitBasis: 'wmt' | 'dmt' | 'payable_lb'; element: string | null } | null {
+  const t = text.trim();
+  if (/^wmt$/i.test(t)) return { unitBasis: 'wmt', element: null };
+  if (/^dmt$/i.test(t)) return { unitBasis: 'dmt', element: null };
+  const lb = /^lbs?(?:\s+payable)?\s+([A-Za-z]{1,2})$/i.exec(t);
+  if (lb?.[1]) {
+    const el = lb[1];
+    return { unitBasis: 'payable_lb', element: el[0]!.toUpperCase() + el.slice(1).toLowerCase() };
+  }
+  return null;
+}
+
+/** The material's typical analysis with the contract's min / max laid over it (the typical value stays). */
+async function qualityWithLimits(tenant: Tenant, materialId: unknown, analysis: unknown[]) {
+  const typical =
+    typeof materialId === 'string'
+      ? ((await defaultQualityFromTypicalAnalysis(tenant, materialId))?.lines ?? [])
+      : [];
+  const limits = new Map<string, { min: string; max: string }>();
+  for (const row of analysis as Record<string, unknown>[]) {
+    const element = typeof row.element === 'string' ? elementSymbol(row.element) : '';
+    if (!element) continue;
+    if (limits.has(element)) {
+      throw new FieldInputError(
+        'analysis',
+        `${element} has more than one analysis line: one per element`
+      );
+    }
+    limits.set(element, {
+      min: typeof row.min === 'string' ? row.min : '',
+      max: typeof row.max === 'string' ? row.max : '',
+    });
+  }
+  const lines = typical.map((line) => {
+    const limit = limits.get(line.element);
+    limits.delete(line.element);
+    return limit
+      ? { ...line, minPct: limit.min || null, maxPct: limit.max || null }
+      : { ...line, minPct: null, maxPct: null };
+  });
+  // An element with limits but no typical value: its typical value is not known, the nearer limit stands in
+  for (const [element, limit] of limits) {
+    lines.push({
+      element,
+      percentage: limit.min || limit.max || '0',
+      basis: element === 'H2O' ? 'NWW' : 'NDW',
+      minPct: limit.min || null,
+      maxPct: limit.max || null,
+    });
+  }
+  return lines;
+}
+
 /** A purchase contract: the vendor is a partner of the organisation, checked against what Laimon matched. */
 export function confirmContractDraft(
   tenant: Tenant,
@@ -89,10 +221,30 @@ export function confirmContractDraft(
     }
     const vendor = draft.fields.vendor?.value;
     const match = vendor ? await matchPartner(tenant, 'vendor', { name: vendor }) : null;
+    const read = (name: string): string | null => draft.fields[name]?.value?.trim() || null;
+    const { analysis, charges, ...rest } = entered;
+    const currency = typeof rest.currency === 'string' ? rest.currency.toUpperCase() : '';
+    const items = Array.isArray(rest.items) ? rest.items : [];
+    const first = (items[0] ?? {}) as Record<string, unknown>;
+    await requireFinalLines(tenant, first.pricing);
     const input = {
-      ...entered,
+      ...rest,
       direction: 'purchase',
-      externalNumber: entered.externalNumber ?? draft.fields.contractNumber?.value ?? null,
+      ourReference: rest.ourReference ?? read('ourReference') ?? null,
+      externalNumber:
+        rest.externalNumber ??
+        read('theirReference') ??
+        (read('ourReference') ? null : read('contractNumber')),
+      charges: chargesToContract(charges, currency),
+      items: [
+        {
+          ...first,
+          ...(Array.isArray(analysis) && analysis.length > 0
+            ? { quality: await qualityWithLimits(tenant, first.materialId, analysis) }
+            : {}),
+        },
+        ...items.slice(1),
+      ],
     };
     const id = await createContract(tenant, input, postingDate);
     return {
@@ -103,7 +255,18 @@ export function confirmContractDraft(
         created: [{ objectType: 'contract', objectId: id }],
       },
       details: {
-        changedFields: changedFields(draft, input, { externalNumber: 'contractNumber' }),
+        changedFields: changedFields(draft, input, {
+          ourReference: 'ourReference',
+          externalNumber: draft.fields.theirReference ? 'theirReference' : 'contractNumber',
+          startDate: 'startDate',
+          endDate: 'endDate',
+          deliveryDate: 'deliveryDate',
+          expectedDeliveryMonth: 'expectedDeliveryMonth',
+          expectedShipmentMonth: 'expectedShipmentMonth',
+          provisionalPct: 'provisionalPct',
+          paymentDaysProvisional: 'paymentDaysProvisional',
+          paymentDaysFinal: 'paymentDaysFinal',
+        }),
         partner: {
           chosenPartnerId: partner.id,
           matched: match?.status ?? null,

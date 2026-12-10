@@ -20,6 +20,72 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.9',
+    date: '2026-12-10',
+    changes: [
+      {
+        type: 'story',
+        title:
+          'Purchase contract terms: our and their numbers, expected months, payment days, provisional and final pricing lines, QP months from an event',
+        laimonadeId: '6b19c802de752e27cf7a427b',
+      },
+      {
+        type: 'story',
+        title:
+          'Read a document again: every reading is kept and the old and new values are compared',
+        laimonadeId: '6b19c803de752e27cf7a42a5',
+      },
+      {
+        type: 'story',
+        title:
+          'Contractual analysis: min and max per element, moisture included, on the contract item',
+        laimonadeId: '6b19c836de752e27cf7a43ca',
+      },
+      {
+        type: 'story',
+        title:
+          'Exposure follows the quantity basis (wet, dry or contained metal) and shows the tolerance range',
+        laimonadeId: '6b19c822de752e27cf7a4351',
+      },
+      {
+        type: 'story',
+        title:
+          'Purchase contract draft: charges, pricing lines and contractual analysis read and confirmed',
+        laimonadeId: '6b19c820de752e27cf7a431f',
+      },
+      {
+        type: 'story',
+        title:
+          'Invoice charges per WMT, DMT or lb of payable metal, and the provisional % of the contract',
+        laimonadeId: '6b19c823de752e27cf7a4388',
+      },
+      {
+        type: 'story',
+        title:
+          'Reading rules: teach Hedgile how your team reads documents, and re-read with the current rules',
+        laimonadeId: '6b19c803de752e27cf7a42ce',
+      },
+      {
+        type: 'story',
+        title:
+          'Contract charges: choose whether each charge is deducted from or added to the price',
+        laimonadeId: '6b1a416941340380da4a219c',
+      },
+      {
+        type: 'bug',
+        title:
+          'A draft with its PDF attached shows View PDF and Replace PDF instead of Browse for a PDF',
+        laimonadeId: '6b1a42e541340380da4a2a99',
+      },
+      {
+        type: 'story',
+        title:
+          'A Laimon contract draft opens in the contract screen in review mode, with a source chip per field',
+        laimonadeId: '6b1a49921812e43c895ce9fe',
+      },
+    ],
+  },
+  {
     version: '0.3.8',
     date: '2026-12-09',
     changes: [

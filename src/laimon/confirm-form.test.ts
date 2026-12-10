@@ -29,13 +29,23 @@ describe('printed values as the form shows them', () => {
 
   it('AC1: the contract form starts from the specimen P118317', () => {
     expect(prefillFor('purchase_contract', fixtureResponse('purchase_contract'))).toEqual({
-      externalNumber: 'P118317',
+      ourReference: 'P118317',
+      externalNumber: '54917731',
       startDate: '2018-11-18',
-      endDate: '2018-12-13',
-      deliveryDate: '2018-12-13',
+      endDate: '2019-04-30',
+      deliveryDate: '2018-12-15',
+      expectedDeliveryMonth: '2018-12',
+      expectedShipmentMonth: '',
       currency: 'USD',
-      quantity: '1643518.52',
-      unit: 'kg',
+      quantity: '355',
+      unit: 'mt',
+      quantityBasis: 'contained_metal',
+      quantityBasisElement: 'Ni',
+      tolerancePct: '20',
+      toleranceOption: '',
+      provisionalPct: '90',
+      paymentDaysProvisional: '',
+      paymentDaysFinal: '',
     });
   });
 
@@ -86,6 +96,8 @@ describe('the confirm API body from the form', () => {
         endDate: '2018-12-13',
         currency: 'USD',
         postingDate: '2018-11-18',
+        charges: [],
+        analysis: [],
         items: [
           {
             materialId: 'mat_m0001',

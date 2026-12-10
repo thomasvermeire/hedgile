@@ -27,6 +27,8 @@ const kept = (table: string): ResetRule => ({ table, action: 'keep' });
 export const resetRules: readonly ResetRule[] = [
   // Drafts, strategic inventory, valuation runs and their snapshots
   emptied('sales_drafts'),
+  emptied('reading_rules'),
+  emptied('draft_readings'),
   emptied('extraction_drafts'),
   emptied('strategic_build_lots'),
   emptied('strategic_builds'),

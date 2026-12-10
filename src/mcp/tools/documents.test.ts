@@ -457,3 +457,40 @@ describe('the PDF on the draft page', () => {
     expect((await attach(res.data.draftId, pdfForm())).status).toBe(200);
   });
 });
+
+describe('the page of a reading', () => {
+  const withPage = (page: unknown) => ({
+    ...fixtureResponse('purchase_contract'),
+    contractNumber: { value: 'P118317', confidence: 0.9, evidence: 'P118317', page },
+  });
+
+  it('AC4: create_document_draft stores the page of the evidence, and a field without one has none', async () => {
+    const res = await createDraft('purchase_contract', withPage(3) as never);
+    expect(res.isError, res.text).toBe(false);
+    const body = await (
+      await call(s.t.app, s.t.env, 'GET', `/api/laimon/drafts/${res.data.draftId}`, {
+        cookie: s.cookie,
+      })
+    ).json<{ draft: { fields: Record<string, { page?: number }> } }>();
+    expect(body.draft.fields.contractNumber?.page).toBe(3);
+    expect(body.draft.fields.vendor).not.toHaveProperty('page');
+  });
+
+  it.each([0, -2, 1.5, 'three'])('AC4: page %s is refused and nothing is saved', async (page) => {
+    const before = await s.t.db.first<{ n: number }>(
+      'SELECT COUNT(*)::int AS n FROM extraction_drafts'
+    );
+    const res = await createDraft('purchase_contract', withPage(page) as never);
+    expect(res.isError).toBe(true);
+    expect(res.text).toMatch(/page/);
+    const after = await s.t.db.first<{ n: number }>(
+      'SELECT COUNT(*)::int AS n FROM extraction_drafts'
+    );
+    expect(after?.n).toBe(before?.n);
+  });
+
+  it('AC4: a null page is accepted and stored as no page', async () => {
+    const res = await createDraft('purchase_contract', withPage(null) as never);
+    expect(res.isError, res.text).toBe(false);
+  });
+});

@@ -4,6 +4,12 @@
  * Nothing here decides a business rule: the server validates and creates (src/laimon/confirm.server.ts).
  */
 import { parseCoaLots } from '../quality/coa-lots';
+import {
+  finalLineMessage,
+  metalsWithoutFinal,
+  quantityBasisOf,
+  toleranceHolderOf,
+} from './contract-draft';
 import type { DraftFields } from './kinds';
 
 export const documentKinds = [
@@ -19,8 +25,11 @@ export function isDocumentKind(kind: string): kind is DocumentKind {
   return (documentKinds as readonly string[]).includes(kind);
 }
 
-/** The number rows the forms offer for metal lines, pricing conditions and the like. */
+/** The number rows the forms offer for metal lines of an invoice. */
 export const LINE_ROWS = 3;
+
+/** Most rows a repeatable list of the contract form can hold (what the form scans for). */
+export const MAX_ROWS = 30;
 
 const NUMBER = /^-?\d+(\.\d+)?$/;
 
@@ -90,6 +99,7 @@ export function pickByName<T>(
 
 const value = (fields: DraftFields, name: string): string => fields[name]?.value?.trim() ?? '';
 const date = (text: string): string => (/^\d{4}-\d{2}-\d{2}$/.test(text) ? text : '');
+const month_ = (text: string): string => (/^\d{4}-(0[1-9]|1[0-2])$/.test(text) ? text : '');
 const currency = (text: string): string => (/^[A-Za-z]{3}$/.test(text) ? text.toUpperCase() : '');
 
 /** What a form field starts with: the draft's value as the user can edit it. */
@@ -102,14 +112,31 @@ export function prefillFor(kind: DocumentKind, fields: DraftFields): Prefill {
       const { quantity, unit } = parseQuantity(value(fields, 'quantity'));
       const delivery = isoDates(value(fields, 'deliveryPeriod'));
       const pricing = isoDates(value(fields, 'pricingPeriod'));
+      const month = month_(value(fields, 'expectedDeliveryMonth'));
+      const ours = value(fields, 'ourReference');
       return {
-        externalNumber: value(fields, 'contractNumber'),
-        startDate: date(value(fields, 'contractDate')),
-        endDate: delivery.at(-1) ?? pricing.at(-1) ?? '',
-        deliveryDate: delivery[0] ?? '',
+        // Our number is the buyer's reference, theirs the seller's. A draft that only has "the contract
+        // number" (older readings) keeps it as the counterparty's number, as before.
+        ourReference: ours,
+        externalNumber:
+          value(fields, 'theirReference') || (ours ? '' : value(fields, 'contractNumber')),
+        startDate: date(value(fields, 'startDate')) || date(value(fields, 'contractDate')),
+        endDate: date(value(fields, 'endDate')) || (delivery.at(-1) ?? pricing.at(-1) ?? ''),
+        // Only a month is known: the 15th of it.
+        deliveryDate:
+          date(value(fields, 'deliveryDate')) || (delivery[0] ?? (month ? `${month}-15` : '')),
+        expectedDeliveryMonth: month,
+        expectedShipmentMonth: month_(value(fields, 'expectedShipmentMonth')),
         currency: currency(value(fields, 'currency')),
         quantity,
         unit,
+        quantityBasis: quantityBasisOf(value(fields, 'quantityBasis')),
+        quantityBasisElement: value(fields, 'quantityBasisElement'),
+        tolerancePct: plainNumber(value(fields, 'tolerancePct')),
+        toleranceOption: toleranceHolderOf(value(fields, 'toleranceOption')),
+        provisionalPct: plainNumber(value(fields, 'provisionalPct')),
+        paymentDaysProvisional: value(fields, 'paymentDaysProvisional'),
+        paymentDaysFinal: value(fields, 'paymentDaysFinal'),
       };
     }
     case 'proforma_invoice':
@@ -154,22 +181,41 @@ function optional(form: FormData, name: string): string | undefined {
 /** The form positions of the rows `<prefix>.<n>.<field>` that have at least one field filled. */
 function filledRows(form: FormData, prefix: string, fields: string[]): number[] {
   const out: number[] = [];
-  for (let n = 0; n < LINE_ROWS; n++) {
+  for (let n = 0; n < MAX_ROWS; n++) {
     if (fields.some((field) => text(form, `${prefix}.${n}.${field}`))) out.push(n);
   }
   return out;
 }
 
 /** Rows `<prefix>.<n>.<field>` of the form that have at least one field filled. */
-function rows(form: FormData, prefix: string, fields: string[]): Record<string, string>[] {
-  return filledRows(form, prefix, fields).map((n) => {
+function rows(
+  form: FormData,
+  prefix: string,
+  fields: string[],
+  fillFields: string[] = fields
+): Record<string, string>[] {
+  return filledRows(form, prefix, fillFields).map((n) => {
     const row: Record<string, string> = {};
     for (const field of fields) row[field] = text(form, `${prefix}.${n}.${field}`);
     return row;
   });
 }
 
-const PRICING_FIELDS = ['metalReferenceId', 'payablePct', 'qpRule', 'qpN', 'qpOffset', 'qpMonth'];
+/** `kind` always has a value (final), so it does not make a row count as filled. */
+const PRICING_FIELDS = [
+  'metalReferenceId',
+  'kind',
+  'payablePct',
+  'qpRule',
+  'qpN',
+  'qpOffset',
+  'qpMonth',
+  'qpEvent',
+];
+const PRICING_FILL = PRICING_FIELDS.filter((f) => f !== 'kind');
+const CHARGE_FIELDS = ['name', 'unitCost', 'unitBasis', 'currency'];
+const CHARGE_FILL = ['name', 'unitCost'];
+const ANALYSIS_FIELDS = ['element', 'min', 'max'];
 const LINE_FIELDS = ['element', 'assayPct', 'payablePct', 'metalPrice'];
 
 /**
@@ -184,7 +230,14 @@ export function formErrors(
 ): Partial<Record<string, string>> {
   const groups: { bodyPrefix: string; positions: number[] }[] =
     kind === 'purchase_contract'
-      ? [{ bodyPrefix: 'items.0.pricing', positions: filledRows(form, 'pricing', PRICING_FIELDS) }]
+      ? [
+          {
+            bodyPrefix: 'items.0.pricing',
+            positions: filledRows(form, 'pricing', PRICING_FILL),
+          },
+          { bodyPrefix: 'charges', positions: filledRows(form, 'charge', CHARGE_FILL) },
+          { bodyPrefix: 'analysis', positions: filledRows(form, 'analysis', ANALYSIS_FIELDS) },
+        ]
       : kind === 'proforma_invoice' || kind === 'final_invoice'
         ? [{ bodyPrefix: 'lines', positions: filledRows(form, 'line', LINE_FIELDS) }]
         : [];
@@ -218,41 +271,62 @@ export function confirmBody(
   form: FormData
 ): { ok: true; body: Record<string, unknown> } | { ok: false; errors: Record<string, string> } {
   switch (kind) {
-    case 'purchase_contract':
+    case 'purchase_contract': {
+      const pricing = rows(form, 'pricing', [...PRICING_FIELDS, 'metal'], PRICING_FILL);
+      const missing = metalsWithoutFinal(
+        pricing.map((p) => ({ metal: p.metal ?? '', kind: p.kind || 'final' }))
+      );
+      if (missing.length > 0) return { ok: false, errors: { pricing: finalLineMessage(missing) } };
       return {
         ok: true,
         body: omitUndefined({
           partnerId: text(form, 'partnerId'),
           externalNumber: optional(form, 'externalNumber'),
+          ourReference: optional(form, 'ourReference'),
           counterpartyReference: optional(form, 'counterpartyReference'),
           startDate: text(form, 'startDate'),
           endDate: text(form, 'endDate'),
           currency: text(form, 'currency'),
           provisionalPct: optional(form, 'provisionalPct'),
           deliveryDate: optional(form, 'deliveryDate'),
+          expectedDeliveryMonth: optional(form, 'expectedDeliveryMonth'),
+          expectedShipmentMonth: optional(form, 'expectedShipmentMonth'),
+          paymentDaysProvisional: optional(form, 'paymentDaysProvisional'),
+          paymentDaysFinal: optional(form, 'paymentDaysFinal'),
           fixedCosts: optional(form, 'fixedCosts'),
           freightReimbursement: optional(form, 'freightReimbursement'),
           postingDate: text(form, 'postingDate'),
+          // Charge lines as the draft shapes them (name, unit cost, unit basis, currency): the server
+          // maps them to what the contract stores today.
+          charges: rows(form, 'charge', CHARGE_FIELDS, CHARGE_FILL),
+          // Contractual analysis limits: laid over the material's typical analysis by the server.
+          analysis: rows(form, 'analysis', ANALYSIS_FIELDS),
           items: [
             omitUndefined({
               materialId: text(form, 'materialId'),
               quantity: text(form, 'quantity'),
               unit: text(form, 'unit'),
               tolerancePct: optional(form, 'tolerancePct'),
-              pricing: rows(form, 'pricing', PRICING_FIELDS).map((p) =>
+              toleranceOption: optional(form, 'toleranceOption'),
+              quantityBasis: optional(form, 'quantityBasis'),
+              quantityBasisElement: optional(form, 'quantityBasisElement'),
+              pricing: pricing.map((p) =>
                 omitUndefined({
                   metalReferenceId: p.metalReferenceId,
+                  kind: p.kind || undefined,
                   payablePct: p.payablePct,
                   qpRule: p.qpRule,
                   qpN: p.qpN ? Number(p.qpN) : undefined,
                   qpOffset: p.qpOffset ? Number(p.qpOffset) : undefined,
                   qpMonth: p.qpMonth || undefined,
+                  qpEvent: p.qpEvent || undefined,
                 })
               ),
             }),
           ],
         }),
       };
+    }
     case 'proforma_invoice':
     case 'final_invoice':
       return {

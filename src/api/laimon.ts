@@ -19,12 +19,31 @@ import {
   DraftFileMissingError,
   getDraft,
   InvalidDocumentError,
+  RereadUnavailableError,
+  readDraftFile,
+  rereadWithLaimon,
 } from '../laimon/drafts.server.js';
 import { extractionKinds } from '../laimon/kinds.js';
+import {
+  acceptReadingFields,
+  editDraftFields,
+  getComparison,
+  listReadings,
+  ReadingError,
+} from '../laimon/readings.server.js';
 import { serverExtractionKinds } from '../laimon/kinds.server.js';
+import { ruleOffersFor } from '../reading-rules/offers.server.js';
+import { readingRuleInput } from '../reading-rules/rules.js';
+import {
+  activeRulesFor,
+  addReadingRule,
+  draftVendor,
+  rulesById,
+} from '../reading-rules/rules.server.js';
 import { referencesFromDraft } from '../linking/draft-references.js';
 import { partnerChoices, proposeLinks } from '../linking/linking.server.js';
 import { guardedWrite, postingDateOf } from '../deliveries/api-support.js';
+import { badRequest } from '../server/http.js';
 import {
   confirmCertificateDraft,
   confirmContractDraft,
@@ -116,12 +135,165 @@ api.post('/extract', async (c) => {
 
 api.get('/drafts/:id', async (c) => {
   const draft = await getDraft(c.var.tenant, c.req.param('id'));
+  const laimonAvailable = Boolean(c.var.config.ANTHROPIC_API_KEY);
   if (draft?.kind === UNREAD_KIND) {
-    return c.json({ draft, kindLabel: 'Uploaded document, not read yet', fieldLabels: {} });
+    return c.json({
+      draft,
+      kindLabel: 'Uploaded document, not read yet',
+      fieldLabels: {},
+      readings: [],
+      comparison: null,
+      rules: [],
+      fieldRules: {},
+      vendor: null,
+      laimonAvailable,
+    });
   }
   const kind = draft ? extractionKinds[draft.kind] : undefined;
   if (!draft || !kind) return c.json({ error: 'not_found' }, 404);
-  return c.json({ draft, kindLabel: kind.label, fieldLabels: kind.fields });
+  const tenant = c.var.tenant;
+  const [readings, comparison, vendor] = await Promise.all([
+    listReadings(tenant, draft.id),
+    getComparison(tenant, draft.id),
+    draftVendor(tenant, draft.kind, draft.fields),
+  ]);
+  const ruleIds = Object.values(draft.fields).flatMap((f) => (f.ruleId ? [f.ruleId] : []));
+  const [rules, shaping] = await Promise.all([
+    activeRulesFor(tenant, draft.kind, vendor?.id ?? null),
+    rulesById(tenant, ruleIds),
+  ]);
+  // Which rule shaped each value, as the text of that rule (also when it was turned off since).
+  const fieldRules = Object.fromEntries(
+    Object.entries(draft.fields).flatMap(([name, f]) => {
+      const rule = f.ruleId ? shaping[f.ruleId] : undefined;
+      return rule ? [[name, { id: rule.id, instruction: rule.instruction }]] : [];
+    })
+  );
+  return c.json({
+    draft,
+    kindLabel: kind.label,
+    fieldLabels: kind.fields,
+    readings,
+    comparison,
+    rules,
+    fieldRules,
+    vendor,
+    laimonAvailable,
+  });
+});
+
+const teachBody = z.object({
+  rules: z
+    .array(
+      z.object({
+        instruction: readingRuleInput.shape.instruction,
+        example: readingRuleInput.shape.example,
+        partnerId: readingRuleInput.shape.partnerId,
+      })
+    )
+    .min(1)
+    .max(20),
+});
+
+/**
+ * Teach from the draft page (any member): the confirmed wording of one or more reading rules, saved for
+ * this draft's kind with the draft as their source document.
+ */
+api.post('/drafts/:id/rules', async (c) => {
+  const draft = await getDraft(c.var.tenant, c.req.param('id'));
+  if (!draft || draft.kind === UNREAD_KIND) return c.json({ error: 'not_found' }, 404);
+  const { rules } = await parseJson(c, teachBody);
+  const added = await guardedWrite(async () => {
+    const saved = [];
+    for (const rule of rules) {
+      saved.push(
+        await addReadingRule(c.var.tenant, { ...rule, kind: draft.kind, sourceDraftId: draft.id })
+      );
+    }
+    return saved;
+  });
+  return c.json({ rules: added }, 201);
+});
+
+/** The values changed by hand against the reading, each with a proposed rule (writes nothing). */
+api.get('/drafts/:id/rule-offers', async (c) => {
+  const draft = await getDraft(c.var.tenant, c.req.param('id'));
+  if (!draft) return c.json({ error: 'not_found' }, 404);
+  return c.json({ offers: await ruleOffersFor(c.var.tenant, draft.id) });
+});
+
+/**
+ * Re-read with the current rules. With Laimon configured the stored PDF is read again here, with the rules
+ * in the prompt, and saved as a new reading version; without it the answer is the sentence to ask Claude,
+ * and the comparison shows on the draft page when Claude's reading arrives.
+ */
+api.post('/drafts/:id/reread', async (c) => {
+  const draft = await getDraft(c.var.tenant, c.req.param('id'));
+  if (!draft) return c.json({ error: 'not_found' }, 404);
+  if (draft.status !== 'draft') {
+    return c.json({ error: 'invalid', issues: { form: new DraftClosedError().message } }, 400);
+  }
+  if (!c.var.config.ANTHROPIC_API_KEY) {
+    return c.json({
+      mode: 'claude',
+      sentence: `Read document ${draft.id} in Hedgile again with the current rules.`,
+    });
+  }
+  try {
+    const done = await rereadWithLaimon(
+      c.var.tenant,
+      c.env.ATTACHMENTS,
+      claudeExtractor(laimonDeps(c)),
+      serverExtractionKinds,
+      draft.id
+    );
+    return c.json({ mode: 'laimon', version: done.version, changed: done.changes.length });
+  } catch (error) {
+    if (error instanceof RereadUnavailableError) badRequest('form', error.message);
+    return laimonError(c, error, 'read this document again');
+  }
+});
+
+const editBody = z.object({
+  values: z.record(z.string(), z.string().max(2000).nullable()),
+});
+
+/** The person corrects values on the draft by hand; a new reading never overwrites them unasked. */
+api.post('/drafts/:id/fields', async (c) => {
+  const { values } = await parseJson(c, editBody);
+  try {
+    const changed = await editDraftFields(c.var.tenant, c.req.param('id'), values);
+    return c.json({ changed });
+  } catch (error) {
+    if (error instanceof ReadingError) {
+      return c.json({ error: 'invalid', issues: { form: error.message } }, 400);
+    }
+    throw error;
+  }
+});
+
+const acceptBody = z
+  .object({ fields: z.array(z.string().min(1)).min(1).optional(), all: z.literal(true).optional() })
+  .refine((b) => (b.fields === undefined) !== (b.all === undefined), {
+    message: 'Give fields (the ones to accept) or all: true',
+  });
+
+/** Accept the new value of changed fields of the latest reading (one, several or all). */
+api.post('/drafts/:id/accept', async (c) => {
+  const body = await parseJson(c, acceptBody);
+  try {
+    const accepted = await acceptReadingFields(
+      c.var.tenant,
+      c.req.param('id'),
+      body.all ? 'all' : (body.fields ?? [])
+    );
+    return c.json({ accepted });
+  } catch (error) {
+    if (error instanceof ReadingError) {
+      return c.json({ error: 'invalid', issues: { form: error.message } }, 400);
+    }
+    throw error;
+  }
 });
 
 /** The documents uploaded and still waiting for Claude (newest first), for the New document page. */
@@ -155,6 +327,20 @@ api.post('/documents', async (c) => {
   } catch (error) {
     return laimonError(c, error, 'store this document');
   }
+});
+
+/** The stored PDF of a draft, shown in the browser (View PDF); 404 for another organisation's draft. */
+api.get('/drafts/:id/file', async (c) => {
+  const found = await readDraftFile(c.var.tenant, c.env.ATTACHMENTS, c.req.param('id'));
+  if (!found) return c.json({ error: 'not_found' }, 404);
+  return new Response(found.body, {
+    headers: {
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="${found.filename.replace(/"/g, '')}"`,
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
 });
 
 /**
@@ -241,7 +427,14 @@ api.post('/drafts/:id/confirm', async (c) => {
     if (draft.kind === 'company') {
       const input = companyInput.parse(raw);
       const id = await confirmCompanyDraft(c.var.tenant, draftId, input);
-      return c.json({ id, redirectTo: '/master-data/companies' }, 201);
+      return c.json(
+        {
+          id,
+          redirectTo: '/master-data/companies',
+          ruleOffers: (await ruleOffersFor(c.var.tenant, draftId)).length,
+        },
+        201
+      );
     }
     const confirm = documentConfirmers[draft.kind];
     if (!confirm) return c.json({ error: 'not_found' }, 404);
@@ -254,6 +447,8 @@ api.post('/drafts/:id/confirm', async (c) => {
         created: done.created,
         ...(done.details.matchesDocument ? { matchesDocument: done.details.matchesDocument } : {}),
         redirectTo: redirectOf(done),
+        // Hand edits against the reading that can be taught as rules: the draft page offers them next.
+        ruleOffers: (await ruleOffersFor(c.var.tenant, draftId)).length,
       },
       201
     );

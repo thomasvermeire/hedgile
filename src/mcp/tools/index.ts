@@ -1,6 +1,7 @@
 import { getContractTool, listContractsTool, searchTool } from './contracts.js';
 import { getDocumentTool, listDocumentKindsTool, listDocumentsTool } from './documents.js';
 import { listCompaniesTool, listMaterialsTool, listPartnersTool } from './master-data.js';
+import { listReadingRulesTool } from './reading-rules.js';
 import { getHelpTool } from './help.js';
 import { getPrices } from './prices.js';
 import { listProcessObjects } from './process-objects.js';
@@ -26,6 +27,7 @@ export const readTools: McpTool[] = [
   listValuationRuns,
   getMetalReportTool,
   listDocumentKindsTool,
+  listReadingRulesTool,
   listDocumentsTool,
   getDocumentTool,
 ];

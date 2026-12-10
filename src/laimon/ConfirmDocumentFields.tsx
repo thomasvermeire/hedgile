@@ -1,7 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Link } from 'react-router';
 import type { ReferenceOption } from '../contracts/route';
-import { qpRuleLabels, qpRules } from '../contracts/contracts';
 import { currencyOptions } from '../currencies/currencies';
 import { Select, useTestMode } from '../deliveries/ProcessPages';
 import type { LinkResult } from '../linking/linking';
@@ -10,8 +8,8 @@ import type { Partner } from '../partners/partners';
 import type { QualityStage } from '../quality/stages';
 import { Field } from '../ui/Field';
 import { PostingDateField } from '../ui/PostingDateField';
-import { units } from '../units/units';
-import { LINE_ROWS, pickByName, prefillFor, type DocumentKind } from './confirm-form';
+import { ContractFields } from './ContractDraftFields';
+import { LINE_ROWS, prefillFor, type DocumentKind } from './confirm-form';
 import type { DraftFields } from './kinds';
 
 /** How the vendor of a contract draft matches master data (the answer of POST /laimon/partner-match). */
@@ -123,171 +121,6 @@ function LinkSelects({
           }))}
         />
       )}
-    </>
-  );
-}
-
-function ContractFields({
-  fields,
-  options,
-  error,
-}: {
-  fields: DraftFields;
-  options: ConfirmOptions;
-  error: (...keys: string[]) => string | undefined;
-}) {
-  const first = prefillFor('purchase_contract', fields);
-  const match = options.vendorMatch;
-  const vendorName = fields.vendor?.value ?? '';
-  const material = pickByName(options.materials, fields.material?.value, (m) => m.name);
-  return (
-    <>
-      <Select
-        label="Vendor"
-        name="partnerId"
-        defaultValue={match?.status === 'matched' ? match.partner.id : ''}
-        error={error('partnerId')}
-        options={options.vendors.map((p) => ({ value: p.id, label: `${p.number} · ${p.name}` }))}
-      />
-      {match?.status === 'matched' && (
-        <p className="draft__meta">
-          {match.partner.name} is the vendor Laimon linked to “{vendorName}”.
-        </p>
-      )}
-      {match?.status === 'ambiguous' && (
-        <p className="draft__meta">
-          “{vendorName}” fits several vendors ({match.candidates.map((p) => p.name).join(', ')}).
-          Choose one.
-        </p>
-      )}
-      {match?.status === 'proposed' && (
-        <p className="draft__meta">
-          “{vendorName}” is not a vendor yet. Add it under{' '}
-          <Link to="/master-data/vendors">Vendors</Link> and reload this page, or choose another.
-        </p>
-      )}
-      <Field
-        label="Contract number (the vendor’s)"
-        name="externalNumber"
-        defaultValue={first.externalNumber}
-        error={error('externalNumber')}
-      />
-      <Field
-        label="Their reference"
-        name="counterpartyReference"
-        error={error('counterpartyReference')}
-      />
-      <Row>
-        <Field
-          label="Start date"
-          name="startDate"
-          type="date"
-          defaultValue={first.startDate}
-          error={error('startDate')}
-        />
-        <Field
-          label="End date"
-          name="endDate"
-          type="date"
-          defaultValue={first.endDate}
-          error={error('endDate')}
-        />
-        <Field
-          label="Delivery date"
-          name="deliveryDate"
-          type="date"
-          defaultValue={first.deliveryDate}
-          error={error('deliveryDate')}
-        />
-      </Row>
-      <Select
-        label="Currency"
-        name="currency"
-        defaultValue={first.currency || 'USD'}
-        error={error('currency')}
-        options={currencyOptions.map((c) => ({ value: c.value, label: c.value }))}
-      />
-      <Row>
-        <Field label="Provisional %" name="provisionalPct" error={error('provisionalPct')} />
-        <Field label="Fixed costs" name="fixedCosts" error={error('fixedCosts')} />
-        <Field
-          label="Freight reimbursement"
-          name="freightReimbursement"
-          error={error('freightReimbursement')}
-        />
-      </Row>
-      <h3>Item</h3>
-      <Select
-        label="Material"
-        name="materialId"
-        defaultValue={material?.id ?? ''}
-        error={error('materialId', 'items.0.materialId')}
-        options={options.materials.map((m) => ({ value: m.id, label: `${m.code} · ${m.name}` }))}
-      />
-      <Row>
-        <Field
-          label="Quantity"
-          name="quantity"
-          defaultValue={first.quantity}
-          error={error('quantity', 'items.0.quantity')}
-        />
-        <Select
-          label="Unit"
-          name="unit"
-          defaultValue={first.unit}
-          error={error('unit', 'items.0.unit')}
-          options={units.map((u) => ({ value: u, label: u }))}
-        />
-        <Field
-          label="Tolerance %"
-          name="tolerancePct"
-          error={error('tolerancePct', 'items.0.tolerancePct')}
-        />
-      </Row>
-      <h3>Pricing</h3>
-      {fields.priceBasis?.value && (
-        <p className="muted">The contract prices: {fields.priceBasis.value}</p>
-      )}
-      {error('items.0.pricing') && <p className="field__error">{error('items.0.pricing')}</p>}
-      {Array.from({ length: LINE_ROWS }, (_, n) => (
-        <Row key={n}>
-          <Select
-            label="Metal reference"
-            name={`pricing.${n}.metalReferenceId`}
-            error={error(`items.0.pricing.${n}.metalReferenceId`)}
-            options={options.references.map((r) => ({
-              value: r.id,
-              label: `${r.metal} · ${r.name}`,
-            }))}
-          />
-          <Field
-            label="Payable %"
-            name={`pricing.${n}.payablePct`}
-            error={error(`items.0.pricing.${n}.payablePct`)}
-          />
-          <Select
-            label="Quotational period"
-            name={`pricing.${n}.qpRule`}
-            error={error(`items.0.pricing.${n}.qpRule`)}
-            options={qpRules.map((r) => ({ value: r, label: qpRuleLabels[r] }))}
-          />
-          <Field
-            label="Days (n)"
-            name={`pricing.${n}.qpN`}
-            error={error(`items.0.pricing.${n}.qpN`)}
-          />
-          <Field
-            label="Months after (M+)"
-            name={`pricing.${n}.qpOffset`}
-            error={error(`items.0.pricing.${n}.qpOffset`)}
-          />
-          <Field
-            label="Month (YYYY-MM)"
-            name={`pricing.${n}.qpMonth`}
-            error={error(`items.0.pricing.${n}.qpMonth`)}
-          />
-        </Row>
-      ))}
     </>
   );
 }
@@ -441,9 +274,9 @@ function CertificateFields({
 }
 
 /** The error keys each form shows next to a field; any other error is listed above the form. */
-const placed: Record<DocumentKind, RegExp> = {
+export const placed: Record<DocumentKind, RegExp> = {
   purchase_contract:
-    /^(partnerId|externalNumber|counterpartyReference|startDate|endDate|deliveryDate|currency|provisionalPct|fixedCosts|freightReimbursement|postingDate|items\.0\.(materialId|quantity|unit|tolerancePct|pricing(\.\d+\.(metalReferenceId|payablePct|qpRule|qpN|qpOffset|qpMonth))?))$/,
+    /^(partnerId|externalNumber|ourReference|counterpartyReference|startDate|endDate|deliveryDate|expectedDeliveryMonth|expectedShipmentMonth|currency|provisionalPct|paymentDaysProvisional|paymentDaysFinal|fixedCosts|freightReimbursement|postingDate|pricing|items\.0\.(materialId|quantity|unit|tolerancePct|toleranceOption|quantityBasis|quantityBasisElement|pricing(\.\d+\.(metalReferenceId|kind|payablePct|qpRule|qpN|qpOffset|qpMonth|qpEvent))?)|charges\.\d+\.(name|unitCost|unitBasis|currency)|analysis\.\d+\.(element|min|max))$/,
   proforma_invoice:
     /^(contractId|deliveryId|externalNumber|invoiceDate|currency|invoicedPct|nww|ndw|fixedCosts|freightReimbursement|postingDate|lines(\.\d+\.(element|assayPct|payablePct|metalPrice))?)$/,
   final_invoice:

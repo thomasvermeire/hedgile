@@ -1,0 +1,595 @@
+import { useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
+import {
+  qpEventLabels,
+  qpEvents,
+  qpRuleLabels,
+  qpRules,
+  pricingKindLabels,
+  pricingKinds,
+  quantityBasisLabels,
+  quantityBases,
+  toleranceHolderLabels,
+  toleranceHolders,
+} from '../contracts/contracts';
+import { currencyOptions } from '../currencies/currencies';
+import { Select } from '../deliveries/ProcessPages';
+import { Field } from '../ui/Field';
+import { units } from '../units/units';
+import { pickByName, prefillFor } from './confirm-form';
+import {
+  finalLineMessage,
+  metalsWithoutFinal,
+  parseAnalysisLines,
+  parseChargeLines,
+  parsePricingLines,
+  type AnalysisDraftLine,
+  type ChargeDraftLine,
+  type PricingDraftLine,
+} from './contract-draft';
+import type { ConfirmOptions } from './ConfirmDocumentFields';
+import type { DraftFields } from './kinds';
+
+/** What review mode hangs on each field: its source chip, the input class and the selected outline. */
+export interface ReviewHooks {
+  chip: (name: string) => ReactNode;
+  inputClass: (name: string) => string | undefined;
+  wrapperClass: (name: string) => string | undefined;
+}
+
+/** The pieces of the contract draft form, so a screen can lay them out on its own tabs. */
+export interface ContractParts {
+  vendor: ReactNode;
+  notices: ReactNode;
+  refs: ReactNode;
+  dates: ReactNode;
+  months: ReactNode;
+  currency: ReactNode;
+  provisional: ReactNode;
+  paymentTerms: ReactNode;
+  costs: ReactNode;
+  material: ReactNode;
+  quantity: ReactNode;
+  tolerance: ReactNode;
+  charges: ReactNode;
+  pricing: ReactNode;
+  analysis: ReactNode;
+}
+
+type ErrorOf = (...keys: string[]) => string | undefined;
+
+function Row({ children }: { children: ReactNode }) {
+  return <div className="form-row">{children}</div>;
+}
+
+interface Keyed<T> {
+  key: number;
+  line: T;
+}
+
+/** Rows the user can add and remove; each keeps its own typing while the others change. */
+function useRows<T>(start: T[], blank: T) {
+  const next = useRef(start.length);
+  const [rows, setRows] = useState<Keyed<T>[]>(start.map((line, key) => ({ key, line })));
+  return {
+    rows,
+    add: () => setRows((r) => [...r, { key: next.current++, line: blank }]),
+    remove: (key: number) => setRows((r) => r.filter((row) => row.key !== key)),
+    patch: (key: number, change: Partial<T>) =>
+      setRows((r) =>
+        r.map((row) => (row.key === key ? { ...row, line: { ...row.line, ...change } } : row))
+      ),
+  };
+}
+
+const blankCharge: ChargeDraftLine = { name: '', unitCost: '', unitBasis: 'WMT', currency: '' };
+const blankAnalysis: AnalysisDraftLine = { element: '', min: '', max: '' };
+
+interface PricingRow extends PricingDraftLine {
+  /** The metal reference id the line was matched to (or the user chose). */
+  referenceId: string;
+}
+const blankPricing: PricingRow = {
+  reference: '',
+  referenceId: '',
+  kind: 'final',
+  payablePct: '',
+  qpRule: 'first_n_business_days',
+  qpN: '',
+  qpOffset: '',
+  qpMonth: '',
+  qpEvent: '',
+};
+
+function RemoveButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" className="button" aria-label={label} onClick={onClick}>
+      Remove
+    </button>
+  );
+}
+
+/** The contract form of a purchase contract draft: every field the contract takes, prefilled from the draft. */
+export function ContractFields({
+  fields,
+  options,
+  error,
+  review,
+  render,
+}: {
+  fields: DraftFields;
+  options: ConfirmOptions;
+  error: ErrorOf;
+  /** Review mode: a source chip and a class per field. */
+  review?: ReviewHooks;
+  /** Review mode lays the parts out on tabs; without it they follow one another on one page. */
+  render?: (parts: ContractParts) => ReactNode;
+}) {
+  const first = prefillFor('purchase_contract', fields);
+  const match = options.vendorMatch;
+  const vendorName = fields.vendor?.value ?? '';
+  const material = pickByName(options.materials, fields.material?.value, (m) => m.name);
+
+  const readCharges = parseChargeLines(fields.charges?.value);
+  const readPricing = parsePricingLines(fields.pricingLines?.value);
+  const readAnalysis = parseAnalysisLines(fields.contractualAnalysis?.value);
+  const charges = useRows<ChargeDraftLine>(readCharges.lines, blankCharge);
+  const analysis = useRows<AnalysisDraftLine>(readAnalysis.lines, blankAnalysis);
+  const pricing = useRows<PricingRow>(
+    readPricing.lines.length > 0
+      ? readPricing.lines.map((line) => ({
+          ...line,
+          referenceId: pickByName(options.references, line.reference, (r) => r.name)?.id ?? '',
+        }))
+      : [blankPricing],
+    blankPricing
+  );
+  const metalOf = (referenceId: string) =>
+    options.references.find((r) => r.id === referenceId)?.metal ?? '';
+  const missingFinal = metalsWithoutFinal(
+    pricing.rows.map((r) => ({ metal: metalOf(r.line.referenceId), kind: r.line.kind }))
+  );
+  const unreadable = [
+    ...readCharges.unreadable,
+    ...readPricing.unreadable,
+    ...readAnalysis.unreadable,
+  ];
+
+  const rv = (name: string) =>
+    review
+      ? {
+          labelExtra: review.chip(name),
+          inputClassName: review.inputClass(name),
+          wrapperClassName: review.wrapperClass(name),
+        }
+      : {};
+
+  const vendor = (
+    <>
+      <Select
+        label="Vendor"
+        {...rv('partnerId')}
+        name="partnerId"
+        defaultValue={match?.status === 'matched' ? match.partner.id : ''}
+        error={error('partnerId')}
+        options={options.vendors.map((p) => ({ value: p.id, label: `${p.number} · ${p.name}` }))}
+      />
+      {match?.status === 'matched' && (
+        <p className="draft__meta">
+          {match.partner.name} is the vendor Laimon linked to “{vendorName}”.
+        </p>
+      )}
+      {match?.status === 'ambiguous' && (
+        <p className="draft__meta">
+          “{vendorName}” fits several vendors ({match.candidates.map((p) => p.name).join(', ')}).
+          Choose one.
+        </p>
+      )}
+      {match?.status === 'proposed' && (
+        <p className="draft__meta">
+          “{vendorName}” is not a vendor yet. Add it under{' '}
+          <Link to="/master-data/vendors">Vendors</Link> and reload this page, or choose another.
+        </p>
+      )}
+    </>
+  );
+  const notices = (
+    <>
+      {unreadable.length > 0 && (
+        <ul className="field__error" role="alert" aria-label="Lines that could not be read">
+          {unreadable.map((message) => (
+            <li key={message}>{message}</li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+  const refs = (
+    <>
+      <Field
+        label="Our contract number (the buyer’s reference)"
+        {...rv('ourReference')}
+        name="ourReference"
+        defaultValue={first.ourReference}
+        error={error('ourReference')}
+      />
+      <Field
+        label="Their reference (the seller’s contract number)"
+        {...rv('externalNumber')}
+        name="externalNumber"
+        defaultValue={first.externalNumber}
+        error={error('externalNumber')}
+      />
+      <Field
+        label="Their own reference on their documents (optional)"
+        name="counterpartyReference"
+        error={error('counterpartyReference')}
+      />
+    </>
+  );
+  const dates = (
+    <>
+      <Field
+        label="Start date"
+        {...rv('startDate')}
+        name="startDate"
+        type="date"
+        defaultValue={first.startDate}
+        error={error('startDate')}
+      />
+      <Field
+        label="End date"
+        {...rv('endDate')}
+        name="endDate"
+        type="date"
+        defaultValue={first.endDate}
+        error={error('endDate')}
+      />
+      <Field
+        label="Delivery date"
+        {...rv('deliveryDate')}
+        name="deliveryDate"
+        type="date"
+        defaultValue={first.deliveryDate}
+        error={error('deliveryDate')}
+      />
+    </>
+  );
+  const months = (
+    <>
+      <Field
+        label="Expected delivery month (YYYY-MM)"
+        {...rv('expectedDeliveryMonth')}
+        name="expectedDeliveryMonth"
+        defaultValue={first.expectedDeliveryMonth}
+        error={error('expectedDeliveryMonth')}
+      />
+      <Field
+        label="Expected shipment month (YYYY-MM)"
+        {...rv('expectedShipmentMonth')}
+        name="expectedShipmentMonth"
+        defaultValue={first.expectedShipmentMonth}
+        error={error('expectedShipmentMonth')}
+      />
+    </>
+  );
+  const currencySelect = (
+    <Select
+      label="Currency"
+      {...rv('currency')}
+      name="currency"
+      defaultValue={first.currency || 'USD'}
+      error={error('currency')}
+      options={currencyOptions.map((c) => ({ value: c.value, label: c.value }))}
+    />
+  );
+  const provisional = (
+    <>
+      <Field
+        label="Provisional %"
+        {...rv('provisionalPct')}
+        name="provisionalPct"
+        defaultValue={first.provisionalPct}
+        error={error('provisionalPct')}
+      />
+      <Field
+        label="Payment days, provisional invoice"
+        {...rv('paymentDaysProvisional')}
+        name="paymentDaysProvisional"
+        defaultValue={first.paymentDaysProvisional}
+        error={error('paymentDaysProvisional')}
+      />
+      <Field
+        label="Payment days, final invoice"
+        {...rv('paymentDaysFinal')}
+        name="paymentDaysFinal"
+        defaultValue={first.paymentDaysFinal}
+        error={error('paymentDaysFinal')}
+      />
+    </>
+  );
+  const paymentTerms = fields.paymentTerms?.value ? (
+    <p className="muted">Payment terms as printed: {fields.paymentTerms.value}</p>
+  ) : null;
+  const costs = (
+    <>
+      <Field label="Fixed costs" name="fixedCosts" error={error('fixedCosts')} />
+      <Field
+        label="Freight reimbursement"
+        name="freightReimbursement"
+        error={error('freightReimbursement')}
+      />
+    </>
+  );
+  const material_ = (
+    <Select
+      label="Material"
+      {...rv('materialId')}
+      name="materialId"
+      defaultValue={material?.id ?? ''}
+      error={error('materialId', 'items.0.materialId')}
+      options={options.materials.map((m) => ({ value: m.id, label: `${m.code} · ${m.name}` }))}
+    />
+  );
+  const quantityRow = (
+    <>
+      <Field
+        label="Quantity"
+        {...rv('quantity')}
+        name="quantity"
+        defaultValue={first.quantity}
+        error={error('quantity', 'items.0.quantity')}
+      />
+      <Select
+        label="Unit"
+        {...rv('unit')}
+        name="unit"
+        defaultValue={first.unit}
+        error={error('unit', 'items.0.unit')}
+        options={units.map((u) => ({ value: u, label: u }))}
+      />
+      <Select
+        label="Quantity basis"
+        {...rv('quantityBasis')}
+        name="quantityBasis"
+        defaultValue={first.quantityBasis}
+        error={error('items.0.quantityBasis')}
+        options={quantityBases.map((b) => ({ value: b, label: quantityBasisLabels[b] }))}
+      />
+      <Field
+        label="Element of the contained metal"
+        {...rv('quantityBasisElement')}
+        name="quantityBasisElement"
+        defaultValue={first.quantityBasisElement}
+        error={error('items.0.quantityBasisElement')}
+      />
+    </>
+  );
+  const toleranceRow = (
+    <>
+      <Field
+        label="Tolerance %"
+        {...rv('tolerancePct')}
+        name="tolerancePct"
+        defaultValue={first.tolerancePct}
+        error={error('tolerancePct', 'items.0.tolerancePct')}
+      />
+      <Select
+        label="Tolerance option holder"
+        {...rv('toleranceOption')}
+        name="toleranceOption"
+        defaultValue={first.toleranceOption}
+        error={error('items.0.toleranceOption')}
+        options={toleranceHolders.map((h) => ({ value: h, label: toleranceHolderLabels[h] }))}
+      />
+    </>
+  );
+  const chargesBlock = (
+    <>
+      <p className="muted">
+        Per unit of the basis (WMT, DMT or lb of a payable metal), in the contract currency. A
+        negative cost is deducted from the value, a positive one added to it.
+      </p>
+      {charges.rows.map(({ key, line }, n) => (
+        <Row key={key}>
+          <Field
+            label="Charge name"
+            name={`charge.${n}.name`}
+            defaultValue={line.name}
+            error={error(`charges.${n}.name`)}
+          />
+          <Field
+            label="Unit cost"
+            name={`charge.${n}.unitCost`}
+            defaultValue={line.unitCost}
+            error={error(`charges.${n}.unitCost`)}
+          />
+          <Field
+            label="Unit basis"
+            name={`charge.${n}.unitBasis`}
+            defaultValue={line.unitBasis}
+            error={error(`charges.${n}.unitBasis`)}
+          />
+          <Field
+            label="Charge currency"
+            name={`charge.${n}.currency`}
+            defaultValue={line.currency}
+            error={error(`charges.${n}.currency`)}
+          />
+          <RemoveButton label={`Remove charge ${n + 1}`} onClick={() => charges.remove(key)} />
+        </Row>
+      ))}
+      <button type="button" className="button" onClick={charges.add}>
+        Add charge
+      </button>
+    </>
+  );
+  const pricingBlock = (
+    <>
+      {fields.priceBasis?.value && (
+        <p className="muted">The contract prices: {fields.priceBasis.value}</p>
+      )}
+      <p className="muted">
+        Each metal needs a final pricing line; a provisional line (it prices the provisional
+        invoice) is optional.
+      </p>
+      {(error('pricing', 'items.0.pricing') || missingFinal.length > 0) && (
+        <p className="field__error" role="alert">
+          {error('pricing', 'items.0.pricing') ?? finalLineMessage(missingFinal)}
+        </p>
+      )}
+      {pricing.rows.map(({ key, line }, n) => (
+        <Row key={key}>
+          <input type="hidden" name={`pricing.${n}.metal`} value={metalOf(line.referenceId)} />
+          <Select
+            label="Metal reference"
+            name={`pricing.${n}.metalReferenceId`}
+            defaultValue={line.referenceId}
+            onChange={(referenceId) => pricing.patch(key, { referenceId })}
+            error={error(`items.0.pricing.${n}.metalReferenceId`)}
+            options={options.references.map((r) => ({
+              value: r.id,
+              label: `${r.metal} · ${r.name}`,
+            }))}
+          />
+          <Select
+            label="Kind"
+            name={`pricing.${n}.kind`}
+            defaultValue={line.kind}
+            onChange={(kind) =>
+              pricing.patch(key, { kind: kind === 'provisional' ? 'provisional' : 'final' })
+            }
+            error={error(`items.0.pricing.${n}.kind`)}
+            options={pricingKinds.map((k) => ({ value: k, label: pricingKindLabels[k] }))}
+          />
+          <Field
+            label="Payable %"
+            name={`pricing.${n}.payablePct`}
+            defaultValue={line.payablePct}
+            error={error(`items.0.pricing.${n}.payablePct`)}
+          />
+          <Select
+            label="Quotational period"
+            name={`pricing.${n}.qpRule`}
+            defaultValue={line.qpRule}
+            error={error(`items.0.pricing.${n}.qpRule`)}
+            options={qpRules.map((r) => ({ value: r, label: qpRuleLabels[r] }))}
+          />
+          <Field
+            label="Days (n)"
+            name={`pricing.${n}.qpN`}
+            defaultValue={line.qpN}
+            error={error(`items.0.pricing.${n}.qpN`)}
+          />
+          <Field
+            label="Months after (M+)"
+            name={`pricing.${n}.qpOffset`}
+            defaultValue={line.qpOffset}
+            error={error(`items.0.pricing.${n}.qpOffset`)}
+          />
+          <Field
+            label="Month (YYYY-MM)"
+            name={`pricing.${n}.qpMonth`}
+            defaultValue={line.qpMonth}
+            error={error(`items.0.pricing.${n}.qpMonth`)}
+          />
+          <Select
+            label="Month follows event"
+            name={`pricing.${n}.qpEvent`}
+            defaultValue={line.qpEvent}
+            error={error(`items.0.pricing.${n}.qpEvent`)}
+            options={qpEvents.map((e) => ({ value: e, label: qpEventLabels[e] }))}
+          />
+          <RemoveButton
+            label={`Remove pricing line ${n + 1}`}
+            onClick={() => pricing.remove(key)}
+          />
+        </Row>
+      ))}
+      <button type="button" className="button" onClick={pricing.add}>
+        Add pricing line
+      </button>
+    </>
+  );
+  const analysisBlock = (
+    <>
+      <p className="muted">
+        The contract’s limits per element, in %, laid over the material’s typical analysis. Moisture
+        is H2O.
+      </p>
+      {analysis.rows.map(({ key, line }, n) => (
+        <Row key={key}>
+          <Field
+            label="Element"
+            name={`analysis.${n}.element`}
+            defaultValue={line.element}
+            error={error(`analysis.${n}.element`)}
+          />
+          <Field
+            label="Minimum %"
+            name={`analysis.${n}.min`}
+            defaultValue={line.min}
+            error={error(`analysis.${n}.min`)}
+          />
+          <Field
+            label="Maximum %"
+            name={`analysis.${n}.max`}
+            defaultValue={line.max}
+            error={error(`analysis.${n}.max`)}
+          />
+          <RemoveButton
+            label={`Remove analysis line ${n + 1}`}
+            onClick={() => analysis.remove(key)}
+          />
+        </Row>
+      ))}
+      <button type="button" className="button" onClick={analysis.add}>
+        Add analysis line
+      </button>
+    </>
+  );
+
+  const parts: ContractParts = {
+    vendor,
+    notices,
+    refs,
+    dates,
+    months,
+    currency: currencySelect,
+    provisional,
+    paymentTerms,
+    costs,
+    material: material_,
+    quantity: quantityRow,
+    tolerance: toleranceRow,
+    charges: chargesBlock,
+    pricing: pricingBlock,
+    analysis: analysisBlock,
+  };
+  if (render) return <>{render(parts)}</>;
+  return (
+    <>
+      {parts.vendor}
+      {parts.notices}
+      <Row>{parts.refs}</Row>
+      <Row>{parts.dates}</Row>
+      <Row>
+        {parts.months}
+        {parts.currency}
+      </Row>
+      <Row>{parts.provisional}</Row>
+      {parts.paymentTerms}
+      <Row>{parts.costs}</Row>
+      <h3>Item</h3>
+      {parts.material}
+      <Row>{parts.quantity}</Row>
+      <Row>{parts.tolerance}</Row>
+      <h3>Charges</h3>
+      {parts.charges}
+      <h3>Pricing</h3>
+      {parts.pricing}
+      <h3>Contractual analysis</h3>
+      {parts.analysis}
+    </>
+  );
+}

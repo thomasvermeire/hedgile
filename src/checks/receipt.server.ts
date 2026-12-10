@@ -1,4 +1,5 @@
 import { getContract, listContractItems } from '../contracts/contracts.server.js';
+import { finalLines } from '../contracts/contracts.js';
 import { getCallOff, getDelivery, getDeliveryTotals } from '../deliveries/deliveries.server.js';
 import { getParameter } from '../parameters/parameters.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
@@ -66,7 +67,7 @@ export async function checkReceipt(
   ];
   if (item) {
     const share = div(callOffKg, convert(amount(item.quantity), item.unit, 'kg'));
-    for (const condition of item.pricing) {
+    for (const condition of finalLines(item.pricing)) {
       const symbol = symbols.get(condition.metal);
       if (!symbol) continue;
       const expected = mul(convert(amount(condition.quantity), condition.unit, 'kg'), share);

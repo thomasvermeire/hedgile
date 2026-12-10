@@ -45,6 +45,7 @@ const overview: HedgingOverview = {
     line({ id: 'c', status: 'LAST_KNOWN', backtrading: true, price: '11.6' }),
   ],
   totals: { quantityKg: '100.00000', valueUsd: '1160.00', unpricedCount: 0 },
+  exposure: [],
   options: {
     metals: ['Nickel'],
     qpMonths: ['2019-01'],

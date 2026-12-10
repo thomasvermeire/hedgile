@@ -13,6 +13,8 @@ export interface HedgileIds {
   runId: string;
   /** An uploaded, unread document of Hedgile. */
   documentId: string;
+  /** A reading rule of Hedgile. */
+  ruleId: string;
 }
 
 export type Probe = Record<string, unknown>;
@@ -43,6 +45,11 @@ export function toolProbes(ids: HedgileIds): Record<string, Probe[]> {
     list_valuation_runs: [{}],
     get_metal_report: [{}, { runId: ids.runId }],
     list_document_kinds: [{}],
+    list_reading_rules: [
+      {},
+      { kind: 'purchase_contract' },
+      { vendorId: 'bp_glencore', includeOff: true },
+    ],
     list_documents: [{}],
     get_document: [{ documentId: ids.documentId }],
     ...writeProbes(ids),
@@ -142,5 +149,10 @@ function writeProbes(ids: HedgileIds): Record<string, Probe[]> {
       },
     ],
     set_parameter: [{ key: 'three_way_match_tolerance_pct', value: 1 }],
+    add_reading_rule: [
+      { kind: 'purchase_contract', instruction: 'Rival rule', vendorId: 'bp_glencore' },
+      { kind: 'purchase_contract', instruction: 'Rival rule', sourceDraftId: ids.documentId },
+    ],
+    update_reading_rule: [{ ruleId: ids.ruleId, instruction: 'Hijacked', active: false }],
   };
 }
