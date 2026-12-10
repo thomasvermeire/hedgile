@@ -358,7 +358,7 @@ describe('New certificate field order', () => {
   it('AC2: tab order follows the visual order (DOM order, no positive tabIndex)', () => {
     const els = controls();
     expect(els.every((el) => el.tabIndex <= 0)).toBe(true);
-    expect(els.map((el) => el.getAttribute('name'))).toEqual([
+    expect(els.map((el) => el.getAttribute('name') ?? el.getAttribute('data-field'))).toEqual([
       'kind',
       'issuer',
       'inspectionLotId',

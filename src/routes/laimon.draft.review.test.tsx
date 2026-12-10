@@ -2,7 +2,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formTabs } from '../contracts/form-view';
 import { emptyOptions } from '../laimon/ConfirmDocumentFields';
 import { extractionKinds, type DraftFields } from '../laimon/kinds';
 import { fixtureResponse } from '../laimon/specimens';
@@ -104,65 +103,77 @@ function stubFetch(redirectTo = '/process/purchasing/contracts/con_1') {
 describe('a contract draft in review mode', () => {
   it('AC1: opens as the new-contract screen, with its tabs and sections, filled with what Laimon read', async () => {
     renderPage(page('purchase_contract'));
-    await screen.findByLabelText('Vendor');
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
     const tabs = within(screen.getByRole('tablist', { name: 'Contract terms' })).getAllByRole(
       'tab'
     );
-    expect(tabs.map((t) => t.textContent)).toEqual(formTabs.map((t) => t.label));
+    expect(tabs.map((t) => t.textContent)).toEqual([
+      'Header',
+      'Item and quality',
+      'Pricing conditions',
+    ]);
     expect(screen.getByRole('heading', { name: /^New purchase contract/ })).toBeTruthy();
     for (const title of [
-      'Parties and period',
+      'Parties and references',
+      'Dates',
       'Commercial terms',
       'Item',
-      'Quality',
-      'Pricing conditions',
-      'Charges per WMT',
+      'Quality · contractual analysis',
+      'Delivery maximum per container type',
+      'Metal pricing conditions',
+      'Non-metal pricing conditions',
     ]) {
       expect(screen.getByRole('heading', { name: title, hidden: true })).toBeTruthy();
     }
-    expect(input('Vendor').value).toBe('bp_glencore');
-    expect(input('Our contract number (the buyer’s reference)').value).toBe('P118317');
-    expect(input('Start date').value).toBe('2018-11-18');
-    expect(input('End date').value).toBe('2019-04-30');
+    // the header lines are read-only: hidden inputs hold what is posted, the dates read as 18 Nov 2018
+    const posted = (name: string) =>
+      (document.querySelector(`input[name="${name}"]`) as HTMLInputElement).value;
+    expect(posted('partnerId')).toBe('bp_glencore');
+    expect(posted('ourReference')).toBe('P118317');
+    expect(posted('startDate')).toBe('2018-11-18');
+    expect(posted('endDate')).toBe('2019-04-30');
+    expect(screen.getByText('18 Nov 2018 → 30 Apr 2019')).toBeTruthy();
     expect(input('Quantity').value).toBe('355');
     expect(input('Unit').value).toBe('mt');
-    expect(input('Currency').value).toBe('USD');
+    expect(posted('currency')).toBe('USD');
     // The screen of the other kinds is not this one
     expect(screen.queryByText('Check what Laimon read')).toBeNull();
   });
 
   it('AC1: the charges, pricing lines and contractual analysis keep their rows and field names on their own tabs', async () => {
     renderPage(page('purchase_contract'));
-    await screen.findByLabelText('Vendor');
-    const charges = panel('charges');
-    const names = within(charges).getAllByLabelText('Charge name') as HTMLInputElement[];
-    expect(names.map((n) => n.name)).toEqual(['charge.0.name', 'charge.1.name']);
-    expect(names.map((n) => n.value)).toEqual(['Shipping and handling', 'Treatment']);
-    expect((within(charges).getAllByLabelText('Unit cost') as HTMLInputElement[])[0]!.value).toBe(
-      '-80'
-    );
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
+    // the charges are read-only lines of the Pricing conditions tab; hidden inputs keep their names
     const pricing = panel('pricing-conditions');
-    const refs = within(pricing).getAllByLabelText(
-      'Metal reference'
-    ) as unknown as HTMLSelectElement[];
-    expect(refs.map((r) => r.name)).toEqual(
-      [0, 1, 2, 3].map((n) => `pricing.${n}.metalReferenceId`)
-    );
-    expect(refs.map((r) => r.value)).toEqual(['ref_ni', 'ref_ni', 'ref_co', 'ref_co']);
+    const posted = (name: string) =>
+      (pricing.querySelector(`input[name="${name}"]`) as HTMLInputElement).value;
+    expect(['charge.0.name', 'charge.1.name'].map(posted)).toEqual([
+      'Shipping and handling',
+      'Treatment',
+    ]);
+    expect(posted('charge.0.unitCost')).toBe('-80');
+    // the pricing lines are read-only; hidden inputs keep their rows and field names
+    expect([0, 1, 2, 3].map((n) => posted(`pricing.${n}.metalReferenceId`))).toEqual([
+      'ref_ni',
+      'ref_ni',
+      'ref_co',
+      'ref_co',
+    ]);
     const item = panel('item');
     expect(
       within(item).getByRole('button', { name: /^Source of Contractual analysis:/, hidden: true })
     ).toBeTruthy();
-    expect(within(item).getByText('Add analysis line')).toBeTruthy();
+    expect(within(item).getByText('+ Add element')).toBeTruthy();
     // Each block has a chip of its own: the specimen has charges and pricing, no contractual analysis
     expect(chip('Charges').textContent).toContain('Laimon');
-    expect(chip('Pricing conditions').textContent).toContain('Laimon');
+    expect(chip('Nickel pricing').textContent).toContain('Laimon');
+    expect(chip('Cobalt pricing').textContent).toContain('Laimon');
     expect(chip('Contractual analysis').textContent).toBe('–Not in PDF');
   });
 
   it('AC1: the reading tools stay on the page below the contract form', async () => {
     renderPage(page('purchase_contract'));
-    await screen.findByLabelText('Vendor');
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
     expect(screen.getByRole('region', { name: 'Teach me' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Re-read with current rules' })).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Correct a value' })).toBeTruthy();
@@ -176,9 +187,9 @@ describe('a contract draft in review mode', () => {
         ourReference: { id: 'rul_1', instruction: 'Our number is the buyer reference' },
       },
     } as ReturnType<typeof page>);
-    await screen.findByLabelText('Vendor');
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
     expect(screen.queryByText(/Rule: Our number/)).toBeNull();
-    fireEvent.click(chip('Our contract number'));
+    fireEvent.click(chip('Parties and references'));
     expect(within(sidePanel()).getByText('Rule: Our number is the buyer reference')).toBeTruthy();
   });
 
@@ -192,7 +203,7 @@ describe('a contract draft in review mode', () => {
 
   it('AC2: the editable fields come first and no quote or confidence is shown until asked for', async () => {
     renderPage(page('purchase_contract'));
-    await screen.findByLabelText('Vendor');
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
     expect(screen.queryByText(NUMBER_QUOTE)).toBeNull();
     expect(screen.queryByText(QUANTITY_QUOTE)).toBeNull();
     expect(screen.queryByText(/Confidence \d+%/)).toBeNull();
@@ -203,14 +214,14 @@ describe('a contract draft in review mode', () => {
       form.compareDocumentPosition(sidePanel()) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
 
-    fireEvent.click(chip('Our contract number'));
+    fireEvent.click(chip('Parties and references'));
     expect(within(sidePanel()).getByText(NUMBER_QUOTE)).toBeTruthy();
     expect(screen.queryByText(QUANTITY_QUOTE)).toBeNull();
   });
 
   it('AC2: Show all sources lists every field with its value, confidence and quote, and hides them again', async () => {
     renderPage(page('purchase_contract'));
-    await screen.findByLabelText('Vendor');
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
     fireEvent.click(screen.getByRole('button', { name: 'Show all sources' }));
     const all = within(sidePanel()).getByRole('list', { name: 'Everything Laimon read' });
     expect(within(all).getAllByRole('listitem')).toHaveLength(
@@ -222,72 +233,73 @@ describe('a contract draft in review mode', () => {
     expect(screen.queryByText(NUMBER_QUOTE)).toBeNull();
   });
 
-  it('AC3: a chip says read, to check or not in the PDF with a text and a glyph, and a missing input is dashed', async () => {
+  it('AC3: a pill says read, to check or not in the PDF with a text and a glyph', async () => {
     renderPage(page('purchase_contract'));
-    await screen.findByLabelText('Vendor');
-    const read = chip('Our contract number');
-    expect(read.textContent).toBe('✓Laimon · 97%');
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
+    const read = chip('Parties and references');
+    expect(read.textContent).toMatch(/^✓Laimon · \d+%$/);
     expect(read.className).toContain('rv-chip--read');
-    const check = chip('Quantity');
-    expect(check.textContent).toBe('!Check · 72%');
+    // The Item card has one pill: to check (the quantity is), with the average confidence of the
+    // values read: quantity 72%, basis, element and tolerance 95%
+    const check = chip('Item');
+    expect(check.textContent).toBe('!Check · 89%');
     expect(check.className).toContain('rv-chip--check');
-    const missing = chip('Material');
+    // nothing was read for the contractual analysis: the line says Not set
+    const missing = chip('Contractual analysis');
     expect(missing.textContent).toBe('–Not in PDF');
     expect(missing.className).toContain('rv-chip--missing');
-    expect(input('Material').className).toContain('rv-input--missing');
-    expect(input('Quantity').className).not.toContain('rv-input--missing');
-    expect(input('Our contract number (the buyer’s reference)').className).not.toContain(
-      'rv-input--missing'
-    );
   });
 
   it('AC3: a vendor that matches no master data is to check even when Laimon was sure of the name', async () => {
     const data = page('purchase_contract');
     data.options = { ...options, vendorMatch: { status: 'proposed' as never } as never };
     renderPage(data);
-    await screen.findByLabelText('Vendor');
-    expect(chip('Vendor').textContent).toContain('Check');
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
+    expect(chip('Parties and references').textContent).toContain('Check');
   });
 
   it('AC4: clicking a chip shows the quote, the confidence and the page, and a link to the PDF at that page', async () => {
     renderPage(page('purchase_contract'));
-    await screen.findByLabelText('Vendor');
-    fireEvent.click(chip('Quantity'));
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
+    fireEvent.click(chip('Item'));
     const panel = sidePanel();
     expect(within(panel).getByText(QUANTITY_QUOTE).tagName).toBe('MARK');
     expect(within(panel).getByText('Confidence 72%')).toBeTruthy();
     expect(within(panel).getByText('contract.pdf · page 4')).toBeTruthy();
     expect(within(panel).getByText('355 mt')).toBeTruthy();
-    const link = within(panel).getByRole('link', { name: 'Open full PDF at this page' });
-    expect(link.getAttribute('href')).toBe('/api/laimon/drafts/drf_1/file#page=4');
-    expect(link.getAttribute('target')).toBe('_blank');
-    // The field is selected
-    expect(input('Quantity').closest('.field')?.className).toContain('rv-field--selected');
+    const links = within(panel).getAllByRole('link', { name: 'Open full PDF at this page' });
+    const link = links.find((l) => l.getAttribute('href')?.endsWith('#page=4'));
+    expect(link?.getAttribute('href')).toBe('/api/laimon/drafts/drf_1/file#page=4');
+    expect(link?.getAttribute('target')).toBe('_blank');
+    // The card pill is selected
+    expect(chip('Item').getAttribute('aria-pressed')).toBe('true');
   });
 
   it('AC4: a reading without a page, or a value not in the PDF, says all pages were searched and links without a page', async () => {
     renderPage(page('purchase_contract'));
-    await screen.findByLabelText('Vendor');
-    fireEvent.click(chip('Material'));
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
+    fireEvent.click(chip('Contractual analysis'));
     const panel = sidePanel();
     expect(within(panel).getByText('contract.pdf · Searched all pages')).toBeTruthy();
     expect(within(panel).getByText(/Laimon read:/).textContent).toContain('nothing');
     expect(
       within(panel).getByRole('link', { name: 'Open full PDF at this page' }).getAttribute('href')
     ).toBe('/api/laimon/drafts/drf_1/file');
-    // A read value whose reading has no page
-    fireEvent.click(chip('Currency'));
-    expect(within(sidePanel()).getByText('contract.pdf · Searched all pages')).toBeTruthy();
+    // The terms card holds read values whose reading has no page
+    fireEvent.click(chip('Commercial terms'));
+    expect(
+      within(sidePanel()).getAllByText('contract.pdf · Searched all pages').length
+    ).toBeGreaterThan(0);
     expect(
       within(sidePanel())
-        .getByRole('link', { name: 'Open full PDF at this page' })
-        .getAttribute('href')
-    ).toBe('/api/laimon/drafts/drf_1/file');
+        .getAllByRole('link', { name: 'Open full PDF at this page' })
+        .some((l) => l.getAttribute('href') === '/api/laimon/drafts/drf_1/file')
+    ).toBe(true);
   });
 
   it('AC5: the banner names the PDF, counts what was read, to check and not in the PDF, and offers Open PDF and Replace PDF', async () => {
     renderPage(page('purchase_contract'));
-    await screen.findByLabelText('Vendor');
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
     const banner = screen.getByRole('region', { name: 'Where this contract comes from' });
     expect(banner.textContent).toContain('Laimon filled this contract from contract.pdf');
     // 13 fields: quantity is to check; material and any nulls are not in the PDF
@@ -311,23 +323,23 @@ describe('a contract draft in review mode', () => {
 
   it('AC5: without a PDF there is no Open PDF link, the upload is offered and Confirm waits', async () => {
     renderPage(page('purchase_contract', { hasFile: false }));
-    await screen.findByLabelText('Vendor');
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
     expect(screen.queryByRole('link', { name: 'Open PDF' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Open full PDF at this page' })).toBeNull();
     expect(screen.getByText('Browse for a PDF')).toBeTruthy();
     expect(screen.getByText(/Attach the PDF first/)).toBeTruthy();
     expect(confirmButton().hasAttribute('disabled')).toBe(true);
-    fireEvent.click(chip('Quantity'));
+    fireEvent.click(chip('Item'));
     expect(within(sidePanel()).queryByRole('link')).toBeNull();
   });
 
   it('AC6: editing and choosing chips save nothing; Confirm posts the confirm body once', async () => {
     const fetchMock = stubFetch();
     const router = renderPage(page('purchase_contract'));
-    await screen.findByLabelText('Vendor');
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
     fireEvent.change(input('Quantity'), { target: { value: '1000' } });
     fireEvent.change(input('Material'), { target: { value: 'mat_m0001' } });
-    fireEvent.click(chip('Quantity'));
+    fireEvent.click(chip('Item'));
     fireEvent.click(screen.getByRole('button', { name: 'Show all sources' }));
     expect(fetchMock).not.toHaveBeenCalled();
     fireEvent.click(confirmButton());
@@ -369,7 +381,7 @@ describe('a contract draft in review mode', () => {
       )
     );
     const router = renderPage(page('purchase_contract'));
-    await screen.findByLabelText('Vendor');
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
     fireEvent.click(confirmButton());
     expect(await screen.findByText('Choose a material')).toBeTruthy();
     expect(router.state.location.pathname).toBe('/laimon/drafts/drf_1');
@@ -381,7 +393,7 @@ describe('a contract draft in review mode', () => {
 
   it('AC6: the bar counts what is left, and Ready to save appears when nothing is', async () => {
     renderPage(page('purchase_contract'));
-    await screen.findByLabelText('Vendor');
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
     await waitFor(() =>
       expect(document.querySelector('.rv-bar__summary')?.textContent).toContain(
         '1 field to check and 1 to fill in before saving'
@@ -399,7 +411,7 @@ describe('a contract draft in review mode', () => {
   it('AC6: Discard draft asks first; cancelling posts nothing, confirming posts /discard', async () => {
     const fetchMock = stubFetch();
     const router = renderPage(page('purchase_contract'));
-    await screen.findByLabelText('Vendor');
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
     fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }));
     let dialog = screen.getByRole('dialog', { name: 'Discard this draft?' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
@@ -418,7 +430,7 @@ describe('a contract draft in review mode', () => {
 
   it('AC6: leaving a changed form asks first; Stay keeps the page, Leave goes on', async () => {
     const router = renderPage(page('purchase_contract'));
-    await screen.findByLabelText('Vendor');
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
     fireEvent.change(input('Quantity'), { target: { value: '5' } });
     await router.navigate('/other');
     const prompt = await screen.findByRole('alertdialog', { name: 'Leave this page?' });
@@ -440,7 +452,7 @@ describe('a contract draft in review mode', () => {
   it('AC6: leaving an untouched form does not ask, and the browser is not warned', async () => {
     const warn = vi.spyOn(window, 'addEventListener');
     const router = renderPage(page('purchase_contract'));
-    await screen.findByLabelText('Vendor');
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
     expect(warn.mock.calls.some(([type]) => String(type) === 'beforeunload')).toBe(false);
     await router.navigate('/other');
     await waitFor(() => expect(router.state.location.pathname).toBe('/other'));
@@ -450,7 +462,7 @@ describe('a contract draft in review mode', () => {
   it('AC6: a changed form warns the browser before the tab closes', async () => {
     const warn = vi.spyOn(window, 'addEventListener');
     renderPage(page('purchase_contract'));
-    await screen.findByLabelText('Vendor');
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
     fireEvent.change(input('Quantity'), { target: { value: '5' } });
     await waitFor(() =>
       expect(warn.mock.calls.some(([type]) => String(type) === 'beforeunload')).toBe(true)
@@ -458,5 +470,62 @@ describe('a contract draft in review mode', () => {
     const event = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
+  });
+  it('AC1: clicking the pill of the selected card again unselects it, the panel returns to its empty state', async () => {
+    renderPage(page('purchase_contract'));
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
+    fireEvent.click(chip('Parties and references'));
+    expect(chip('Parties and references').getAttribute('aria-pressed')).toBe('true');
+    expect(within(sidePanel()).getByText(NUMBER_QUOTE)).toBeTruthy();
+    fireEvent.click(chip('Parties and references'));
+    expect(chip('Parties and references').getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByText(NUMBER_QUOTE)).toBeNull();
+    expect(sidePanel().textContent).toContain('Select a source chip');
+  });
+
+  it('AC2: pressing Escape unselects the current chip, and does nothing when none is selected', async () => {
+    renderPage(page('purchase_contract'));
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(sidePanel().textContent).toContain('Select a source chip');
+    fireEvent.click(chip('Parties and references'));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(chip('Parties and references').getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByText(NUMBER_QUOTE)).toBeNull();
+  });
+
+  it('AC3: the Source panel has a close button that unselects the chip, and only while one is selected', async () => {
+    renderPage(page('purchase_contract'));
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
+    expect(within(sidePanel()).queryByRole('button', { name: 'Close source' })).toBeNull();
+    fireEvent.click(chip('Parties and references'));
+    fireEvent.click(within(sidePanel()).getByRole('button', { name: 'Close source' }));
+    expect(chip('Parties and references').getAttribute('aria-pressed')).toBe('false');
+    expect(within(sidePanel()).queryByRole('button', { name: 'Close source' })).toBeNull();
+  });
+
+  it('AC4: clicking a different chip moves the selection to that field', async () => {
+    renderPage(page('purchase_contract'));
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
+    fireEvent.click(chip('Commercial terms'));
+    fireEvent.click(chip('Parties and references'));
+    expect(chip('Commercial terms').getAttribute('aria-pressed')).toBe('false');
+    expect(chip('Parties and references').getAttribute('aria-pressed')).toBe('true');
+    expect(within(sidePanel()).getByText(NUMBER_QUOTE)).toBeTruthy();
+  });
+
+  it('B AC2: a long PDF file name is in the panel with the full name on hover, and the read value and quote wrap inside the card', async () => {
+    const longName = `${'Glencore-sales-contract-P118317-'.repeat(6)}final-signed.pdf`;
+    const data = page('purchase_contract');
+    data.draft.filename = longName;
+    renderPage(data);
+    await screen.findByRole('heading', { name: /^New purchase contract/ });
+    fireEvent.click(chip('Parties and references'));
+    const file = sidePanel().querySelector('.rv-panel__file') as HTMLElement;
+    expect(file.getAttribute('title')).toBe(longName);
+    expect(file.textContent).toContain(longName);
+    expect(sidePanel().querySelector('.rv-read')).toBeTruthy();
+    expect(sidePanel().querySelector('.rv-quote')).toBeTruthy();
+    expect(sidePanel().querySelector('.rv-panel')).toBeTruthy();
   });
 });

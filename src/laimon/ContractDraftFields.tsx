@@ -30,13 +30,6 @@ import {
 import type { ConfirmOptions } from './ConfirmDocumentFields';
 import type { DraftFields } from './kinds';
 
-/** What review mode hangs on each field: its source chip, the input class and the selected outline. */
-export interface ReviewHooks {
-  chip: (name: string) => ReactNode;
-  inputClass: (name: string) => string | undefined;
-  wrapperClass: (name: string) => string | undefined;
-}
-
 /** The pieces of the contract draft form, so a screen can lay them out on its own tabs. */
 export interface ContractParts {
   vendor: ReactNode;
@@ -114,14 +107,11 @@ export function ContractFields({
   fields,
   options,
   error,
-  review,
   render,
 }: {
   fields: DraftFields;
   options: ConfirmOptions;
   error: ErrorOf;
-  /** Review mode: a source chip and a class per field. */
-  review?: ReviewHooks;
   /** Review mode lays the parts out on tabs; without it they follow one another on one page. */
   render?: (parts: ContractParts) => ReactNode;
 }) {
@@ -155,20 +145,10 @@ export function ContractFields({
     ...readAnalysis.unreadable,
   ];
 
-  const rv = (name: string) =>
-    review
-      ? {
-          labelExtra: review.chip(name),
-          inputClassName: review.inputClass(name),
-          wrapperClassName: review.wrapperClass(name),
-        }
-      : {};
-
   const vendor = (
     <>
       <Select
         label="Vendor"
-        {...rv('partnerId')}
         name="partnerId"
         defaultValue={match?.status === 'matched' ? match.partner.id : ''}
         error={error('partnerId')}
@@ -208,14 +188,12 @@ export function ContractFields({
     <>
       <Field
         label="Our contract number (the buyer’s reference)"
-        {...rv('ourReference')}
         name="ourReference"
         defaultValue={first.ourReference}
         error={error('ourReference')}
       />
       <Field
         label="Their reference (the seller’s contract number)"
-        {...rv('externalNumber')}
         name="externalNumber"
         defaultValue={first.externalNumber}
         error={error('externalNumber')}
@@ -231,7 +209,6 @@ export function ContractFields({
     <>
       <Field
         label="Start date"
-        {...rv('startDate')}
         name="startDate"
         type="date"
         defaultValue={first.startDate}
@@ -239,7 +216,6 @@ export function ContractFields({
       />
       <Field
         label="End date"
-        {...rv('endDate')}
         name="endDate"
         type="date"
         defaultValue={first.endDate}
@@ -247,7 +223,6 @@ export function ContractFields({
       />
       <Field
         label="Delivery date"
-        {...rv('deliveryDate')}
         name="deliveryDate"
         type="date"
         defaultValue={first.deliveryDate}
@@ -259,14 +234,12 @@ export function ContractFields({
     <>
       <Field
         label="Expected delivery month (YYYY-MM)"
-        {...rv('expectedDeliveryMonth')}
         name="expectedDeliveryMonth"
         defaultValue={first.expectedDeliveryMonth}
         error={error('expectedDeliveryMonth')}
       />
       <Field
         label="Expected shipment month (YYYY-MM)"
-        {...rv('expectedShipmentMonth')}
         name="expectedShipmentMonth"
         defaultValue={first.expectedShipmentMonth}
         error={error('expectedShipmentMonth')}
@@ -276,7 +249,6 @@ export function ContractFields({
   const currencySelect = (
     <Select
       label="Currency"
-      {...rv('currency')}
       name="currency"
       defaultValue={first.currency || 'USD'}
       error={error('currency')}
@@ -287,21 +259,18 @@ export function ContractFields({
     <>
       <Field
         label="Provisional %"
-        {...rv('provisionalPct')}
         name="provisionalPct"
         defaultValue={first.provisionalPct}
         error={error('provisionalPct')}
       />
       <Field
         label="Payment days, provisional invoice"
-        {...rv('paymentDaysProvisional')}
         name="paymentDaysProvisional"
         defaultValue={first.paymentDaysProvisional}
         error={error('paymentDaysProvisional')}
       />
       <Field
         label="Payment days, final invoice"
-        {...rv('paymentDaysFinal')}
         name="paymentDaysFinal"
         defaultValue={first.paymentDaysFinal}
         error={error('paymentDaysFinal')}
@@ -324,7 +293,6 @@ export function ContractFields({
   const material_ = (
     <Select
       label="Material"
-      {...rv('materialId')}
       name="materialId"
       defaultValue={material?.id ?? ''}
       error={error('materialId', 'items.0.materialId')}
@@ -335,14 +303,12 @@ export function ContractFields({
     <>
       <Field
         label="Quantity"
-        {...rv('quantity')}
         name="quantity"
         defaultValue={first.quantity}
         error={error('quantity', 'items.0.quantity')}
       />
       <Select
         label="Unit"
-        {...rv('unit')}
         name="unit"
         defaultValue={first.unit}
         error={error('unit', 'items.0.unit')}
@@ -350,7 +316,6 @@ export function ContractFields({
       />
       <Select
         label="Quantity basis"
-        {...rv('quantityBasis')}
         name="quantityBasis"
         defaultValue={first.quantityBasis}
         error={error('items.0.quantityBasis')}
@@ -358,7 +323,6 @@ export function ContractFields({
       />
       <Field
         label="Element of the contained metal"
-        {...rv('quantityBasisElement')}
         name="quantityBasisElement"
         defaultValue={first.quantityBasisElement}
         error={error('items.0.quantityBasisElement')}
@@ -369,14 +333,12 @@ export function ContractFields({
     <>
       <Field
         label="Tolerance %"
-        {...rv('tolerancePct')}
         name="tolerancePct"
         defaultValue={first.tolerancePct}
         error={error('tolerancePct', 'items.0.tolerancePct')}
       />
       <Select
         label="Tolerance option holder"
-        {...rv('toleranceOption')}
         name="toleranceOption"
         defaultValue={first.toleranceOption}
         error={error('items.0.toleranceOption')}

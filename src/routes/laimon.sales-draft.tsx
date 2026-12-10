@@ -5,6 +5,7 @@ import type { PartnerMatch } from '../laimon/partner-match.server';
 import type { Partner } from '../partners/partners';
 import type { Clause, RequiredField } from '../sales-drafts/essentials';
 import { api, type FieldErrors } from '../web/api';
+import { DateInput } from '../ui/DateInput';
 
 export const handle = { title: 'Sales contract draft · Hedgile' };
 
@@ -201,12 +202,7 @@ export default function SalesDraftPage() {
             </div>
             <div className="field">
               <label htmlFor="postingDate">Posting date</label>
-              <input
-                id="postingDate"
-                name="postingDate"
-                type="date"
-                defaultValue={draft.postingDate}
-              />
+              <DateInput id="postingDate" name="postingDate" defaultValue={draft.postingDate} />
               {errors.postingDate && <p className="field__error">{errors.postingDate}</p>}
             </div>
             <button type="submit" className="button">
