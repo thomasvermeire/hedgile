@@ -108,7 +108,7 @@ describe('the New document page', () => {
     expect(await screen.findByText('Drop a PDF here')).toBeTruthy();
   });
 
-  it('a drop that holds no file (a link from a web page or mail) says so and uploads nothing', async () => {
+  it('AC1: a drop that holds no file (a link from a web page or mail) says so and uploads nothing', async () => {
     const fetchMock = stubUpload();
     renderPage();
     const z = await zone();
@@ -120,7 +120,7 @@ describe('the New document page', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('a file given only through items (some browsers) is still uploaded', async () => {
+  it('AC2: a file given only through items (some browsers) is still uploaded', async () => {
     const fetchMock = stubUpload();
     renderPage();
     const z = await zone();
@@ -130,6 +130,21 @@ describe('the New document page', () => {
     });
     expect(await screen.findByText('Got it. Over to Claude.')).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC3: Safari-style enter/leave pairs without relatedTarget keep the highlight until the drag really leaves', async () => {
+    renderPage();
+    const z = await zone();
+    const child = z.querySelector('.newdoc__zone-text') as HTMLElement;
+    fireEvent.dragEnter(z);
+    expect(screen.getByText('Let go, I’ve got it')).toBeTruthy();
+    // Moving onto a child: Safari fires enter on the child, then leave on the zone with no relatedTarget
+    fireEvent.dragEnter(child);
+    fireEvent.dragLeave(z, { relatedTarget: null });
+    expect(screen.getByText('Let go, I’ve got it')).toBeTruthy();
+    // Back out of the child and out of the zone
+    fireEvent.dragLeave(child, { relatedTarget: null });
+    expect(screen.getByText('Drop a PDF here')).toBeTruthy();
   });
 
   it('says so when the clipboard is not available', async () => {
