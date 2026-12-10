@@ -85,8 +85,8 @@ describe('value snapshots of P118317', () => {
       expect(snap.inputs.nwwKg).toBeTruthy();
       expect(snap.inputs.metals.map((m) => m.element)).toEqual(['Ni', 'Co']);
       expect(snap.inputs.charges).toEqual([
-        { code: 'S&H', amountPerWmt: '80', unitBasis: 'wmt', element: null },
-        { code: 'TC', amountPerWmt: '35', unitBasis: 'wmt', element: null },
+        { code: 'S&H', amountPerWmt: '80', unitBasis: 'wmt', direction: 'deduct', element: null },
+        { code: 'TC', amountPerWmt: '35', unitBasis: 'wmt', direction: 'deduct', element: null },
       ]);
     }
   });

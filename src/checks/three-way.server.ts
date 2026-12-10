@@ -9,7 +9,17 @@ import {
   listLots,
 } from '../deliveries/deliveries.server.js';
 import type { Lot, Totals } from '../deliveries/deliveries.js';
-import { chargeAmount, chargeBasisText, signedUnitCost, sumCharges } from '../contracts/charges.js';
+import {
+  chargeAmount,
+  chargeBasisText,
+  signedUnitCost,
+  sumCharges,
+  type ChargeTerms,
+} from '../contracts/charges.js';
+
+/** A charge's unit cost as the match shows it: "80" deducted, "+10" added. */
+const chargeCostText = (c: Pick<ChargeTerms, 'amountPerWmt' | 'direction'>): string =>
+  c.direction === 'add' ? `+${c.amountPerWmt}` : c.amountPerWmt;
 import { getInvoice } from '../invoices/invoices.server.js';
 import { listAnalyses } from '../quality/analysis.server.js';
 import { activeStageCode } from '../quality/analysis.js';
@@ -185,12 +195,14 @@ export async function threeWayMatch(
       expected: Amount | null;
       actual: Amount | null;
       places?: number;
+      /** How the expected figure reads, when not its number (a charge: "80", "+10"). */
+      expectedText?: string | null;
     }
   ): void => {
-    const { expected, actual, places, ...rest } = r;
+    const { expected, actual, places, expectedText, ...rest } = r;
     rows.push({
       ...rest,
-      expected: show(expected, places),
+      expected: expectedText !== undefined ? expectedText : show(expected, places),
       invoice: rest.invoice ?? show(actual, places),
       ...status(expected, actual, tolerance),
     });
@@ -386,11 +398,14 @@ export async function threeWayMatch(
       group: 'charges',
       label: `${code} ${chargeBasisText(onContract ?? onInvoice ?? {})}`,
       unit: `${invoice.currency}/${unitOfBasis((onContract ?? onInvoice)?.unitBasis)}`,
-      // signed: a deduction is negative, so a charge added on one side and deducted on the other differs
-      contract: onContract ? signedUnitCost(onContract) : null,
+      // compared signed (a deduction is negative), so a charge added on one side and deducted on the
+      // other is flagged; shown as the cost, with + when it is added
+      contract: onContract ? chargeCostText(onContract) : null,
       expected: amount(onContract ? signedUnitCost(onContract) : '0'),
+      expectedText: onContract ? chargeCostText(onContract) : '0',
       expectedSource: 'Contract charges',
       actual: amount(onInvoice ? signedUnitCost(onInvoice) : '0'),
+      invoice: onInvoice ? chargeCostText(onInvoice) : null,
     });
   }
   const contractFixed = amount(contract.fixedCosts ?? '0');

@@ -219,12 +219,12 @@ describe('confirming a purchase contract draft', () => {
     expect(n?.n).toBe(0);
   });
 
-  it('refusal: a charge the contract cannot store yet (an addition, another basis) is refused on its line', async () => {
+  it('refusal: a charge on a unit the contract cannot store is refused on its line', async () => {
     const draftId = await attachedDraft();
     const result = (await submit(
       draftId,
-      formEntries({ 'charge.0.unitCost': '80', 'charge.1.unitBasis': 'DMT' })
+      formEntries({ 'charge.1.unitBasis': 'barrel' })
     )) as unknown as { data: { errors: Record<string, string> } };
-    expect(result.data.errors['charges.0.unitCost']).toMatch(/negative/);
+    expect(result.data.errors['charges.1.unitBasis']).toMatch(/WMT, DMT or lb/);
   });
 });

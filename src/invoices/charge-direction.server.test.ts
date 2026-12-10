@@ -181,8 +181,8 @@ describe('charges deducted from or added to the price', () => {
     const m = await json<ThreeWayMatch>(await get(`/api/checks/invoices/${inv.id}/three-way`));
     const row = (key: string) => m.rows.find((r) => r.key === key);
     expect(row('chargesTotal')).toMatchObject({ expected: '3730', status: 'ok' });
-    expect(row('charge:S&H')).toMatchObject({ contract: '-80', status: 'ok' });
-    expect(row('charge:PREM')).toMatchObject({ contract: '10', status: 'ok' });
+    expect(row('charge:S&H')).toMatchObject({ contract: '80', invoice: '80', status: 'ok' });
+    expect(row('charge:PREM')).toMatchObject({ contract: '+10', invoice: '+10', status: 'ok' });
   });
 
   it('AC4: an invoice that deducts a charge the contract adds is flagged', async () => {
