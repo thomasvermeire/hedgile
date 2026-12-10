@@ -71,6 +71,12 @@ export const releases: Release[] = [
           'Contract charges: choose whether each charge is deducted from or added to the price',
         laimonadeId: '6b1a416941340380da4a219c',
       },
+      {
+        type: 'bug',
+        title:
+          'A draft with its PDF attached shows View PDF and Replace PDF instead of Browse for a PDF',
+        laimonadeId: '6b1a42e541340380da4a2a99',
+      },
     ],
   },
   {

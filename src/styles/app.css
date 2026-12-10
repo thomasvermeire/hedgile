@@ -912,6 +912,12 @@ select:focus {
 .dropzone p {
   margin: 0;
 }
+.dropzone__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
 .dropzone.is-dragging {
   border-color: var(--brand);
   background: var(--brand-soft);

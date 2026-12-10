@@ -393,6 +393,25 @@ export async function attachDraftFile(
   return true;
 }
 
+/**
+ * The stored PDF of a draft of the signed-in person's organisation, to view it: null when the draft is
+ * not theirs, has no file yet or the object is gone. Any status: a confirmed draft's PDF stays viewable.
+ */
+export async function readDraftFile(
+  tenant: Tenant,
+  bucket: R2Bucket,
+  draftId: string
+): Promise<{ filename: string; body: ReadableStream } | null> {
+  const draft = await tenant.db.first<{ filename: string; r2Key: string | null }>(
+    `SELECT filename, r2_key AS "r2Key" FROM extraction_drafts WHERE organisation_id = $1 AND id = $2`,
+    [tenant.organisationId, draftId]
+  );
+  if (!draft?.r2Key) return null;
+  const object = await bucket.get(draft.r2Key);
+  if (!object) return null;
+  return { filename: draft.filename, body: object.body };
+}
+
 /** What a draft of a document nobody has read yet is called: the PDF is stored, `fields` is empty. */
 export const UNREAD_KIND = 'document';
 

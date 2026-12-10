@@ -85,7 +85,46 @@ describe('the PDF drop zone on the draft page', () => {
   });
 
   it('says when a PDF is already attached', () => {
-    setup(true);
+    render(<DraftFileDrop draftId="drf_1" hasFile fileName="x.pdf" onAttached={vi.fn()} />);
     expect(screen.getByText(/A PDF is attached \(x\.pdf\)/)).toBeTruthy();
+  });
+
+  it('AC1: with a PDF attached, View PDF opens the stored PDF in a new tab and is not the file picker', () => {
+    render(<DraftFileDrop draftId="drf_1" hasFile fileName="x.pdf" onAttached={vi.fn()} />);
+    const view = screen.getByRole('link', { name: 'View PDF' });
+    expect(view.getAttribute('href')).toBe('/api/laimon/drafts/drf_1/file');
+    expect(view.getAttribute('target')).toBe('_blank');
+    expect(view.getAttribute('rel')).toContain('noopener');
+    expect(view.className).toContain('button--primary');
+    // the file picker is no longer behind the main action
+    expect(screen.queryByLabelText('Browse for a PDF')).toBeNull();
+    expect(view.closest('label')).toBeNull();
+  });
+
+  it('AC2: replacing is a separate secondary action, Replace PDF, and drag and drop still replaces', async () => {
+    const fetchMock = vi.fn(async () => new Response('{"ok":true}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const onAttached = vi.fn();
+    render(<DraftFileDrop draftId="drf_1" hasFile fileName="x.pdf" onAttached={onAttached} />);
+    const replace = screen.getByLabelText('Replace PDF') as HTMLInputElement;
+    expect(replace.type).toBe('file');
+    expect(screen.getByText('Replace PDF').className).not.toContain('button--primary');
+    pick(replace, new File(['%PDF-1.7'], 'b.pdf', { type: 'application/pdf' }));
+    await waitFor(() => expect(onAttached).toHaveBeenCalledTimes(1));
+    fireEvent.drop(screen.getByTestId('draft-file-drop'), {
+      dataTransfer: { files: [new File(['%PDF-1.7'], 'c.pdf', { type: 'application/pdf' })] },
+    });
+    await waitFor(() => expect(onAttached).toHaveBeenCalledTimes(2));
+    expect(fetchMock.mock.calls.map((c) => (c as unknown as [string])[0])).toEqual([
+      '/api/laimon/drafts/drf_1/file',
+      '/api/laimon/drafts/drf_1/file',
+    ]);
+  });
+
+  it('AC3: before a PDF is attached there is no View PDF, and Browse for a PDF is the file picker', () => {
+    const { input } = setup(false);
+    expect(input.type).toBe('file');
+    expect(screen.queryByRole('link', { name: 'View PDF' })).toBeNull();
+    expect(screen.queryByLabelText('Replace PDF')).toBeNull();
   });
 });

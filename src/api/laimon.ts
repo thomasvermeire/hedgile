@@ -20,6 +20,7 @@ import {
   getDraft,
   InvalidDocumentError,
   RereadUnavailableError,
+  readDraftFile,
   rereadWithLaimon,
 } from '../laimon/drafts.server.js';
 import { extractionKinds } from '../laimon/kinds.js';
@@ -326,6 +327,20 @@ api.post('/documents', async (c) => {
   } catch (error) {
     return laimonError(c, error, 'store this document');
   }
+});
+
+/** The stored PDF of a draft, shown in the browser (View PDF); 404 for another organisation's draft. */
+api.get('/drafts/:id/file', async (c) => {
+  const found = await readDraftFile(c.var.tenant, c.env.ATTACHMENTS, c.req.param('id'));
+  if (!found) return c.json({ error: 'not_found' }, 404);
+  return new Response(found.body, {
+    headers: {
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="${found.filename.replace(/"/g, '')}"`,
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
 });
 
 /**

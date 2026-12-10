@@ -97,7 +97,13 @@ import {
   listReadings,
   ReadingError,
 } from '../laimon/readings.server';
-import { claimDraft, DraftClosedError, getDraft, discardDraft } from '../laimon/drafts.server';
+import {
+  claimDraft,
+  DraftClosedError,
+  getDraft,
+  discardDraft,
+  readDraftFile,
+} from '../laimon/drafts.server';
 import { ruleOffersFor } from '../reading-rules/offers.server';
 import {
   activeRulesOfKind,
@@ -397,6 +403,16 @@ describe('AC6 organisation isolation', () => {
     expect((await getCompany(hedgile, 'co_hedgile_limited'))?.name).toBe('Hedgile Limited');
     expect((await getMaterial(hedgile, 'mat_ni_cathode'))?.name).toBe('Nickel cathodes');
     expect((await getDraft(hedgile, 'drf_h'))?.status).toBe('draft');
+  });
+
+  it('another organisation cannot view the stored PDF of a Hedgile draft', async () => {
+    const bucket = createTestR2();
+    await bucket.put('org_hedgile/drafts/drf_h/f-h.pdf', '%PDF-1.7 hedgile');
+    await db.execute(
+      `UPDATE extraction_drafts SET r2_key = 'org_hedgile/drafts/drf_h/f-h.pdf' WHERE id = 'drf_h'`
+    );
+    expect(await readDraftFile(hedgile, bucket, 'drf_h')).not.toBeNull();
+    expect(await readDraftFile(other, bucket, 'drf_h')).toBeNull();
   });
 
   it('another organisation cannot see, edit or accept the readings of a Hedgile draft', async () => {
