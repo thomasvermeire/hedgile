@@ -50,9 +50,9 @@ describe('the contract confirm form', () => {
     renderForm();
     expect(value('Our contract number (the buyer’s reference)')).toBe('P118317');
     expect(value('Their reference (the seller’s contract number)')).toBe('54917731');
-    expect(value('Start date')).toBe('2018-11-18');
-    expect(value('End date')).toBe('2019-04-30');
-    expect(value('Delivery date')).toBe('2018-12-15');
+    expect(value('Start date')).toBe('18 Nov 2018');
+    expect(value('End date')).toBe('30 Apr 2019');
+    expect(value('Delivery date')).toBe('15 Dec 2018');
     expect(value('Expected delivery month (YYYY-MM)')).toBe('2018-12');
     expect(value('Expected shipment month (YYYY-MM)')).toBe('');
     expect(value('Quantity')).toBe('355');

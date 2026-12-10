@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { DateInput } from './DateInput';
 import { today } from '../posting/dates';
 
 interface PostingDateFieldProps {
@@ -25,15 +26,14 @@ export function PostingDateField({
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <input
+      <DateInput
         id={id}
         name={name}
-        type="date"
         defaultValue={defaultValue ?? now}
         max={testMode ? undefined : now}
         required
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? `${id}-error` : undefined}
+        invalid={Boolean(error)}
+        describedBy={error ? `${id}-error` : undefined}
       />
       {error && (
         <p className="field__error" id={`${id}-error`}>
