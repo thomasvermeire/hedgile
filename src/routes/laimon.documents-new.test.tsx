@@ -108,6 +108,30 @@ describe('the New document page', () => {
     expect(await screen.findByText('Drop a PDF here')).toBeTruthy();
   });
 
+  it('a drop that holds no file (a link from a web page or mail) says so and uploads nothing', async () => {
+    const fetchMock = stubUpload();
+    renderPage();
+    const z = await zone();
+    fireEvent.dragEnter(z);
+    fireEvent.drop(z, { dataTransfer: { files: [], items: [] } });
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toMatch(/held no file/);
+    expect(screen.getByText('Drop a PDF here')).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('a file given only through items (some browsers) is still uploaded', async () => {
+    const fetchMock = stubUpload();
+    renderPage();
+    const z = await zone();
+    const file = pdf();
+    fireEvent.drop(z, {
+      dataTransfer: { files: [], items: [{ kind: 'file', getAsFile: () => file }] },
+    });
+    expect(await screen.findByText('Got it. Over to Claude.')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('says so when the clipboard is not available', async () => {
     stubUpload();
     vi.stubGlobal('navigator', {
