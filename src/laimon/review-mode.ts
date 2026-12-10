@@ -62,21 +62,45 @@ export function pageText(page?: number | null): string {
 }
 
 /**
- * The form field -> the draft field it starts from. A form field with no entry (provisional %,
- * fixed costs ...) has no source chip: Laimon was never asked for it.
+ * The form field -> the draft fields it can start from, the first one that has a value winning. A
+ * form field with no entry (fixed costs, freight ...) has no source chip: Laimon was never asked for
+ * it. The three repeatable blocks are named by their block.
  */
-export const contractSources: Record<string, string> = {
-  partnerId: 'vendor',
-  externalNumber: 'contractNumber',
-  startDate: 'contractDate',
-  endDate: 'deliveryPeriod',
-  deliveryDate: 'deliveryPeriod',
-  currency: 'currency',
-  materialId: 'material',
-  quantity: 'quantity',
-  unit: 'quantity',
-  pricing: 'priceBasis',
+export const contractSources: Record<string, readonly string[]> = {
+  partnerId: ['vendor'],
+  ourReference: ['ourReference'],
+  externalNumber: ['theirReference', 'contractNumber'],
+  startDate: ['startDate', 'contractDate'],
+  endDate: ['endDate', 'deliveryPeriod'],
+  deliveryDate: ['deliveryDate', 'deliveryPeriod'],
+  expectedDeliveryMonth: ['expectedDeliveryMonth'],
+  expectedShipmentMonth: ['expectedShipmentMonth'],
+  currency: ['currency'],
+  provisionalPct: ['provisionalPct'],
+  paymentDaysProvisional: ['paymentDaysProvisional'],
+  paymentDaysFinal: ['paymentDaysFinal'],
+  materialId: ['material'],
+  quantity: ['quantity'],
+  unit: ['quantity'],
+  quantityBasis: ['quantityBasis'],
+  quantityBasisElement: ['quantityBasisElement'],
+  tolerancePct: ['tolerancePct'],
+  toleranceOption: ['toleranceOption'],
+  charges: ['charges'],
+  pricing: ['pricingLines', 'priceBasis'],
+  analysis: ['contractualAnalysis'],
 };
+
+/** The draft field (name and reading) a form field or block starts from; the first candidate when none has a value. */
+export function sourceOf(
+  fields: DraftFields,
+  formName: string
+): { name: string; field: ExtractedField | undefined } | null {
+  const names = contractSources[formName];
+  if (!names || names.length === 0) return null;
+  const name = names.find((n) => sourceStatus(fields[n]) !== 'missing') ?? names[0]!;
+  return { name, field: fields[name] };
+}
 
 /** The required form fields (name -> label) the person must fill in before the contract can be saved. */
 export const requiredContractFields: Record<string, string> = {

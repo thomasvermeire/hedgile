@@ -5,6 +5,12 @@ import { isIsoDate } from '../posting/dates.js';
 import { decimalString } from '../units/decimal.js';
 import { unitSchema } from '../units/units.js';
 import type { Direction } from '../contracts/contracts.js';
+import {
+  chargeBases,
+  chargeDirections,
+  type ChargeBasis,
+  type ChargeDirection,
+} from '../contracts/charges.js';
 
 export const invoiceKinds = ['provisional', 'final'] as const;
 export type InvoiceKind = (typeof invoiceKinds)[number];
@@ -39,7 +45,16 @@ export const invoiceChargeInput = z.object({
     .min(1)
     .max(10)
     .transform((v) => v.toUpperCase()),
+  /** The unit cost per unit of the basis, a positive number. */
   amountPerWmt: nonNegative,
+  /** Left out: the contract's basis for that code, else per WMT. */
+  unitBasis: z.enum(chargeBases).optional(),
+  /** Left out: the contract's direction for that code, else deducted. */
+  direction: z.enum(chargeDirections).optional(),
+  element: z
+    .union([z.string().trim().max(10), z.null()])
+    .optional()
+    .transform((v) => (v ? v : null)),
 });
 
 /**
@@ -113,6 +128,10 @@ export interface InvoiceLine {
 export interface InvoiceCharge {
   code: string;
   amountPerWmt: string;
+  unitBasis: ChargeBasis;
+  /** Deducted from or added to the invoice; `amount` is always the positive size of the charge. */
+  direction: ChargeDirection;
+  element: string | null;
   amount: string;
 }
 

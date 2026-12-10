@@ -12,7 +12,11 @@ export function referencesFromDraft(kind: string, fields: DraftFields): LinkRefe
   const v = (name: string): string | null => fields[name]?.value?.trim() || null;
   switch (kind) {
     case 'purchase_contract':
-      return { kind, partnerName: v('vendor'), contractReference: v('contractNumber') };
+      return {
+        kind,
+        partnerName: v('vendor'),
+        contractReference: v('ourReference') ?? v('contractNumber') ?? v('theirReference'),
+      };
     case 'proforma_invoice':
       return {
         kind,

@@ -13,6 +13,7 @@
  * The filters combine (`&`). The contract page has the same tables under its Pricing lines and Hedging lines tabs.
  */
 import type { HedgingLine, HedgingTotals } from './lines';
+import type { ExposureRow } from './quantity-basis';
 import type { PriceStatus } from './quote-price';
 
 export const HEDGING_PATH = '/process/hedging';
@@ -88,5 +89,7 @@ export function hedgingUrl(filter: HedgingFilter = {}): string {
 export interface HedgingOverview {
   lines: HedgingLineRow[];
   totals: HedgingTotals;
+  /** Per pricing line shown: expected payable metal with min / max from the item's tolerance. */
+  exposure: ExposureRow[];
   options: { metals: string[]; qpMonths: string[]; contracts: { id: string; number: string }[] };
 }

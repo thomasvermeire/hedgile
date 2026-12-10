@@ -3,8 +3,15 @@ import { z } from 'zod';
 import { analysisBases, type AnalysisBasis } from '../master-data/materials.js';
 import { isCurrencyCode } from '../currencies/currencies.js';
 import { isIsoDate } from '../posting/dates.js';
+import {
+  chargeBases,
+  chargeDirections,
+  type ChargeBasis,
+  type ChargeDirection,
+} from './charges.js';
 import { decimalString } from '../units/decimal.js';
 import { unitSchema, type Unit } from '../units/units.js';
+import { moistureBasisProblem } from '../quality/contractual.js';
 
 export const directions = ['purchase', 'sales'] as const;
 export type Direction = (typeof directions)[number];
@@ -32,16 +39,45 @@ export const qpRuleLabels: Record<QpRule, string> = {
   fixed_month: 'Fixed month',
 };
 
+/**
+ * A pricing line is `final` (settles the contract, creates the hedging lines) or `provisional`
+ * (prices the provisional invoice only; optional, at most one per metal).
+ */
+export const pricingKinds = ['final', 'provisional'] as const;
+export type PricingKind = (typeof pricingKinds)[number];
+export const pricingKindLabels: Record<PricingKind, string> = {
+  final: 'Final',
+  provisional: 'Provisional',
+};
+
+/**
+ * The event a QP month can hang on instead of the delivery month: the month stays unknown until the
+ * event's date is recorded on the contract, then it is the event's month plus the M+ offset.
+ */
+export const qpEvents = ['holding_title_certificate', 'delivery'] as const;
+export type QpEvent = (typeof qpEvents)[number];
+export const qpEventSchema = z.enum(qpEvents);
+export const qpEventLabels: Record<QpEvent, string> = {
+  holding_title_certificate: 'Holding title certificate',
+  delivery: 'Delivery',
+};
+
 export interface QpTerms {
   qpRule: QpRule;
   qpN: number | null;
   qpOffset: number | null;
   qpMonth: string | null;
+  /** Set: the month follows the event's date (`qpMonth` is null until it is known). */
+  qpEvent?: QpEvent | null;
 }
 
-/** "Spot", "First 10 business days of M+1", "Average of M", "Fixed month 2026-03". */
-export function qpRuleText({ qpRule, qpN, qpOffset, qpMonth }: QpTerms): string {
-  const month = qpOffset ? `M+${qpOffset}` : 'M';
+/**
+ * "Spot", "First 10 business days of M+1", "Average of M", "Fixed month 2026-03",
+ * "Average of M+1 of the holding title certificate" (an event month).
+ */
+export function qpRuleText({ qpRule, qpN, qpOffset, qpMonth, qpEvent }: QpTerms): string {
+  const base = qpOffset ? `M+${qpOffset}` : 'M';
+  const month = qpEvent ? `${base} of the ${qpEventLabels[qpEvent].toLowerCase()}` : base;
   switch (qpRule) {
     case 'spot':
       return 'Spot';
@@ -77,6 +113,31 @@ const month = z
   .string()
   .trim()
   .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Enter a month as YYYY-MM');
+const optionalMonth = z
+  .union([month, z.literal(''), z.null()])
+  .optional()
+  .transform((v) => (v ? v : null));
+const optionalDate = z
+  .union([
+    z.string().trim().refine(isIsoDate, 'Enter a valid date (YYYY-MM-DD)'),
+    z.literal(''),
+    z.null(),
+  ])
+  .optional()
+  .transform((v) => (v ? v : null));
+/** Whole days (0 or more), typed as a number or digits; empty is not set. */
+const optionalDays = z
+  .union([z.number(), z.string().trim(), z.null()])
+  .optional()
+  .transform((v, ctx): number | null => {
+    if (v === null || v === undefined || v === '') return null;
+    const n = typeof v === 'number' ? v : /^\d+$/.test(v) ? Number(v) : Number.NaN;
+    if (!Number.isInteger(n) || n < 0 || n > 3650) {
+      ctx.addIssue({ code: 'custom', message: 'Enter a whole number of days' });
+      return z.NEVER;
+    }
+    return n;
+  });
 
 /**
  * A pricing condition: which reference prices a metal of the item, how much of it is payable and
@@ -90,10 +151,30 @@ export const pricingConditionInput = z
     qpN: z.number().int().min(1).max(31).nullish(),
     qpOffset: z.number().int().min(0).max(24).nullish(),
     qpMonth: month.nullish(),
+    /** Left out: final. */
+    kind: z.enum(pricingKinds).optional().default('final'),
+    /** Ties the QP month to an event (with qpOffset) instead of the delivery month. */
+    qpEvent: z.enum(qpEvents).nullish(),
     quantity: positive.nullish(),
     unit: unitSchema.nullish(),
   })
   .superRefine((c, ctx) => {
+    if (c.qpEvent) {
+      if (c.qpRule !== 'first_n_business_days' && c.qpRule !== 'month_average') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['qpEvent'],
+          message: 'An event month needs the rule First n business days or Month average',
+        });
+      }
+      if (c.qpMonth) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['qpMonth'],
+          message: 'The month follows the event: leave the fixed month empty',
+        });
+      }
+    }
     if (c.qpRule === 'first_n_business_days' && !c.qpN) {
       ctx.addIssue({ code: 'custom', path: ['qpN'], message: 'Enter the number of business days' });
     }
@@ -113,25 +194,78 @@ export const qualityLineInput = z
     element: z.string().trim().min(1).max(10),
     percentage,
     basis: z.enum(analysisBases),
-    /** The contract's limits for the element (either may be left out). */
+    /** The contract's limits for the element (either may be left out): the item's Contractual analysis. */
     minPct: optionalPercentage,
     maxPct: optionalPercentage,
   })
   .refine((q) => q.minPct === null || q.maxPct === null || Number(q.minPct) <= Number(q.maxPct), {
     path: ['maxPct'],
     message: 'The maximum is below the minimum',
+  })
+  .refine((q) => moistureBasisProblem(q) === null, {
+    path: ['basis'],
+    message: 'Moisture (H2O) is stated on the wet basis (NWW)',
   });
 
-export const contractItemInput = z.object({
-  materialId: z.string().trim().min(1, 'Choose a material'),
-  quantity: positive,
-  unit: unitSchema,
-  tolerancePct: percentage.optional().default('0'),
-  qualitySpec: optionalText,
-  /** Left out: the material's typical analysis. An empty list: no quality lines. */
-  quality: z.array(qualityLineInput).max(40).optional(),
-  pricing: z.array(pricingConditionInput).max(20).default([]),
-});
+/** What an item's quantity is stated in. */
+export const quantityBases = ['wet_product', 'dry_product', 'contained_metal'] as const;
+export type QuantityBasis = (typeof quantityBases)[number];
+export const quantityBasisLabels: Record<QuantityBasis, string> = {
+  wet_product: 'Wet product (WMT)',
+  dry_product: 'Dry product (DMT)',
+  contained_metal: 'Contained metal',
+};
+
+/** Who may use the quantity tolerance. */
+export const toleranceHolders = ['buyer', 'seller'] as const;
+export type ToleranceHolder = (typeof toleranceHolders)[number];
+export const toleranceHolderLabels: Record<ToleranceHolder, string> = {
+  buyer: 'Buyer',
+  seller: 'Seller',
+};
+
+const emptyToNull = (v: unknown) => (v === '' ? null : v);
+
+export const contractItemInput = z
+  .object({
+    materialId: z.string().trim().min(1, 'Choose a material'),
+    quantity: positive,
+    unit: unitSchema,
+    tolerancePct: percentage.optional().default('0'),
+    /** Who may use the tolerance; empty is not set. */
+    toleranceOption: z.preprocess(emptyToNull, z.enum(toleranceHolders).nullish()),
+    /** What the quantity is stated in; empty is not set. */
+    quantityBasis: z.preprocess(emptyToNull, z.enum(quantityBases).nullish()),
+    /** The element when the basis is contained metal (e.g. Ni). */
+    quantityBasisElement: z.preprocess(
+      emptyToNull,
+      z
+        .string()
+        .trim()
+        .regex(/^[A-Z][a-z]?$/, 'Enter an element symbol such as Ni')
+        .nullish()
+    ),
+    qualitySpec: optionalText,
+    /** Left out: the material's typical analysis. An empty list: no quality lines. */
+    quality: z.array(qualityLineInput).max(40).optional(),
+    pricing: z.array(pricingConditionInput).max(20).default([]),
+  })
+  .superRefine((item, ctx) => {
+    if (item.quantityBasis === 'contained_metal' && !item.quantityBasisElement) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['quantityBasisElement'],
+        message: 'Enter the element of the contained metal',
+      });
+    }
+    if (item.quantityBasis !== 'contained_metal' && item.quantityBasisElement) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['quantityBasisElement'],
+        message: 'An element belongs to the basis Contained metal only',
+      });
+    }
+  });
 export type ContractItemInput = z.input<typeof contractItemInput>;
 
 export const chargeInput = z.object({
@@ -142,7 +276,21 @@ export const chargeInput = z.object({
     .max(10)
     .transform((v) => v.toUpperCase()),
   description: optionalText,
+  /** The unit cost, a positive number (see charges.ts); the name is kept from when charges were per WMT only. */
   amountPerWmt: nonNegative,
+  unitBasis: z.enum(chargeBases).optional().default('wmt'),
+  /** Deducted from the price (the default) or added to it. */
+  direction: z.enum(chargeDirections).optional().default('deduct'),
+  /** The element of a per-lb-payable charge (e.g. Ni). */
+  element: z
+    .union([z.string().trim().max(10), z.null()])
+    .optional()
+    .transform((v) => (v ? v : null)),
+  /** Defaults to the contract currency; it must be that currency. */
+  currency: z
+    .union([z.string().trim().toUpperCase(), z.literal(''), z.null()])
+    .optional()
+    .transform((v) => (v ? v : null)),
 });
 
 export const containerLimitInput = z.object({
@@ -166,6 +314,18 @@ export const contractInput = z
     externalNumber: referenceText,
     /** The counterparty's own reference on their documents. */
     counterpartyReference: referenceText,
+    /** Our contract number as the buyer writes it (see migration 0022 for the mapping of numbers). */
+    ourReference: referenceText,
+    /** When the goods are expected (YYYY-MM) and when they are expected to ship. */
+    expectedDeliveryMonth: optionalMonth,
+    expectedShipmentMonth: optionalMonth,
+    /** Days after the provisional / final invoice that payment is due; empty is not set. */
+    paymentDaysProvisional: optionalDays,
+    paymentDaysFinal: optionalDays,
+    /** The most freight that is reimbursed, in the contract currency. */
+    freightReimbursementCap: optionalNonNegative,
+    /** The date of the holding title certificate (an event a QP month can follow). */
+    holdingTitleDate: optionalDate,
     provisionalPct: percentage.optional().default('90'),
     spotExchangeRate: positive.optional().default('1'),
     deliveryDate: z
@@ -194,6 +354,29 @@ export const contractInput = z
     if (dup(c.charges.map((x) => x.code))) {
       ctx.addIssue({ code: 'custom', path: ['charges'], message: 'Each charge code once' });
     }
+    c.charges.forEach((charge, i) => {
+      if (charge.unitBasis === 'payable_lb' && !charge.element) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['charges', i, 'element'],
+          message: 'Choose the metal a per lb payable charge is on',
+        });
+      }
+      if (charge.unitBasis !== 'payable_lb' && charge.element) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['charges', i, 'element'],
+          message: 'An element belongs to the basis per lb payable only',
+        });
+      }
+      if (charge.currency && c.currency && charge.currency !== c.currency.toUpperCase()) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['charges', i, 'currency'],
+          message: 'Charges are in the contract currency',
+        });
+      }
+    });
     if (dup(c.containerLimits.map((x) => x.containerType))) {
       ctx.addIssue({
         code: 'custom',
@@ -202,11 +385,11 @@ export const contractInput = z
       });
     }
     c.items.forEach((item, i) => {
-      if (dup(item.pricing.map((p) => p.metalReferenceId))) {
+      if (dup(item.pricing.map((p) => `${p.kind}:${p.metalReferenceId}`))) {
         ctx.addIssue({
           code: 'custom',
           path: ['items', i, 'pricing'],
-          message: 'Each metal reference once per item',
+          message: 'Each metal reference once per item and kind (final, provisional)',
         });
       }
     });
@@ -226,6 +409,7 @@ export interface QualityLine {
 export interface PricingCondition extends QpTerms {
   id: string;
   itemId: string;
+  kind: PricingKind;
   metalReferenceId: string;
   metal: string;
   referenceName: string;
@@ -244,6 +428,9 @@ export interface ContractItem {
   quantity: string;
   unit: Unit;
   tolerancePct: string;
+  toleranceOption: ToleranceHolder | null;
+  quantityBasis: QuantityBasis | null;
+  quantityBasisElement: string | null;
   qualitySpec: string | null;
   quality: QualityLine[];
   pricing: PricingCondition[];
@@ -252,7 +439,14 @@ export interface ContractItem {
 export interface Charge {
   code: string;
   description: string | null;
+  /** The unit cost per `unitBasis`, a positive number. */
   amountPerWmt: string;
+  unitBasis: ChargeBasis;
+  /** Deducted from or added to the price. */
+  direction: ChargeDirection;
+  /** The element of a payable_lb charge, else null. */
+  element: string | null;
+  currency: string;
 }
 
 export interface ContainerLimit {
@@ -275,6 +469,7 @@ export interface ContractSummary {
   postingDate: string;
   externalNumber: string | null;
   counterpartyReference: string | null;
+  ourReference: string | null;
 }
 
 /** A row of the contracts list: the summary and the materials of the contract's items (for the filter). */
@@ -288,6 +483,12 @@ export interface ContractDetail extends ContractSummary {
   deliveryDate: string | null;
   fixedCosts: string | null;
   freightReimbursement: string | null;
+  freightReimbursementCap: string | null;
+  expectedDeliveryMonth: string | null;
+  expectedShipmentMonth: string | null;
+  paymentDaysProvisional: number | null;
+  paymentDaysFinal: number | null;
+  holdingTitleDate: string | null;
   charges: Charge[];
   containerLimits: ContainerLimit[];
   items: ContractItem[];
@@ -305,4 +506,44 @@ export interface PricingLine extends QpTerms {
   unit: Unit;
   status: 'open' | 'priced';
   postingDate: string;
+}
+
+/**
+ * The pricing line that prices `metal` for an invoice of `kind`: for a provisional invoice the
+ * provisional line when the metal has one, otherwise its final line; for a final invoice (and the
+ * hedging lines) always the final line. `metal` is the reference's metal name, as stored on the line.
+ */
+export function pricingLineFor<T extends { metal: string; kind: PricingKind }>(
+  conditions: readonly T[],
+  metal: string,
+  kind: PricingKind
+): T | undefined {
+  const ofMetal = conditions.filter((c) => c.metal === metal);
+  const final = ofMetal.find((c) => c.kind === 'final');
+  if (kind === 'final') return final;
+  return ofMetal.find((c) => c.kind === 'provisional') ?? final;
+}
+
+/** The final pricing lines only (what settlement, the hedging lines and the contract value use). */
+export function finalLines<T extends { kind: PricingKind }>(conditions: readonly T[]): T[] {
+  return conditions.filter((c) => c.kind === 'final');
+}
+
+/** `month` (YYYY-MM) moved by `months` (UTC calendar arithmetic). */
+export function monthPlus(month: string, months: number): string {
+  const [y, m] = month.split('-').map(Number) as [number, number];
+  return new Date(Date.UTC(y, m - 1 + months, 1)).toISOString().slice(0, 7);
+}
+
+/**
+ * The QP month of an event-based pricing line: the month of the event's date plus the M+ offset, or
+ * null while the event date is not known. `dates` are the contract's event dates (ISO or null).
+ */
+export function eventMonth(
+  event: QpEvent,
+  offset: number | null,
+  dates: { deliveryDate: string | null; holdingTitleDate: string | null }
+): string | null {
+  const date = event === 'delivery' ? dates.deliveryDate : dates.holdingTitleDate;
+  return date ? monthPlus(date.slice(0, 7), offset ?? 0) : null;
 }

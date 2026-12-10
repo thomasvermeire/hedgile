@@ -6,12 +6,13 @@ import {
   listContractItems,
   listContracts,
   listPricingLines,
+  recordContractEvent,
   updateContract,
 } from '../contracts/contracts.server.js';
 import { getContractOverview } from '../contracts/overview.server.js';
 import { getContractTotals } from '../deliveries/deliveries.server.js';
 import { listContractInvoices } from '../invoices/invoices.server.js';
-import { directionSchema } from '../contracts/contracts.js';
+import { directionSchema, qpEventSchema } from '../contracts/contracts.js';
 import { listActiveReferences } from '../master-data/references.server.js';
 import { getTestMode } from '../posting/test-mode.server.js';
 import { postingDateSchema } from '../posting/dates.js';
@@ -83,6 +84,21 @@ api.post('/', async (c) => {
 api.put('/:id', async (c) => {
   const body = await readBody(c);
   const saved = await guarded(() => updateContract(c.var.tenant, c.req.param('id'), body));
+  if (!saved) throw notFound();
+  return c.json({ id: c.req.param('id') });
+});
+
+/**
+ * Record the date of an event a pricing line's QP month follows (`holding_title_certificate` or
+ * `delivery`): the months of those lines are set and the hedging lines are generated or updated.
+ */
+api.put('/:id/events/:event', async (c) => {
+  const event = qpEventSchema.safeParse(c.req.param('event'));
+  if (!event.success) throw notFound();
+  const { date } = z.object({ date: z.string() }).parse(await readBody(c));
+  const saved = await guarded(() =>
+    recordContractEvent(c.var.tenant, c.req.param('id'), event.data, date)
+  );
   if (!saved) throw notFound();
   return c.json({ id: c.req.param('id') });
 });

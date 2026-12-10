@@ -94,6 +94,8 @@ function page(kind: string, over: { hasFile?: boolean; links?: LinkResult | null
     },
     kindLabel: info.label,
     fieldLabels: info.fields,
+    readings: [],
+    comparison: null,
     links: over.links === undefined ? (kind === 'purchase_contract' ? null : proposed) : over.links,
     options,
   };
@@ -120,7 +122,7 @@ const input = (label: string | RegExp) => screen.getByLabelText(label) as HTMLIn
 const confirmButton = () => screen.getByRole('button', { name: /^Confirm and save/ });
 
 const confirmForms: [string, string, string, string][] = [
-  ['purchase_contract', 'Contract number (the vendor’s)', 'P118317', 'Vendor'],
+  ['purchase_contract', 'Our contract number (the buyer’s reference)', 'P118317', 'Vendor'],
   ['proforma_invoice', 'Invoice number', 'GLN-PI-2018-0412', 'Contract'],
   ['final_invoice', 'Invoice number', 'GLN-FI-2019-0187', 'Provisional invoice it settles'],
   ['certificate_of_inspection', 'Certificate number', 'MM/52651', 'Delivery'],
@@ -152,9 +154,9 @@ describe('the confirm form on the draft page', () => {
     await screen.findByLabelText('Vendor');
     expect(input('Vendor').value).toBe('bp_glencore');
     expect(input('Start date').value).toBe('2018-11-18');
-    expect(input('End date').value).toBe('2018-12-13');
-    expect(input('Quantity').value).toBe('1643518.52');
-    expect(input('Unit').value).toBe('kg');
+    expect(input('End date').value).toBe('2019-04-30');
+    expect(input('Quantity').value).toBe('355');
+    expect(input('Unit').value).toBe('mt');
     expect(input('Currency').value).toBe('USD');
     expect(input('Material').value).toBe('mat_m0001');
     expect(screen.getByText(/Glencore International AG is the vendor Laimon linked/)).toBeTruthy();
@@ -312,5 +314,65 @@ describe('the confirm form on the draft page', () => {
     await screen.findByLabelText('Invoice number');
     fireEvent.click(confirmButton());
     expect((await screen.findByRole('alert')).textContent).toContain('charges.0.code: Bad');
+  });
+});
+
+describe('reading rules on the draft page', () => {
+  it('AC8: a value shows its evidence and the rule that shaped it, and the other values show no rule', async () => {
+    // The old screen (a contract draft shows this in its source panel instead: see laimon.draft.review.test)
+    const base = page('proforma_invoice');
+    renderPage({
+      ...base,
+      draft: {
+        ...base.draft,
+        fields: {
+          ...base.draft.fields,
+          ourReference: {
+            value: 'P118317',
+            confidence: 0.95,
+            evidence: 'Buyer reference P118317',
+            ruleId: 'rul_1',
+          },
+        },
+      },
+      fieldLabels: { ...base.fieldLabels, ourReference: 'Our contract number' },
+      fieldRules: {
+        ourReference: { id: 'rul_1', instruction: "Our contract number is the buyer's reference" },
+      },
+      rules: [],
+    } as ReturnType<typeof page>);
+    expect(await screen.findByText('“Buyer reference P118317”')).toBeTruthy();
+    const shown = screen.getAllByText("Rule: Our contract number is the buyer's reference");
+    expect(shown).toHaveLength(1);
+    expect(shown[0]?.closest('.draft__field')?.textContent).toContain('Our contract number');
+  });
+
+  it('AC5: the page offers Teach me, Re-read with current rules and the rules in force', async () => {
+    const base = page('proforma_invoice');
+    renderPage({
+      ...base,
+      rules: [
+        {
+          id: 'rul_9',
+          kind: 'proforma_invoice',
+          partnerId: null,
+          partnerName: null,
+          instruction: 'Use the net total',
+          example: null,
+          active: true,
+          authorId: 'u1',
+          author: 'Ann',
+          sourceDraftId: null,
+          createdAt: '2026-12-09',
+          updatedAt: '2026-12-09',
+        },
+      ],
+      laimonAvailable: false,
+    } as ReturnType<typeof page>);
+    expect(await screen.findByRole('region', { name: 'Teach me' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Re-read with current rules' })).toBeTruthy();
+    expect(
+      within(screen.getByRole('region', { name: 'Rules in force' })).getByText('Use the net total')
+    ).toBeTruthy();
   });
 });

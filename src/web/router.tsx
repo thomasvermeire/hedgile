@@ -56,6 +56,10 @@ export const routes: RouteObject[] = [
                 ...page(() => import('../routes/settings.quality-stages')),
               },
               { path: 'parameters', ...page(() => import('../routes/settings.parameters')) },
+              {
+                path: 'document-reading',
+                ...page(() => import('../routes/settings.document-reading')),
+              },
               { path: 'architecture', ...page(() => import('../routes/settings.architecture')) },
               { path: 'connections', ...page(() => import('../routes/settings.connections')) },
               { path: 'ledgers', ...page(() => import('../routes/settings.ledgers')) },

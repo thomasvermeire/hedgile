@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { useActionData, useOutletContext } from 'react-router';
 import type { SessionInfo } from '../navigation/session';
 
@@ -16,6 +16,9 @@ export function Select({
   error,
   defaultValue,
   onChange,
+  labelExtra,
+  inputClassName,
+  wrapperClassName,
 }: {
   label: string;
   name: string;
@@ -24,13 +27,25 @@ export function Select({
   defaultValue?: string;
   /** Called with the chosen value (for a select that narrows another one). */
   onChange?: (value: string) => void;
+  /** Something next to the label (review mode's source chip). */
+  labelExtra?: ReactNode;
+  inputClassName?: string | undefined;
+  wrapperClassName?: string | undefined;
 }) {
   const id = useId();
   return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
+    <div className={wrapperClassName ? `field ${wrapperClassName}` : 'field'}>
+      {labelExtra ? (
+        <div className="form-field__label">
+          <label htmlFor={id}>{label}</label>
+          {labelExtra}
+        </div>
+      ) : (
+        <label htmlFor={id}>{label}</label>
+      )}
       <select
         id={id}
+        className={inputClassName}
         name={name}
         defaultValue={defaultValue ?? ''}
         onChange={onChange ? (e) => onChange(e.target.value) : undefined}

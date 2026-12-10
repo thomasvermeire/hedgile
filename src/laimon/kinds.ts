@@ -11,6 +11,10 @@ export interface ExtractedField {
   evidence: string | null;
   /** The 1-based page of the PDF the evidence is on; absent or null when not known. */
   page?: number | null;
+  /** True when a person typed this value on the draft; a new reading never overwrites it unasked. */
+  edited?: boolean;
+  /** The reading rule (`reading_rules.id`) that shaped this value, when one did. */
+  ruleId?: string | null;
 }
 
 export type DraftFields = Record<string, ExtractedField>;
@@ -38,7 +42,10 @@ export const purchaseContractKindInfo: ExtractionKindInfo = {
   id: 'purchase_contract',
   label: 'Purchase contract (from the vendor)',
   fields: {
-    contractNumber: 'Contract number',
+    contractNumber:
+      'Contract number as printed (when the document does not say whose number it is)',
+    ourReference: 'Our contract number (the buyer\u2019s reference, YOUR REFERENCE NO)',
+    theirReference: 'Their reference (the seller\u2019s number, SALES CONTRACT NO)',
     contractDate: 'Contract date',
     vendor: 'Vendor (seller) name',
     vendorAddress: 'Vendor address',
@@ -51,6 +58,24 @@ export const purchaseContractKindInfo: ExtractionKindInfo = {
     paymentTerms: 'Payment terms',
     incoterm: 'Incoterm and place',
     deliveryPeriod: 'Delivery period',
+    startDate: 'Start date (YYYY-MM-DD)',
+    endDate: 'End date (YYYY-MM-DD, the latest date in the contract)',
+    deliveryDate: 'Delivery date (YYYY-MM-DD)',
+    expectedDeliveryMonth: 'Expected delivery month (YYYY-MM)',
+    expectedShipmentMonth: 'Expected shipment month (YYYY-MM)',
+    quantityBasis: 'Quantity basis (wet_product, dry_product or contained_metal)',
+    quantityBasisElement: 'Element of the contained metal (e.g. Ni)',
+    tolerancePct: 'Quantity tolerance (%)',
+    toleranceOption: 'Tolerance option holder (buyer or seller)',
+    provisionalPct: 'Provisional payment (% of the value)',
+    paymentDaysProvisional: 'Payment days, provisional invoice',
+    paymentDaysFinal: 'Payment days, final invoice',
+    charges:
+      'Charges: name | unit cost (negative when deducted) | unit basis | currency, one per line',
+    pricingLines:
+      'Pricing lines: reference | final or provisional | payable % | QP rule | n days | M+ | month or event, one per line',
+    contractualAnalysis:
+      'Contractual analysis: element | min % | max %, one per line (H2O for moisture)',
   },
 };
 

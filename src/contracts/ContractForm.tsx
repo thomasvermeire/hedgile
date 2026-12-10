@@ -1,8 +1,17 @@
 import { useId, useState, type ReactNode } from 'react';
+import {
+  chargeBases,
+  chargeBasisLabels,
+  chargeDirectionLabels,
+  chargeDirections,
+  type ChargeBasis,
+  type ChargeDirection,
+} from './charges';
 import { currencyOptions } from '../currencies/currencies';
 import type { Material } from '../master-data/materials';
 import type { Partner } from '../partners/partners';
 import { units } from '../units/units';
+import { MOISTURE, MOISTURE_BASIS } from '../quality/contractual';
 import { FormField, FormSection, DateField } from '../ui/FormTemplate';
 import { formatDate, formatNumber } from '../ui/format';
 import { localToday } from '../posting/dates';
@@ -10,11 +19,23 @@ import type { RecordTab, SummaryItem } from '../ui/RecordPage';
 import {
   directionLabels,
   partnerRoleOf,
+  pricingKindLabels,
+  pricingKinds,
+  qpEventLabels,
+  qpEvents,
   qpRuleLabels,
   qpRules,
+  quantityBasisLabels,
+  quantityBases,
+  toleranceHolderLabels,
+  toleranceHolders,
   type ContractDetail,
   type Direction,
+  type PricingKind,
+  type QualityLine,
+  type QpEvent,
   type QpRule,
+  type QuantityBasis,
 } from './contracts';
 import {
   formTabs,
@@ -151,16 +172,24 @@ interface PricingRow {
   /** The reference's own label when it is not among the pickable ones (no longer active). */
   known: { metal: string; name: string } | null;
   payablePct: string;
+  kind: PricingKind;
   qpRule: QpRule;
   qpN: string;
   qpOffset: string;
   qpMonth: string;
+  /** Empty: the month follows the delivery month; else the event whose date sets it. */
+  qpEvent: QpEvent | '';
 }
 
 interface ChargeRow {
   key: number;
   code: string;
   amountPerWmt: string;
+  unitBasis: ChargeBasis;
+  direction: ChargeDirection;
+  element: string;
+  /** Empty follows the contract currency. */
+  currency: string;
 }
 interface LimitRow {
   key: number;
@@ -205,16 +234,19 @@ function PricingConditions({
       referenceId: p.metalReferenceId,
       known: { metal: p.metal, name: p.referenceName },
       payablePct: p.payablePct,
+      kind: p.kind,
       qpRule: p.qpRule,
       qpN: p.qpN?.toString() ?? '',
       qpOffset: p.qpOffset?.toString() ?? '',
-      qpMonth: p.qpMonth ?? '',
+      // An event month is worked out from the event's date, so it is shown, not typed.
+      qpMonth: p.qpEvent ? '' : (p.qpMonth ?? ''),
+      qpEvent: p.qpEvent ?? '',
     }))
   );
   return (
     <FormSection
       title="Pricing conditions"
-      subtitle="One line per payable metal. The quotational period (QP) decides which prices are averaged."
+      subtitle="One line per payable metal. The quotational period (QP) decides which prices are averaged. Every metal needs a final line; a provisional line is optional."
       columns={1}
       aside={<AddButton onClick={() => add(blankPricing())}>+ Add metal</AddButton>}
     >
@@ -222,7 +254,8 @@ function PricingConditions({
       {rows.length === 0 && <p className="muted">No metal needs pricing yet.</p>}
       {rows.map((row, n) => {
         const picked = pickers.references.find((r) => r.id === row.referenceId);
-        const title = pricingRowTitle(row.referenceId ? (picked ?? row.known) : null);
+        const baseTitle = pricingRowTitle(row.referenceId ? (picked ?? row.known) : null);
+        const title = row.kind === 'provisional' ? `${baseTitle} (provisional)` : baseTitle;
         const used = qpFieldsUsed(row.qpRule);
         const err = (field: string) => errors[`items.0.pricing.${n}.${field}`];
         return (
@@ -245,6 +278,16 @@ function PricingConditions({
                     ? [{ value: row.referenceId, label: row.known.name }]
                     : []),
                 ]}
+              />
+              <Pick
+                label="Line"
+                name={`pricing.${n}.kind`}
+                value={row.kind}
+                onChange={(kind) =>
+                  update(row.key, { kind: pricingKinds.find((k) => k === kind) ?? 'final' })
+                }
+                options={pricingKinds.map((k) => ({ value: k, label: pricingKindLabels[k] }))}
+                error={err('kind')}
               />
               <Text
                 label="Payable %"
@@ -278,6 +321,17 @@ function PricingConditions({
                 disabled={!used.offset}
                 error={err('qpOffset')}
               />
+              <Pick
+                label="Month follows"
+                name={`pricing.${n}.qpEvent`}
+                value={used.offset ? row.qpEvent : ''}
+                onChange={(qpEvent) =>
+                  update(row.key, { qpEvent: qpEvents.find((e) => e === qpEvent) ?? '' })
+                }
+                blank="Delivery month"
+                options={qpEvents.map((e) => ({ value: e, label: qpEventLabels[e] }))}
+                error={err('qpEvent')}
+              />
               <Text
                 label="Fixed month"
                 name={`pricing.${n}.qpMonth`}
@@ -301,16 +355,40 @@ function blankPricing(): Omit<PricingRow, 'key'> {
     referenceId: '',
     known: null,
     payablePct: '',
+    kind: 'final',
     qpRule: 'spot',
     qpN: '',
     qpOffset: '',
     qpMonth: '',
+    qpEvent: '',
   };
 }
 
-function Charges({ errors, contract }: { errors: Errors; contract: ContractDetail | null }) {
+/** The quality rows of the form: the item's lines, and a moisture (H2O) row last when it has none (last, so a blank one shifts no row number). */
+function withMoisture(quality: QualityLine[]): QualityLine[] {
+  return quality.some((q) => q.element === MOISTURE)
+    ? quality
+    : [...quality, { element: MOISTURE, percentage: '', basis: MOISTURE_BASIS }];
+}
+
+function Charges({
+  errors,
+  contract,
+  currency,
+}: {
+  errors: Errors;
+  contract: ContractDetail | null;
+  currency: string;
+}) {
   const charges = useRows<ChargeRow>(() =>
-    (contract?.charges ?? []).map((c) => ({ code: c.code, amountPerWmt: c.amountPerWmt }))
+    (contract?.charges ?? []).map((c) => ({
+      code: c.code,
+      amountPerWmt: c.amountPerWmt,
+      unitBasis: c.unitBasis,
+      direction: c.direction,
+      element: c.element ?? '',
+      currency: c.currency === contract?.currency ? '' : c.currency,
+    }))
   );
   const limits = useRows<LimitRow>(() =>
     (contract?.containerLimits ?? []).map((l) => ({
@@ -323,11 +401,22 @@ function Charges({ errors, contract }: { errors: Errors; contract: ContractDetai
   return (
     <div className="record-cards">
       <FormSection
-        title="Charges per WMT"
-        subtitle="Deducted per wet metric tonne delivered."
+        title="Charges"
+        subtitle="Unit costs deducted from or added to the price: per wet tonne (WMT), per dry tonne (DMT) or per lb of payable metal."
         columns={1}
         aside={
-          <AddButton onClick={() => charges.add({ code: '', amountPerWmt: '' })}>
+          <AddButton
+            onClick={() =>
+              charges.add({
+                code: '',
+                amountPerWmt: '',
+                unitBasis: 'wmt',
+                direction: 'deduct',
+                element: '',
+                currency: '',
+              })
+            }
+          >
             + Add charge
           </AddButton>
         }
@@ -353,13 +442,57 @@ function Charges({ errors, contract }: { errors: Errors; contract: ContractDetai
                 placeholder="S&H, TC"
                 error={err('code')}
               />
+              <Pick
+                label="Deduct or add"
+                name={`charge.${n}.direction`}
+                value={row.direction}
+                onChange={(direction) =>
+                  charges.update(row.key, { direction: direction as ChargeDirection })
+                }
+                options={chargeDirections.map((d) => ({
+                  value: d,
+                  label: chargeDirectionLabels[d],
+                }))}
+                error={err('direction')}
+              />
               <Text
-                label="Per WMT"
+                label="Unit cost"
                 placeholder="0.00"
                 name={`charge.${n}.amountPerWmt`}
                 value={row.amountPerWmt}
                 onChange={(amountPerWmt) => charges.update(row.key, { amountPerWmt })}
                 error={err('amountPerWmt')}
+              />
+              <Pick
+                label="Unit basis"
+                name={`charge.${n}.unitBasis`}
+                value={row.unitBasis}
+                onChange={(unitBasis) =>
+                  charges.update(row.key, {
+                    unitBasis: unitBasis as ChargeBasis,
+                    ...(unitBasis === 'payable_lb' ? {} : { element: '' }),
+                  })
+                }
+                options={chargeBases.map((b) => ({ value: b, label: chargeBasisLabels[b] }))}
+                error={err('unitBasis')}
+              />
+              {row.unitBasis === 'payable_lb' && (
+                <Text
+                  label="Metal"
+                  placeholder="Ni"
+                  name={`charge.${n}.element`}
+                  value={row.element}
+                  onChange={(element) => charges.update(row.key, { element })}
+                  error={err('element')}
+                />
+              )}
+              <Pick
+                label="Currency"
+                name={`charge.${n}.currency`}
+                value={row.currency || currency}
+                onChange={(value) => charges.update(row.key, { currency: value })}
+                options={currencyOptions.map((c) => ({ value: c.value, label: c.value }))}
+                error={err('currency')}
               />
               <RemoveButton
                 label={`Remove charge ${row.code || n + 1}`}
@@ -449,6 +582,7 @@ export function useContractForm({
   const [materialId, setMaterialId] = useState(item?.materialId ?? '');
   const [quantity, setQuantity] = useState(item?.quantity ?? '');
   const [unit, setUnit] = useState<string>(item?.unit ?? 'mt');
+  const [quantityBasis, setQuantityBasis] = useState<QuantityBasis | ''>(item?.quantityBasis ?? '');
   const multiItem = (contract?.items.length ?? 0) > 1;
   const labels = directionLabels[direction];
   const role = partnerRoleOf[direction] === 'vendor' ? 'Vendor' : 'Customer';
@@ -515,6 +649,7 @@ export function useContractForm({
                 label={`${role} contract number`}
                 name="externalNumber"
                 defaultValue={contract?.externalNumber}
+                hint="Their reference"
                 error={errors.externalNumber}
               />
               {contract ? (
@@ -551,6 +686,79 @@ export function useContractForm({
                 name="deliveryDate"
                 defaultValue={contract?.deliveryDate ?? ''}
                 error={errors.deliveryDate}
+              />
+            </FormSection>
+            <FormSection
+              title="Our reference"
+              subtitle="Our contract number as the buyer writes it; the number above is the counterparty's."
+              columns={3}
+            >
+              <Text
+                label="Our contract number"
+                name="ourReference"
+                defaultValue={contract?.ourReference}
+                hint="Our reference"
+                error={errors.ourReference}
+              />
+            </FormSection>
+            <FormSection
+              title="Delivery terms"
+              subtitle="When the goods are expected, and the date a pricing month can follow."
+              columns={3}
+            >
+              <Text
+                label="Expected delivery month"
+                name="expectedDeliveryMonth"
+                defaultValue={contract?.expectedDeliveryMonth}
+                placeholder="2018-12"
+                error={errors.expectedDeliveryMonth}
+              />
+              <Text
+                label="Expected shipment month"
+                name="expectedShipmentMonth"
+                defaultValue={contract?.expectedShipmentMonth}
+                placeholder="2019-01"
+                error={errors.expectedShipmentMonth}
+              />
+              <DateField
+                label="Holding title certificate date"
+                name="holdingTitleDate"
+                defaultValue={contract?.holdingTitleDate ?? ''}
+                error={errors.holdingTitleDate}
+              />
+            </FormSection>
+            <FormSection
+              title="Quantity terms"
+              subtitle="What the quantity is stated in, and who may use the tolerance."
+              columns={3}
+            >
+              <Pick
+                label="Quantity basis"
+                name="quantityBasis"
+                value={quantityBasis}
+                onChange={(v) => setQuantityBasis(quantityBases.find((b) => b === v) ?? '')}
+                blank="Not set"
+                options={quantityBases.map((b) => ({ value: b, label: quantityBasisLabels[b] }))}
+                error={errors['items.0.quantityBasis']}
+              />
+              <Text
+                label="Contained metal element"
+                name="quantityBasisElement"
+                defaultValue={item?.quantityBasisElement}
+                disabled={quantityBasis !== 'contained_metal'}
+                placeholder="Ni"
+                error={errors['items.0.quantityBasisElement']}
+              />
+              <Pick
+                label="Tolerance option holder"
+                name="toleranceOption"
+                defaultValue={item?.toleranceOption ?? ''}
+                blank="Not set"
+                options={toleranceHolders.map((h) => ({
+                  value: h,
+                  label: toleranceHolderLabels[h],
+                }))}
+                error={errors['items.0.toleranceOption']}
               />
             </FormSection>
             <FormSection
@@ -593,6 +801,26 @@ export function useContractForm({
                 name="freightReimbursement"
                 defaultValue={contract?.freightReimbursement}
                 error={errors.freightReimbursement}
+              />
+              <Text
+                label="Freight reimbursement cap"
+                placeholder="0.00"
+                name="freightReimbursementCap"
+                defaultValue={contract?.freightReimbursementCap}
+                hint="Most freight that is reimbursed"
+                error={errors.freightReimbursementCap}
+              />
+              <Text
+                label="Days to pay the provisional invoice"
+                name="paymentDaysProvisional"
+                defaultValue={contract?.paymentDaysProvisional?.toString()}
+                error={errors.paymentDaysProvisional}
+              />
+              <Text
+                label="Days to pay the final invoice"
+                name="paymentDaysFinal"
+                defaultValue={contract?.paymentDaysFinal?.toString()}
+                error={errors.paymentDaysFinal}
               />
             </FormSection>
           </>
@@ -647,8 +875,8 @@ export function useContractForm({
               {errors.items && <p className="field__error">{errors.items}</p>}
             </FormSection>
             <FormSection
-              title="Quality"
-              subtitle="Defaults from the material's typical analysis. Leave min and max empty for no limit."
+              title="Contractual analysis"
+              subtitle="The quality the contract is made on: min and max per element, moisture included. It starts as the material's typical analysis; leave min and max empty for no limit."
               columns={1}
             >
               {item && item.quality.length > 0 ? (
@@ -663,7 +891,7 @@ export function useContractForm({
                     </tr>
                   </thead>
                   <tbody>
-                    {item.quality.map((q, n) => (
+                    {withMoisture(item.quality).map((q, n) => (
                       <tr key={q.element}>
                         <td>
                           {q.element}
@@ -716,7 +944,7 @@ export function useContractForm({
       case 'pricing-conditions':
         return <PricingConditions pickers={pickers} errors={errors} contract={contract} />;
       case 'charges':
-        return <Charges errors={errors} contract={contract} />;
+        return <Charges errors={errors} contract={contract} currency={currency} />;
     }
   }
 

@@ -67,6 +67,7 @@ export const contracts: ContractWithItems[] = [
     postingDate: '2026-11-01',
     externalNumber: null,
     counterpartyReference: null,
+    ourReference: null,
     items: [
       {
         id: 'item_1',
@@ -78,6 +79,9 @@ export const contracts: ContractWithItems[] = [
         quantity: '100',
         unit: 'mt',
         tolerancePct: '5',
+        toleranceOption: null,
+        quantityBasis: null,
+        quantityBasisElement: null,
         qualitySpec: null,
         quality: [],
         pricing: [],

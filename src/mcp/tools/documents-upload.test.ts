@@ -142,7 +142,7 @@ describe('upload once, Claude fetches it', () => {
     expect(att?.filename).toBe('P118317.pdf');
   });
 
-  it("AC2: create_document_draft refuses a document already read, another organisation's and an unknown one", async () => {
+  it("AC2: create_document_draft refuses another organisation's document and an unknown one, and reads a drafted one again", async () => {
     const { id } = (await (await upload()).json()) as { id: string };
     const fill = (token: string, documentId: string) =>
       h.callTool(token, 'create_document_draft', {
@@ -151,14 +151,15 @@ describe('upload once, Claude fetches it', () => {
         fields: fixtureResponse('proforma_invoice'),
       });
     expect((await fill(ann, id)).isError).toBe(false);
+    // a document already read into an open draft is read again: a new version of the same draft
     const again = await fill(ann, id);
-    expect(again.isError).toBe(true);
-    expect(again.text).toMatch(/already read/);
+    expect(again.isError, again.text).toBe(false);
+    expect(again.text).toMatch(/"version":\s*2/);
     const foreign = await fill(bob, id);
     expect(foreign.isError).toBe(true);
     expect(foreign.text).toMatch(/There is no document/);
     expect((await fill(ann, 'drf_nope')).isError).toBe(true);
-    expect((await h.callTool(ann, 'get_document', { documentId: id })).isError).toBe(true);
+    expect((await h.callTool(ann, 'get_document', { documentId: id })).isError).toBe(false);
     expect((await h.callTool(bob, 'get_document', { documentId: id })).isError).toBe(true);
     expect((await h.callTool<{ items: unknown[] }>(bob, 'list_documents')).data.items).toEqual([]);
   });

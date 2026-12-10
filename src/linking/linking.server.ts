@@ -19,7 +19,7 @@ import type {
 } from './linking.js';
 
 const contractSelect = `c.id, c.number, c.external_number AS "externalNumber",
-  c.counterparty_reference AS "counterpartyReference", c.partner_id AS "partnerId",
+  c.our_reference AS "ourReference", c.counterparty_reference AS "counterpartyReference", c.partner_id AS "partnerId",
   p.name AS "partnerName", c.status`;
 const contractFrom = `contracts c JOIN business_partners p ON p.id = c.partner_id AND p.organisation_id = c.organisation_id`;
 
@@ -115,11 +115,11 @@ async function invoiceById(tenant: Tenant, id: string): Promise<InvoiceRef | nul
   );
 }
 
-/** The contracts whose number or counterparty number is the printed reference. */
+/** The contracts whose number, our contract number or the counterparty's number is the printed reference. */
 async function contractsByReference(tenant: Tenant, reference: string): Promise<ContractRef[]> {
   return tenant.db.query<ContractRef>(
     `SELECT ${contractSelect} FROM ${contractFrom}
-      WHERE c.organisation_id = $1 AND (upper(c.number) = $2 OR upper(c.external_number) = $2)
+      WHERE c.organisation_id = $1 AND (upper(c.number) = $2 OR upper(c.external_number) = $2 OR upper(c.our_reference) = $2)
       ORDER BY c.number`,
     [tenant.organisationId, reference]
   );
@@ -275,9 +275,11 @@ async function resolveContract(ctx: Context): Promise<ContractRef | LinkQuestion
   }
   const contract = found[0]!;
   const via =
-    normaliseReference(contract.externalNumber) === reference
-      ? `is the counterparty's number of contract ${contract.number}`
-      : `is the number of contract ${contract.number}`;
+    normaliseReference(contract.ourReference) === reference
+      ? `is our contract number of contract ${contract.number}`
+      : normaliseReference(contract.externalNumber) === reference
+        ? `is the counterparty's number of contract ${contract.number}`
+        : `is the number of contract ${contract.number}`;
   reasons.push(`Reference ${refs.contractReference?.trim()} ${via} with ${contract.partnerName}.`);
   if (counterparty && normaliseReference(contract.counterpartyReference) === counterparty) {
     reasons.push(`Their reference ${refs.counterpartyReference?.trim()} matches the contract.`);

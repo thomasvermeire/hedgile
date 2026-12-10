@@ -62,12 +62,29 @@ const saved: ContractDetail = {
   postingDate: '2019-01-01',
   externalNumber: 'P118317',
   counterpartyReference: null,
+  ourReference: null,
+  freightReimbursementCap: null,
+  expectedDeliveryMonth: null,
+  expectedShipmentMonth: null,
+  paymentDaysProvisional: null,
+  paymentDaysFinal: null,
+  holdingTitleDate: null,
   provisionalPct: '90',
   spotExchangeRate: '1',
   deliveryDate: null,
   fixedCosts: null,
   freightReimbursement: null,
-  charges: [{ code: 'TC', description: null, amountPerWmt: '35' }],
+  charges: [
+    {
+      code: 'TC',
+      description: null,
+      amountPerWmt: '35',
+      unitBasis: 'wmt',
+      direction: 'deduct',
+      element: null,
+      currency: 'USD',
+    },
+  ],
   containerLimits: [{ containerType: 'Half height', maxWmt: '90' }],
   items: [
     {
@@ -80,12 +97,16 @@ const saved: ContractDetail = {
       quantity: '5000',
       unit: 'mt',
       tolerancePct: '10',
+      toleranceOption: null,
+      quantityBasis: null,
+      quantityBasisElement: null,
       qualitySpec: null,
       quality: [{ element: 'Ni', percentage: '40', basis: 'NDW', minPct: '38', maxPct: null }],
       pricing: [
         {
           id: 'pc_1',
           itemId: 'ci_1',
+          kind: 'final',
           metalReferenceId: 'ref_ni',
           metal: 'Nickel',
           referenceName: 'LME Nickel Cash',
@@ -257,8 +278,34 @@ describe('Contract record page', () => {
     ).toEqual(['Element', 'Basis', 'Typical %', 'Min %', 'Max %']);
     expect(within(table).getByLabelText('Ni min %')).toHaveValue('38');
     expect(
-      within(panel).getByText(/Defaults from the material's typical analysis/)
+      within(panel).getByText(/It starts as the material's typical analysis/)
     ).toBeInTheDocument();
+  });
+
+  it('AC2: the Contractual analysis is entered by hand: min and max per element, a moisture row included, sent with the contract', async () => {
+    const { sent } = renderSaved();
+    await openTab('Item and quality');
+    const panel = screen.getByRole('tabpanel', { name: 'Item and quality' });
+    expect(
+      within(panel).getByRole('heading', { name: 'Contractual analysis' })
+    ).toBeInTheDocument();
+    // the saved item has no moisture line: the form offers one
+    await userEvent.type(within(panel).getByLabelText('H2O typical %'), '46');
+    await userEvent.type(within(panel).getByLabelText('H2O max %'), '50');
+    await userEvent.type(within(panel).getByLabelText('Ni max %'), '42');
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    const body = sent[0] as { items: { quality: Record<string, string>[] }[] };
+    expect(body.items[0]?.quality).toEqual([
+      { element: 'Ni', basis: 'NDW', percentage: '40', minPct: '38', maxPct: '42' },
+      { element: 'H2O', basis: 'NWW', percentage: '46', minPct: '', maxPct: '50' },
+    ]);
+  });
+
+  it('AC2: a moisture row left empty is not sent', async () => {
+    const { sent } = renderSaved();
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    const body = sent[0] as { items: { quality: { element: string }[] }[] };
+    expect(body.items[0]?.quality.map((q) => q.element)).toEqual(['Ni']);
   });
 
   it('AC3: the summary strip shows partner, period, material and quantity, currency and value', async () => {
@@ -356,7 +403,7 @@ describe('Contract record page', () => {
     const { sent } = renderNew();
     await openTab('Charges and limits');
     const panel = screen.getByRole('tabpanel', { name: 'Charges and limits' });
-    expect(within(panel).getByRole('heading', { name: 'Charges per WMT' })).toBeInTheDocument();
+    expect(within(panel).getByRole('heading', { name: 'Charges' })).toBeInTheDocument();
     expect(
       within(panel).getByRole('heading', { name: 'Delivery maximum per container type' })
     ).toBeInTheDocument();
@@ -365,7 +412,7 @@ describe('Contract record page', () => {
     await userEvent.click(screen.getByRole('button', { name: '+ Add charge' }));
     expect(within(panel).getAllByLabelText('Code')).toHaveLength(2);
     await userEvent.type(within(panel).getAllByLabelText('Code')[1]!, 'TC');
-    await userEvent.type(within(panel).getAllByLabelText('Per WMT')[1]!, '35');
+    await userEvent.type(within(panel).getAllByLabelText('Unit cost')[1]!, '35');
     await userEvent.click(screen.getByRole('button', { name: 'Remove charge 1' }));
     expect(within(panel).getAllByLabelText('Code')).toHaveLength(1);
     await userEvent.click(screen.getByRole('button', { name: '+ Add container type' }));
@@ -373,12 +420,65 @@ describe('Contract record page', () => {
     await userEvent.type(within(panel).getByLabelText('Max WMT'), '90');
     await userEvent.click(screen.getByRole('button', { name: 'Create contract' }));
     const body = sent[0] as { charges: unknown[]; containerLimits: unknown[] };
-    expect(body.charges).toEqual([{ code: 'TC', amountPerWmt: '35' }]);
+    expect(body.charges).toEqual([
+      {
+        code: 'TC',
+        amountPerWmt: '35',
+        unitBasis: 'wmt',
+        direction: 'deduct',
+        element: '',
+        currency: 'USD',
+      },
+    ]);
     expect(body.containerLimits).toEqual([{ containerType: 'Half height', maxWmt: '90' }]);
     await userEvent.click(
       screen.getByRole('button', { name: 'Remove container type Half height' })
     );
     expect(within(panel).queryAllByLabelText('Container type')).toHaveLength(0);
+  });
+
+  it('AC2: each charge row has a Deduct / Add choice, Deduct first, and the choice is sent with the cost', async () => {
+    const { sent } = renderNew();
+    await openTab('Charges and limits');
+    const panel = screen.getByRole('tabpanel', { name: 'Charges and limits' });
+    await userEvent.click(screen.getByRole('button', { name: '+ Add charge' }));
+    await userEvent.click(screen.getByRole('button', { name: '+ Add charge' }));
+    const choices = within(panel).getAllByLabelText('Deduct or add');
+    expect(choices).toHaveLength(2);
+    for (const c of choices) expect(c).toHaveValue('deduct');
+    expect(
+      within(choices[0]!)
+        .getAllByRole('option')
+        .map((o) => o.textContent)
+    ).toEqual(['Deduct', 'Add']);
+    await userEvent.type(within(panel).getAllByLabelText('Code')[0]!, 'TC');
+    await userEvent.type(within(panel).getAllByLabelText('Unit cost')[0]!, '35');
+    await userEvent.type(within(panel).getAllByLabelText('Code')[1]!, 'PREM');
+    await userEvent.selectOptions(choices[1]!, 'add');
+    await userEvent.type(within(panel).getAllByLabelText('Unit cost')[1]!, '10');
+    await userEvent.click(screen.getByRole('button', { name: 'Create contract' }));
+    const body = sent[0] as {
+      charges: { code: string; direction: string; amountPerWmt: string }[];
+    };
+    expect(body.charges.map((c) => [c.code, c.direction, c.amountPerWmt])).toEqual([
+      ['TC', 'deduct', '35'],
+      ['PREM', 'add', '10'],
+    ]);
+  });
+
+  it('AC2: a saved contract opens with each charge on its own choice', async () => {
+    renderSaved({
+      ...saved,
+      charges: [
+        { ...saved.charges[0]!, code: 'TC' },
+        { ...saved.charges[0]!, code: 'PREM', amountPerWmt: '10', direction: 'add' },
+      ],
+    });
+    await openTab('Charges and limits');
+    const panel = screen.getByRole('tabpanel', { name: 'Charges and limits' });
+    const choices = within(panel).getAllByLabelText('Deduct or add');
+    expect(choices[0]).toHaveValue('deduct');
+    expect(choices[1]).toHaveValue('add');
   });
 
   it('AC6: a blank charge row is not sent, and the error of the next one lands on its own row', async () => {

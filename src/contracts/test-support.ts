@@ -127,3 +127,19 @@ export async function createSampleChain(s: Setup): Promise<SampleChain> {
   });
   return { contractId, itemId, callOffId, deliveryId, lotId };
 }
+
+/**
+ * `sampleContract` as the draft page's confirm form sends it: the charge lines as the draft reads them
+ * (name, a negative unit cost for a deduction, unit basis, currency), which the confirm maps to contract charges.
+ */
+export function sampleContractConfirmBody(
+  overrides: Record<string, unknown> = {}
+): Record<string, unknown> {
+  return sampleContract({
+    charges: [
+      { name: 'Shipping and handling', unitCost: '-80', unitBasis: 'WMT', currency: 'USD' },
+      { name: 'Treatment charge', unitCost: '-35', unitBasis: 'WMT', currency: 'USD' },
+    ],
+    ...overrides,
+  });
+}

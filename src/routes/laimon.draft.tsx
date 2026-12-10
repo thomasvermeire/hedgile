@@ -2,11 +2,13 @@ import { Bot } from 'lucide-react';
 import {
   data,
   Form,
+  Link,
   redirect,
   useActionData,
   useLoaderData,
   useNavigation,
   useRevalidator,
+  useSearchParams,
 } from 'react-router';
 import type { ActionFunctionArgs, LoaderFunctionArgs } from 'react-router';
 import type { ReferenceOption } from '../contracts/route';
@@ -18,13 +20,20 @@ import {
   type VendorMatch,
 } from '../laimon/ConfirmDocumentFields';
 import { ContractReview } from '../laimon/ContractReview';
+import { DraftCorrections } from '../laimon/DraftCorrections';
 import { DraftFileDrop } from '../laimon/DraftFileDrop';
 import { confidenceLevel, type DraftFields } from '../laimon/kinds';
+import { ReadingCompare } from '../laimon/ReadingCompare';
+import type { Comparison, ReadingInfo } from '../laimon/readings';
 import type { LinkResult } from '../linking/linking';
 import { companyInput } from '../master-data/companies';
 import type { Material } from '../master-data/materials';
 import type { Partner } from '../partners/partners';
 import type { QualityStage } from '../quality/stages';
+import { RereadButton } from '../reading-rules/RereadButton';
+import { RuleOffers } from '../reading-rules/RuleOffers';
+import { TeachMe } from '../reading-rules/TeachMe';
+import type { ReadingRule, RuleOffer } from '../reading-rules/rules';
 import { Field } from '../ui/Field';
 import { parseForm } from '../utils/forms';
 import { api } from '../web/api';
@@ -42,10 +51,23 @@ interface DraftPage {
   };
   kindLabel: string;
   fieldLabels: Record<string, string>;
+  /** Every reading of the document, oldest first, and what the latest one changed. */
+  readings: ReadingInfo[];
+  comparison: Comparison | null;
   /** Where Laimon would link a document (not for a company). */
   links: LinkResult | null;
   /** What the confirm form's selects offer (documents only). */
   options: ConfirmOptions;
+  /** The reading rules in force for this document (its kind, and its vendor's). */
+  rules?: ReadingRule[];
+  /** Which rule shaped each value (by field name). */
+  fieldRules?: Record<string, { id: string; instruction: string }>;
+  /** The one vendor of master data this document is from, when there is one. */
+  vendor?: { id: string; name: string } | null;
+  /** Laimon can read the document again here; otherwise Claude does. */
+  laimonAvailable?: boolean;
+  /** The hand edits that can be taught as rules. */
+  offers?: RuleOffer[];
 }
 
 /** The pickers a document's confirm form needs, from the existing APIs. */
@@ -77,14 +99,18 @@ async function confirmOptions(kind: string, fields: DraftFields): Promise<Confir
 
 export async function loader({ params }: LoaderFunctionArgs): Promise<DraftPage> {
   const base = `/laimon/drafts/${params.draftId ?? ''}`;
-  const page = await api.get<Omit<DraftPage, 'links' | 'options'>>(base);
+  const page = await api.get<Omit<DraftPage, 'links' | 'options' | 'offers'>>(base);
   const { kind, fields } = page.draft;
-  if (!isDocumentKind(kind)) return { ...page, links: null, options: emptyOptions };
+  const { offers } =
+    kind === 'document'
+      ? { offers: [] }
+      : await api.get<{ offers: RuleOffer[] }>(`${base}/rule-offers`);
+  if (!isDocumentKind(kind)) return { ...page, offers, links: null, options: emptyOptions };
   const options = await confirmOptions(kind, fields);
   // A contract is not linked to anything yet: its vendor is what Laimon matches (in the form).
-  if (kind === 'purchase_contract') return { ...page, links: null, options };
+  if (kind === 'purchase_contract') return { ...page, offers, links: null, options };
   const found = await api.get<{ result: LinkResult }>(`${base}/links`);
-  return { ...page, links: found.result, options };
+  return { ...page, offers, links: found.result, options };
 }
 
 export async function action({ request, params }: ActionFunctionArgs) {
@@ -99,19 +125,53 @@ export async function action({ request, params }: ActionFunctionArgs) {
   if (isDocumentKind(kind)) {
     const built = confirmBody(kind, form);
     if (!built.ok) return data({ errors: built.errors }, { status: 400 });
-    const result = await api.post<{ redirectTo: string }>(`${base}/confirm`, built.body);
+    const result = await api.post<{ redirectTo: string; ruleOffers?: number }>(
+      `${base}/confirm`,
+      built.body
+    );
     if (!result.ok) return data({ errors: formErrors(kind, form, result.errors) }, { status: 400 });
-    return redirect(result.data.redirectTo);
+    return afterConfirm(params.draftId ?? '', result.data);
   }
   const parsed = parseForm(companyInput, form);
   if (!parsed.ok) return data({ errors: parsed.errors }, { status: 400 });
-  const result = await api.post(`${base}/confirm`, parsed.data);
+  const result = await api.post<{ redirectTo: string; ruleOffers?: number }>(
+    `${base}/confirm`,
+    parsed.data
+  );
   if (!result.ok) return data({ errors: result.errors }, { status: 400 });
-  return redirect('/master-data/companies');
+  return afterConfirm(params.draftId ?? '', result.data);
+}
+
+/**
+ * Where the person goes after confirming. With hand edits that could be taught as rules they stay on the
+ * draft page, which lists them (nothing is saved without a yes); otherwise they open the created record.
+ */
+function afterConfirm(draftId: string, done: { redirectTo: string; ruleOffers?: number }) {
+  if ((done.ruleOffers ?? 0) > 0) {
+    const next = encodeURIComponent(done.redirectTo);
+    return redirect(`/laimon/drafts/${encodeURIComponent(draftId)}?confirmed=1&next=${next}`);
+  }
+  return redirect(done.redirectTo);
 }
 
 export default function LaimonDraft() {
-  const { draft, kindLabel, fieldLabels, links, options } = useLoaderData<DraftPage>();
+  const {
+    draft,
+    kindLabel,
+    fieldLabels,
+    links,
+    options,
+    readings,
+    comparison,
+    rules = [],
+    fieldRules = {},
+    vendor = null,
+    laimonAvailable = false,
+    offers = [],
+  } = useLoaderData<DraftPage>();
+  const [search] = useSearchParams();
+  const next = search.get('next');
+  const reload = () => void revalidator.revalidate();
   const revalidator = useRevalidator();
   const actionData = useActionData<{ errors: Partial<Record<string, string>> }>();
   const errors: Partial<Record<string, string>> = actionData?.errors ?? {};
@@ -120,16 +180,78 @@ export default function LaimonDraft() {
   const isCompany = draft.kind === 'company';
   const documentKind = isDocumentKind(draft.kind) ? draft.kind : null;
 
+  const readingTools = (
+    <>
+      <ReadingCompare
+        draftId={draft.id}
+        comparison={comparison}
+        readings={readings}
+        fieldLabels={fieldLabels}
+        disabled={!open}
+        onChanged={() => void revalidator.revalidate()}
+      />
+      {documentKind && (
+        <>
+          <RereadButton
+            draftId={draft.id}
+            readingCount={readings.length}
+            laimonAvailable={laimonAvailable}
+            disabled={!open}
+            onChanged={reload}
+          />
+          {rules.length > 0 && (
+            <section className="panel-form rules-in-force" aria-label="Rules in force">
+              <h2>Rules in force</h2>
+              <ul>
+                {rules.map((rule) => (
+                  <li key={rule.id}>
+                    {rule.instruction}
+                    {rule.partnerName ? ` (only for ${rule.partnerName})` : ''}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          <RuleOffers draftId={draft.id} offers={offers} vendor={vendor} onSaved={reload} />
+          <TeachMe draftId={draft.id} fieldLabels={fieldLabels} vendor={vendor} onSaved={reload} />
+        </>
+      )}
+      <DraftCorrections
+        draftId={draft.id}
+        fields={draft.fields}
+        fieldLabels={fieldLabels}
+        disabled={!open}
+        onSaved={() => void revalidator.revalidate()}
+      />
+    </>
+  );
+
+  const recordNotice = !open ? (
+    <p className="notice">
+      This draft was already {draft.status}.
+      {search.get('confirmed') && next && next.startsWith('/') && !next.startsWith('//') && (
+        <>
+          {' '}
+          <Link to={next}>Open the record</Link>
+        </>
+      )}
+    </p>
+  ) : null;
+
   // A purchase contract opens as the contract screen in review mode; the other kinds keep this page
   if (draft.kind === 'purchase_contract') {
     return (
       <ContractReview
+        key={JSON.stringify(draft.fields)}
         draft={draft}
         fieldLabels={fieldLabels}
         options={options}
         errors={errors}
         busy={busy}
-        onFileAttached={() => void revalidator.revalidate()}
+        onFileAttached={reload}
+        notice={recordNotice}
+        fieldRules={fieldRules}
+        below={readingTools}
       />
     );
   }
@@ -143,7 +265,17 @@ export default function LaimonDraft() {
       <p className="muted">
         {kindLabel} · from <strong>{draft.filename}</strong>. Nothing is saved until you confirm.
       </p>
-      {!open && <p className="notice">This draft was already {draft.status}.</p>}
+      {!open && (
+        <p className="notice">
+          This draft was already {draft.status}.
+          {search.get('confirmed') && next && next.startsWith('/') && !next.startsWith('//') && (
+            <>
+              {' '}
+              <Link to={next}>Open the record</Link>
+            </>
+          )}
+        </p>
+      )}
       {draft.kind === 'document' && open && (
         <p className="notice">
           This document has not been read yet. Ask Claude, with the Hedgile connector on, to read
@@ -177,7 +309,8 @@ export default function LaimonDraft() {
         disabled={!open}
         onAttached={() => void revalidator.revalidate()}
       />
-      <Form method="post" className="panel-form draft">
+      {readingTools}
+      <Form method="post" className="panel-form draft" key={JSON.stringify(draft.fields)}>
         <fieldset disabled={!open || busy}>
           {Object.entries(fieldLabels).map(([name, label]) => {
             const field = draft.fields[name];
@@ -200,11 +333,16 @@ export default function LaimonDraft() {
                 )}
                 <p className="draft__meta">
                   <span className={`confidence confidence--${level}`}>
-                    {field?.value == null
-                      ? 'not found'
-                      : `${level} confidence (${Math.round((field?.confidence ?? 0) * 100)}%)`}
+                    {field?.edited
+                      ? 'edited by you'
+                      : field?.value == null
+                        ? 'not found'
+                        : `${level} confidence (${Math.round((field?.confidence ?? 0) * 100)}%)`}
                   </span>
                   {field?.evidence && <span className="draft__evidence">“{field.evidence}”</span>}
+                  {fieldRules[name] && (
+                    <span className="draft__rule">Rule: {fieldRules[name].instruction}</span>
+                  )}
                 </p>
               </div>
             );

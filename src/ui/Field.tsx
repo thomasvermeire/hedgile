@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 
 interface FieldProps {
   label: string;
@@ -8,6 +8,11 @@ interface FieldProps {
   required?: boolean;
   type?: string;
   placeholder?: string;
+  /** Something next to the label (review mode's source chip). */
+  labelExtra?: ReactNode;
+  /** Extra class names of the input and of the wrapper. */
+  inputClassName?: string | undefined;
+  wrapperClassName?: string | undefined;
 }
 
 export function Field({
@@ -18,13 +23,24 @@ export function Field({
   required,
   type = 'text',
   placeholder,
+  labelExtra,
+  inputClassName,
+  wrapperClassName,
 }: FieldProps) {
   const id = useId();
   return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
+    <div className={wrapperClassName ? `field ${wrapperClassName}` : 'field'}>
+      {labelExtra ? (
+        <div className="form-field__label">
+          <label htmlFor={id}>{label}</label>
+          {labelExtra}
+        </div>
+      ) : (
+        <label htmlFor={id}>{label}</label>
+      )}
       <input
         id={id}
+        className={inputClassName}
         name={name}
         type={type}
         defaultValue={defaultValue ?? ''}

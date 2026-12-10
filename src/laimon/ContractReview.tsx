@@ -1,19 +1,17 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Form, Link, useBlocker } from 'react-router';
-import { qpRuleLabels, qpRules } from '../contracts/contracts';
+import { Form, useBlocker } from 'react-router';
 import { ContractTabBar } from '../contracts/ContractTabBar';
-import { errorTab, formTabs, tabsWithErrors } from '../contracts/form-view';
-import { currencyOptions } from '../currencies/currencies';
-import { Select, useTestMode } from '../deliveries/ProcessPages';
+import { formTabs } from '../contracts/form-view';
+import { useTestMode } from '../deliveries/ProcessPages';
 import { StatusChip } from '../ui/DataTable';
-import { Field } from '../ui/Field';
 import { FormSection } from '../ui/FormTemplate';
 import { PostingDateField } from '../ui/PostingDateField';
 import { RecordPage, type RecordTab } from '../ui/RecordPage';
-import { units } from '../units/units';
-import { DraftFileDrop } from './DraftFileDrop';
-import { LINE_ROWS, pickByName, prefillFor } from './confirm-form';
+import { pickByName, prefillFor } from './confirm-form';
 import { placed, type ConfirmOptions } from './ConfirmDocumentFields';
+import { ContractFields, type ContractParts } from './ContractDraftFields';
+import { parseAnalysisLines, parseChargeLines, parsePricingLines } from './contract-draft';
+import { DraftFileDrop } from './DraftFileDrop';
 import type { DraftFields } from './kinds';
 import {
   chipGlyph,
@@ -23,6 +21,7 @@ import {
   pageLink,
   pageText,
   sourceCounts,
+  sourceOf,
   sourceStatus,
   summaryText,
   type SourceStatus,
@@ -38,19 +37,55 @@ export interface ReviewDraft {
   hasFile: boolean;
 }
 
-/** The labels the side panel names a form field by. */
+/** The labels the side panel and the chips name a field by. */
 const LABELS: Record<string, string> = {
   partnerId: 'Vendor',
-  externalNumber: 'Contract number (the vendor’s)',
+  ourReference: 'Our contract number',
+  externalNumber: 'Their reference',
   startDate: 'Start date',
   endDate: 'End date',
   deliveryDate: 'Delivery date',
+  expectedDeliveryMonth: 'Expected delivery month',
+  expectedShipmentMonth: 'Expected shipment month',
   currency: 'Currency',
+  provisionalPct: 'Provisional %',
+  paymentDaysProvisional: 'Payment days, provisional invoice',
+  paymentDaysFinal: 'Payment days, final invoice',
   materialId: 'Material',
   quantity: 'Quantity',
   unit: 'Unit',
+  quantityBasis: 'Quantity basis',
+  quantityBasisElement: 'Element of the contained metal',
+  tolerancePct: 'Tolerance %',
+  toleranceOption: 'Tolerance option holder',
+  charges: 'Charges',
   pricing: 'Pricing conditions',
+  analysis: 'Contractual analysis',
 };
+
+/** The block a repeated row (`charge.0.name`) belongs to, for the source chips. */
+const rowBlocks: Record<string, string> = {
+  charge: 'charges',
+  pricing: 'pricing',
+  analysis: 'analysis',
+};
+
+/** The tab that holds the field a server error is about. */
+function tabOfError(key: string): string {
+  if (key.startsWith('charges') || key.startsWith('containerLimits')) return 'charges';
+  if (key === 'pricing' || key.startsWith('items.0.pricing')) return 'pricing-conditions';
+  if (key.startsWith('analysis') || key.startsWith('items.0.quality')) return 'item';
+  if (key === 'items' || key.startsWith('items.')) return 'item';
+  if (['materialId', 'quantity', 'unit', 'tolerancePct'].includes(key)) return 'item';
+  return 'details';
+}
+
+function firstErrorTab(errors: Errors): string | null {
+  const tabs = Object.entries(errors)
+    .filter(([, message]) => Boolean(message))
+    .map(([key]) => tabOfError(key));
+  return formTabs.find((t) => tabs.includes(t.id))?.id ?? null;
+}
 
 /** The source chip of a field: a button, with a glyph and a text so colour is never the only signal. */
 function SourceChip({
@@ -91,6 +126,12 @@ interface ReviewProps {
   busy: boolean;
   /** Called after a PDF was attached or replaced. */
   onFileAttached: () => void;
+  /** Which rule shaped each value (by draft field name), shown with its source. */
+  fieldRules?: Record<string, { id: string; instruction: string }>;
+  /** A notice above the screen (a draft that was already confirmed, with its link). */
+  notice?: ReactNode;
+  /** Re-reading, reading rules, offers and corrections: they stay below the form. */
+  below?: ReactNode;
 }
 
 /**
@@ -106,6 +147,9 @@ export function ContractReview({
   errors,
   busy,
   onFileAttached,
+  notice,
+  below,
+  fieldRules = {},
 }: ReviewProps) {
   const open = draft.status === 'draft';
   const testMode = useTestMode();
@@ -171,123 +215,72 @@ export function ContractReview({
   const material = pickByName(options.materials, draft.fields.material?.value, (m) => m.name);
   const starts: Record<string, string> = {
     partnerId: match?.status === 'matched' ? match.partner.id : '',
-    externalNumber: first.externalNumber ?? '',
-    startDate: first.startDate ?? '',
-    endDate: first.endDate ?? '',
-    deliveryDate: first.deliveryDate ?? '',
-    currency: first.currency || 'USD',
     materialId: material?.id ?? '',
-    quantity: first.quantity ?? '',
-    unit: first.unit ?? '',
+    ...Object.fromEntries(Object.entries(first).map(([k, v]) => [k, v ?? ''])),
   };
+  // Lines that could not be read, so the block needs a look whatever the confidence
+  const unreadable: Record<string, boolean> = {
+    charges: parseChargeLines(draft.fields.charges?.value).unreadable.length > 0,
+    pricing: parsePricingLines(draft.fields.pricingLines?.value).unreadable.length > 0,
+    analysis: parseAnalysisLines(draft.fields.contractualAnalysis?.value).unreadable.length > 0,
+  };
+  const chipNames = Object.keys(contractSources);
   const statusOf = (name: string): SourceStatus => {
-    const field = draft.fields[contractSources[name] ?? ''];
+    const source = sourceOf(draft.fields, name);
     // A value that read fine but could not be placed in the form (no vendor or material to link, a
     // date or unit that is not in the expected shape) is something to check, not to trust
     const placedEmpty = name in starts && starts[name] === '' && name !== 'externalNumber';
-    return sourceStatus(field, { ambiguous: placedEmpty });
+    return sourceStatus(source?.field, { ambiguous: placedEmpty || unreadable[name] === true });
   };
-  const chipNames = Object.keys(contractSources);
   const statuses = Object.fromEntries(chipNames.map((n) => [n, statusOf(n)])) as Record<
     string,
     SourceStatus
   >;
   // One draft field can feed several form fields (the quantity and its unit): it is counted once, and
   // it stops counting when the person changes any of them
+  const sourceName = (n: string) => sourceOf(draft.fields, n)?.name ?? n;
   const toCheck = new Set(
     chipNames
       .filter((n) => statuses[n] === 'check')
-      .filter(
-        (n) => !chipNames.some((o) => contractSources[o] === contractSources[n] && edited.has(o))
-      )
-      .map((n) => contractSources[n])
+      .filter((n) => !chipNames.some((o) => sourceName(o) === sourceName(n) && edited.has(o)))
+      .map(sourceName)
   ).size;
   const counts = sourceCounts(draft.fields);
 
-  const chip = (name: string): ReactNode => (
-    <SourceChip
-      status={statuses[name] ?? 'missing'}
-      text={chipText(statuses[name] ?? 'missing', draft.fields[contractSources[name] ?? ''])}
-      label={LABELS[name] ?? name}
-      selected={selected === name}
-      onSelect={() => setSelected(name)}
-    />
-  );
-
-  /** One field with its chip: the label, the chip, the control and the error. */
-  const slot = (
-    name: string,
-    label: string,
-    control: (props: { id: string; className: string; invalid: boolean }) => ReactNode
-  ) => (
-    <ReviewSlot
-      key={name}
-      name={name}
-      label={label}
-      status={statuses[name]}
-      chip={chip(name)}
-      selected={selected === name}
-      error={
-        errors[name] ??
-        (name === 'materialId' || name === 'quantity' || name === 'unit'
-          ? errors[`items.0.${name}`]
-          : undefined)
-      }
-      control={control}
-    />
-  );
-
-  const input = (name: string, label: string, type = 'text') =>
-    slot(name, label, ({ id, className, invalid }) => (
-      <input
-        id={id}
-        name={name}
-        type={type}
-        className={className}
-        defaultValue={starts[name] ?? ''}
-        aria-invalid={invalid ? true : undefined}
-        aria-describedby={invalid ? `${id}-error` : undefined}
+  const chip = (name: string): ReactNode => {
+    const status = statuses[name];
+    if (!status) return null;
+    return (
+      <SourceChip
+        status={status}
+        text={chipText(status, sourceOf(draft.fields, name)?.field)}
+        label={LABELS[name] ?? name}
+        selected={selected === name}
+        onSelect={() => setSelected(name)}
       />
-    ));
-  const select = (
-    name: string,
-    label: string,
-    choices: { value: string; label: string }[],
-    blank = 'Choose…'
-  ) =>
-    slot(name, label, ({ id, className, invalid }) => (
-      <select
-        id={id}
-        name={name}
-        className={className}
-        defaultValue={starts[name] ?? ''}
-        aria-invalid={invalid ? true : undefined}
-        aria-describedby={invalid ? `${id}-error` : undefined}
-      >
-        <option value="">{blank}</option>
-        {choices.map((c) => (
-          <option key={c.value} value={c.value}>
-            {c.label}
-          </option>
-        ))}
-      </select>
-    ));
-  const plain = (name: string, label: string) => (
-    <Field label={label} name={name} error={errors[name]} />
-  );
+    );
+  };
 
-  const vendorName = draft.fields.vendor?.value ?? '';
+  const hooks = {
+    chip,
+    inputClass: (name: string) =>
+      statuses[name] === 'missing' ? 'rv-input rv-input--missing' : undefined,
+    wrapperClass: (name: string) => (selected === name ? 'rv-field--selected' : undefined),
+  };
+
   const tabs: RecordTab[] = formTabs.map((t) => ({
     id: t.id,
     label: t.label,
-    hasError: tabsWithErrors(errors).has(t.id),
+    hasError: Object.entries(errors).some(([key, message]) => message && tabOfError(key) === t.id),
   }));
   const unplaced = Object.entries(errors).filter(
     ([key, message]) =>
       message && !placed.purchase_contract.test(key) && key !== 'form' && key !== 'file'
   );
+  const error = (...keys: string[]): string | undefined =>
+    keys.map((key) => errors[key]).find(Boolean);
 
-  function panel(id: string): ReactNode {
+  function panels(parts: ContractParts, id: string): ReactNode {
     switch (id) {
       case 'details':
         return (
@@ -297,50 +290,22 @@ export function ContractReview({
               subtitle="Who the contract is with and when it runs."
               columns={3}
             >
-              {select(
-                'partnerId',
-                'Vendor',
-                options.vendors.map((p) => ({ value: p.id, label: `${p.number} · ${p.name}` }))
-              )}
-              {input('externalNumber', 'Contract number (the vendor’s)')}
-              {plain('counterpartyReference', 'Their reference')}
+              {parts.vendor}
+              {parts.notices}
+              {parts.refs}
               <PostingDateField testMode={testMode} error={errors.postingDate} />
-              {input('startDate', 'Start date', 'date')}
-              {input('endDate', 'End date', 'date')}
-              {input('deliveryDate', 'Delivery date', 'date')}
-              {match?.status === 'matched' && (
-                <p className="draft__meta">
-                  {match.partner.name} is the vendor Laimon linked to “{vendorName}”.
-                </p>
-              )}
-              {match?.status === 'ambiguous' && (
-                <p className="draft__meta">
-                  “{vendorName}” fits several vendors (
-                  {match.candidates.map((p) => p.name).join(', ')}). Choose one.
-                </p>
-              )}
-              {match?.status === 'proposed' && (
-                <p className="draft__meta">
-                  “{vendorName}” is not a vendor yet. Add it under{' '}
-                  <Link to="/master-data/vendors">Vendors</Link> and reload this page, or choose
-                  another.
-                </p>
-              )}
+              {parts.dates}
+              {parts.months}
             </FormSection>
             <FormSection
               title="Commercial terms"
               subtitle="Settlement currency, provisional invoicing and costs outside the per-WMT charges."
               columns={3}
             >
-              {select(
-                'currency',
-                'Currency',
-                currencyOptions.map((c) => ({ value: c.value, label: c.value })),
-                'Choose…'
-              )}
-              {plain('provisionalPct', 'Provisional %')}
-              {plain('fixedCosts', 'Fixed costs')}
-              {plain('freightReimbursement', 'Freight reimbursement')}
+              {parts.currency}
+              {parts.provisional}
+              {parts.costs}
+              {parts.paymentTerms}
             </FormSection>
           </>
         );
@@ -352,32 +317,17 @@ export function ContractReview({
               subtitle="The material bought and the agreed quantity."
               columns={3}
             >
-              {select(
-                'materialId',
-                'Material',
-                options.materials.map((m) => ({ value: m.id, label: `${m.code} · ${m.name}` }))
-              )}
-              {input('quantity', 'Quantity')}
-              {select(
-                'unit',
-                'Unit',
-                units.map((u) => ({ value: u, label: u }))
-              )}
-              <Field
-                label="Tolerance %"
-                name="tolerancePct"
-                error={errors['items.0.tolerancePct'] ?? errors.tolerancePct}
-              />
+              {parts.material}
+              {parts.quantity}
+              {parts.tolerance}
             </FormSection>
             <FormSection
               title="Quality"
-              subtitle="Defaults from the material's typical analysis. Leave min and max empty for no limit."
+              subtitle="The contractual analysis: limits per element laid over the material's typical analysis."
+              aside={chip('analysis')}
               columns={1}
             >
-              <p className="muted">
-                The quality starts as the material’s typical analysis; set its min and max on the
-                contract after the first save.
-              </p>
+              {parts.analysis}
             </FormSection>
           </>
         );
@@ -389,64 +339,18 @@ export function ContractReview({
             aside={chip('pricing')}
             columns={1}
           >
-            {draft.fields.priceBasis?.value && (
-              <p className="muted">The contract prices: {draft.fields.priceBasis.value}</p>
-            )}
-            {errors['items.0.pricing'] && (
-              <p className="field__error">{errors['items.0.pricing']}</p>
-            )}
-            {Array.from({ length: LINE_ROWS }, (_, n) => (
-              <div className="form-row" key={n}>
-                <Select
-                  label="Metal reference"
-                  name={`pricing.${n}.metalReferenceId`}
-                  error={errors[`items.0.pricing.${n}.metalReferenceId`]}
-                  options={options.references.map((r) => ({
-                    value: r.id,
-                    label: `${r.metal} · ${r.name}`,
-                  }))}
-                />
-                <Field
-                  label="Payable %"
-                  name={`pricing.${n}.payablePct`}
-                  error={errors[`items.0.pricing.${n}.payablePct`]}
-                />
-                <Select
-                  label="Quotational period"
-                  name={`pricing.${n}.qpRule`}
-                  error={errors[`items.0.pricing.${n}.qpRule`]}
-                  options={qpRules.map((r) => ({ value: r, label: qpRuleLabels[r] }))}
-                />
-                <Field
-                  label="Days (n)"
-                  name={`pricing.${n}.qpN`}
-                  error={errors[`items.0.pricing.${n}.qpN`]}
-                />
-                <Field
-                  label="Months after (M+)"
-                  name={`pricing.${n}.qpOffset`}
-                  error={errors[`items.0.pricing.${n}.qpOffset`]}
-                />
-                <Field
-                  label="Month (YYYY-MM)"
-                  name={`pricing.${n}.qpMonth`}
-                  error={errors[`items.0.pricing.${n}.qpMonth`]}
-                />
-              </div>
-            ))}
+            {parts.pricing}
           </FormSection>
         );
       default:
         return (
           <FormSection
             title="Charges per WMT"
-            subtitle="Deducted per wet metric tonne delivered."
+            subtitle="Deducted or added per unit of the basis."
+            aside={chip('charges')}
             columns={1}
           >
-            <p className="muted">
-              Charges and delivery maximums per container type are added on the contract after the
-              first save.
-            </p>
+            {parts.charges}
           </FormSection>
         );
     }
@@ -454,6 +358,7 @@ export function ContractReview({
 
   return (
     <div className="rv">
+      {notice}
       <section className="rv-banner" aria-label="Where this contract comes from">
         <div className="rv-banner__text">
           <p className="rv-banner__title">
@@ -499,7 +404,6 @@ export function ContractReview({
           }}
         />
       )}
-      {!open && <p className="notice">This draft was already {draft.status}.</p>}
       {errors.form && <p className="field__error">{errors.form}</p>}
       {errors.file && <p className="field__error">{errors.file}</p>}
       {unplaced.length > 0 && (
@@ -521,7 +425,10 @@ export function ContractReview({
           onChange={(event) => {
             setDirty(true);
             const name = (event.target as unknown as { name?: string }).name;
-            if (name) setEdited((prev) => new Set(prev).add(name));
+            if (name) {
+              const block = rowBlocks[name.split('.')[0] ?? ''] ?? name;
+              setEdited((prev) => new Set(prev).add(block));
+            }
             recompute();
           }}
           onSubmit={() => {
@@ -530,24 +437,32 @@ export function ContractReview({
         >
           <fieldset disabled={!open || busy} className="rv-fieldset">
             <input type="hidden" name="kind" value="purchase_contract" />
-            <RecordPage
-              breadcrumb={[
-                { label: 'Process' },
-                { label: 'Purchasing' },
-                { label: 'Contracts', to: '/process/purchasing/contracts' },
-                { label: 'New purchase contract' },
-              ]}
-              title="New purchase contract"
-              status={<StatusChip>Draft</StatusChip>}
-              listUrl="/process/purchasing/contracts"
-              tabs={tabs}
-              activeTab={tab}
-              onTabChange={setTab}
-              tabBar={
-                <ContractTabBar formTabs={tabs} current={tab} onSelect={setTab} saved={false} />
-              }
-              hasErrors={tabs.some((t) => t.hasError)}
-              panel={panel}
+            <ContractFields
+              fields={draft.fields}
+              options={options}
+              error={error}
+              review={hooks}
+              render={(parts) => (
+                <RecordPage
+                  breadcrumb={[
+                    { label: 'Process' },
+                    { label: 'Purchasing' },
+                    { label: 'Contracts', to: '/process/purchasing/contracts' },
+                    { label: 'New purchase contract' },
+                  ]}
+                  title="New purchase contract"
+                  status={<StatusChip>Draft</StatusChip>}
+                  listUrl="/process/purchasing/contracts"
+                  tabs={tabs}
+                  activeTab={tab}
+                  onTabChange={setTab}
+                  tabBar={
+                    <ContractTabBar formTabs={tabs} current={tab} onSelect={setTab} saved={false} />
+                  }
+                  hasErrors={tabs.some((t) => t.hasError)}
+                  panel={(id) => panels(parts, id)}
+                />
+              )}
             />
             <div className="rv-bar">
               <p className="rv-bar__summary" role="status">
@@ -582,11 +497,13 @@ export function ContractReview({
             fieldLabels={fieldLabels}
             selected={selected}
             statuses={statuses}
+            fieldRules={fieldRules}
             showAll={showAll}
             onToggleAll={() => setShowAll((v) => !v)}
           />
         </aside>
       </div>
+      {below}
       {discarding && (
         <div className="modal__backdrop">
           <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="modal">
@@ -633,61 +550,13 @@ export function ContractReview({
   );
 }
 
-/** The frame of one field in review mode: label, chip, the control and its error. */
-function ReviewSlot({
-  name,
-  label,
-  status,
-  chip,
-  selected,
-  error,
-  control,
-}: {
-  name: string;
-  label: string;
-  status: SourceStatus | undefined;
-  chip: ReactNode;
-  selected: boolean;
-  error: string | undefined;
-  control: (props: { id: string; className: string; invalid: boolean }) => ReactNode;
-}) {
-  const id = useId();
-  return (
-    <div
-      className={`field form-field rv-field${selected ? ' rv-field--selected' : ''}`}
-      data-field={name}
-    >
-      <div className="form-field__label">
-        <label htmlFor={id}>{label}</label>
-        {status && chip}
-      </div>
-      {control({
-        id,
-        className: status === 'missing' ? 'rv-input rv-input--missing' : 'rv-input',
-        invalid: Boolean(error),
-      })}
-      {error && (
-        <p className="field__error" id={`${id}-error`}>
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
-
-function firstErrorTab(errors: Errors): string | null {
-  const withErrors = Object.entries(errors)
-    .filter(([, message]) => Boolean(message))
-    .map(([key]) => errorTab(key));
-  return formTabs.find((t) => withErrors.includes(t.id))?.id ?? null;
-}
-
 /** The sticky side panel: the source of the selected field, or every source when asked. */
 function SourcePanel({
   draft,
   fieldLabels,
   selected,
   statuses,
+  fieldRules,
   showAll,
   onToggleAll,
 }: {
@@ -695,10 +564,12 @@ function SourcePanel({
   fieldLabels: Record<string, string>;
   selected: string | null;
   statuses: Record<string, SourceStatus>;
+  fieldRules: Record<string, { id: string; instruction: string }>;
   showAll: boolean;
   onToggleAll: () => void;
 }) {
-  const source = selected ? draft.fields[contractSources[selected] ?? ''] : undefined;
+  const picked = selected ? sourceOf(draft.fields, selected) : null;
+  const source = picked?.field;
   const status = selected ? (statuses[selected] ?? 'missing') : 'missing';
   const page = source?.page ?? null;
   return (
@@ -715,13 +586,16 @@ function SourcePanel({
               {chipText(status, source)}
             </span>
           </p>
-          <p>
+          <p className="rv-read">
             Laimon read: <strong>{source?.value ?? 'nothing'}</strong>
           </p>
           {source?.evidence && (
             <blockquote className="rv-quote">
               <mark>{source.evidence}</mark>
             </blockquote>
+          )}
+          {picked && fieldRules[picked.name] && (
+            <p className="draft__rule">Rule: {fieldRules[picked.name]?.instruction}</p>
           )}
           {status !== 'missing' && (
             <p className="muted">Confidence {Math.round((source?.confidence ?? 0) * 100)}%</p>
@@ -766,6 +640,9 @@ function SourcePanel({
                   </span>
                 )}
                 {field?.evidence && <q className="rv-all__evidence">{field.evidence}</q>}
+                {fieldRules[name] && (
+                  <span className="draft__rule">Rule: {fieldRules[name].instruction}</span>
+                )}
               </li>
             );
           })}

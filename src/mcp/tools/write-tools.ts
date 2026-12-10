@@ -30,6 +30,7 @@ import { addManualPrice } from '../../prices/prices.server.js';
 import { getRun, processRun, startRun } from '../../valuation/runs.server.js';
 import { startRunInput } from '../../valuation/runs.js';
 import { createDocumentDraftTool } from './documents.js';
+import { addReadingRuleTool, updateReadingRuleTool } from './reading-rules.js';
 import { urls } from '../urls.js';
 import { organisationTool, ToolError } from './types.js';
 
@@ -163,7 +164,7 @@ export const createContractTool = organisationTool({
   name: 'create_contract',
   title: 'Register a contract',
   description:
-    'Register a purchase or sales contract exactly as the contract form does; it also builds the pricing lines and hedging lines. contract: { direction: "purchase"|"sales", partnerId (bp_...), externalNumber?, startDate, endDate, currency, provisionalPct?, spotExchangeRate?, deliveryDate?, fixedCosts?, freightReimbursement?, postingDate?, charges: [{ code, description?, amountPerWmt }], containerLimits?: [{ containerType, maxWmt }], items: [{ materialId, quantity (decimal string), unit: "kg"|"lb"|"mt", tolerancePct?, quality?: [{ element, basis: "NWW"|"NDW", percentage, minPct?, maxPct? }], pricing: [{ metalReferenceId, payablePct, qpRule: "spot"|"first_n_business_days"|"month_average"|"fixed_month", qpN?, qpOffset?, qpMonth?, quantity?, unit? }] }] }. Dates are ISO.',
+    'Register a purchase or sales contract exactly as the contract form does; it also builds the pricing lines and hedging lines. contract: { direction: "purchase"|"sales", partnerId (bp_...), externalNumber?, ourReference?, expectedDeliveryMonth? (YYYY-MM), expectedShipmentMonth?, paymentDaysProvisional?, paymentDaysFinal?, freightReimbursementCap?, holdingTitleDate?, startDate, endDate, currency, provisionalPct?, spotExchangeRate?, deliveryDate?, fixedCosts?, freightReimbursement?, postingDate?, charges: [{ code, description?, amountPerWmt }], containerLimits?: [{ containerType, maxWmt }], items: [{ materialId, quantity (decimal string), unit: "kg"|"lb"|"mt", tolerancePct?, toleranceOption?: "buyer"|"seller", quantityBasis?: "wet_product"|"dry_product"|"contained_metal", quantityBasisElement? (with contained_metal), quality?: [{ element, basis: "NWW"|"NDW", percentage, minPct?, maxPct? }], pricing: [{ kind?: "final"|"provisional" (every metal needs a final line), qpEvent?: "holding_title_certificate"|"delivery" (with qpOffset instead of a month), metalReferenceId, payablePct, qpRule: "spot"|"first_n_business_days"|"month_average"|"fixed_month", qpN?, qpOffset?, qpMonth?, quantity?, unit? }] }] }. Dates are ISO.',
   readOnly: false,
   input: z.object({ contract: body('The contract, as described above.') }),
   run: async (ctx, input) => {
@@ -283,4 +284,6 @@ export const writeTools = [
   startValuationRunTool,
   setParameterTool,
   createDocumentDraftTool,
+  addReadingRuleTool,
+  updateReadingRuleTool,
 ];

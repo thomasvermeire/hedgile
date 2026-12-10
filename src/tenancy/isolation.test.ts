@@ -91,12 +91,28 @@ import { getParameter, parameterHistory, setParameter } from '../parameters/para
 import { getTestMode, setTestMode } from '../posting/test-mode.server';
 import { changeRole, inviteMember, listMembers } from '../settings/members.server';
 import {
+  acceptReadingFields,
+  editDraftFields,
+  getComparison,
+  listReadings,
+  ReadingError,
+} from '../laimon/readings.server';
+import {
   claimDraft,
   DraftClosedError,
   getDraft,
   discardDraft,
   readDraftFile,
 } from '../laimon/drafts.server';
+import { ruleOffersFor } from '../reading-rules/offers.server';
+import {
+  activeRulesOfKind,
+  addReadingRule,
+  getReadingRule,
+  listReadingRules,
+  rulesById,
+  updateReadingRule,
+} from '../reading-rules/rules.server';
 import { matchPartner } from '../laimon/partner-match.server';
 import {
   attachDraftPdfToContract,
@@ -134,6 +150,7 @@ import {
   listContracts,
   listPricingConditions,
   listPricingLines,
+  recordContractEvent,
   updateContract,
 } from '../contracts/contracts.server';
 import { sampleContract } from '../contracts/test-support';
@@ -285,6 +302,9 @@ describe('AC6 organisation isolation', () => {
       sql(
         "INSERT INTO extraction_drafts (id, organisation_id, user_id, kind, status, r2_key, filename, content_type, size, fields) VALUES ('drf_h', 'org_hedgile', 'u_h', 'company', 'draft', 'k2', 'b.pdf', 'application/pdf', 1, '{}')"
       ),
+      sql(
+        "INSERT INTO draft_readings (id, organisation_id, draft_id, version, source, user_id, kind, fields, previous_fields) VALUES ('drr_h1', 'org_hedgile', 'drf_h', 1, 'claude', 'u_h', 'company', '{}', NULL), ('drr_h2', 'org_hedgile', 'drf_h', 2, 'claude', 'u_h', 'company', '{\"name\":{\"value\":\"New\",\"confidence\":1,\"evidence\":null}}', '{\"name\":{\"value\":\"Old\",\"confidence\":1,\"evidence\":null,\"edited\":true}}')"
+      ),
       provenanceStatement(hedgile, {
         objectType: 'line',
         objectId: 'l1',
@@ -379,11 +399,71 @@ describe('AC6 organisation isolation', () => {
     );
     expect(await changeRole(other, 'mem_u_h', 'user')).toBe(false);
     expect(await discardDraft(other, createTestR2(), 'drf_h')).toBe(false);
-    expect(await readDraftFile(other, createTestR2(), 'drf_h')).toBeNull();
     await expect(claimDraft(other, 'drf_h', ['company'])).rejects.toBeInstanceOf(DraftClosedError);
     expect((await getCompany(hedgile, 'co_hedgile_limited'))?.name).toBe('Hedgile Limited');
     expect((await getMaterial(hedgile, 'mat_ni_cathode'))?.name).toBe('Nickel cathodes');
     expect((await getDraft(hedgile, 'drf_h'))?.status).toBe('draft');
+  });
+
+  it('another organisation cannot view the stored PDF of a Hedgile draft', async () => {
+    const bucket = createTestR2();
+    await bucket.put('org_hedgile/drafts/drf_h/f-h.pdf', '%PDF-1.7 hedgile');
+    await db.execute(
+      `UPDATE extraction_drafts SET r2_key = 'org_hedgile/drafts/drf_h/f-h.pdf' WHERE id = 'drf_h'`
+    );
+    expect(await readDraftFile(hedgile, bucket, 'drf_h')).not.toBeNull();
+    expect(await readDraftFile(other, bucket, 'drf_h')).toBeNull();
+  });
+
+  it('another organisation cannot see, edit or accept the readings of a Hedgile draft', async () => {
+    expect((await listReadings(hedgile, 'drf_h')).map((r) => r.version)).toEqual([1, 2]);
+    expect((await getComparison(hedgile, 'drf_h'))?.changes).toHaveLength(1);
+    expect(await listReadings(other, 'drf_h')).toEqual([]);
+    expect(await getComparison(other, 'drf_h')).toBeNull();
+    await expect(acceptReadingFields(other, 'drf_h', 'all')).rejects.toBeInstanceOf(ReadingError);
+    await expect(editDraftFields(other, 'drf_h', { name: 'X' })).rejects.toBeInstanceOf(
+      ReadingError
+    );
+    expect((await listReadings(hedgile, 'drf_h')).length).toBe(2);
+    expect((await getDraft(hedgile, 'drf_h'))?.fields).toEqual({});
+  });
+
+  it('another organisation cannot see, use, edit or teach from the reading rules of Hedgile', async () => {
+    await db.exec(
+      "INSERT INTO reading_rules (id, organisation_id, kind, instruction, created_by, source_draft_id) VALUES ('rul_h', 'org_hedgile', 'purchase_contract', 'Hedgile secret rule', 'u_h', 'drf_h')"
+    );
+    await db.exec(
+      'UPDATE extraction_drafts SET fields = \'{"name":{"value":"Mine","confidence":1,"evidence":null,"edited":true}}\' WHERE id = \'drf_h\''
+    );
+    expect((await listReadingRules(hedgile)).map((r) => r.id)).toEqual(['rul_h']);
+    expect(await listReadingRules(other)).toEqual([]);
+    expect(await activeRulesOfKind(other, 'purchase_contract')).toEqual([]);
+    expect(await getReadingRule(other, 'rul_h')).toBeNull();
+    expect(await rulesById(other, ['rul_h'])).toEqual({});
+    expect(await updateReadingRule(other, 'rul_h', { active: false })).toBeNull();
+    expect((await getReadingRule(hedgile, 'rul_h'))?.active).toBe(true);
+    // the hand edits of Hedgile's draft are offered to Hedgile only (a company draft has no rules at all)
+    expect(await ruleOffersFor(other, 'drf_h')).toEqual([]);
+    // a draft or vendor of Hedgile is no source or scope for another organisation's rule
+    await expect(
+      addReadingRule(other, {
+        kind: 'company',
+        instruction: 'Teach from a foreign draft',
+        example: null,
+        partnerId: null,
+        sourceDraftId: 'drf_h',
+      })
+    ).rejects.toThrow();
+    await expect(
+      addReadingRule(other, {
+        kind: 'purchase_contract',
+        instruction: 'Scope to a foreign vendor',
+        example: null,
+        partnerId: 'bp_glencore',
+        sourceDraftId: null,
+      })
+    ).rejects.toThrow(/vendors/);
+    expect(await listReadingRules(hedgile)).toHaveLength(1);
   });
 
   it('AC6 another organisation cannot enter a price on a Hedgile reference', async () => {
@@ -710,6 +790,20 @@ describe('AC6 organisation isolation', () => {
       ContractInputError
     );
     expect((await getContract(hedgile, id))?.items).toHaveLength(1);
+  });
+
+  it('AC5 contract events: another organisation cannot record an event date on a contract', async () => {
+    const id = await createContract(hedgile, sampleContract(), '2026-12-08');
+    expect(await recordContractEvent(other, id, 'holding_title_certificate', '2026-12-09')).toBe(
+      false
+    );
+    expect(await recordContractEvent(other, id, 'delivery', '2026-12-09')).toBe(false);
+    expect((await getContract(hedgile, id))?.holdingTitleDate).toBeNull();
+    expect((await getContract(hedgile, id))?.deliveryDate).toBe('2019-02-15');
+    expect(await recordContractEvent(hedgile, id, 'holding_title_certificate', '2026-12-09')).toBe(
+      true
+    );
+    expect((await getContract(hedgile, id))?.holdingTitleDate).toBe('2026-12-09');
   });
 
   it('AC6 call-offs, deliveries and lots: another organisation sees and extends none of them', async () => {
@@ -1209,6 +1303,7 @@ describe('AC6 organisation isolation', () => {
       lotId: 'l',
       runId: 'r',
       documentId: 'drf_x',
+      ruleId: 'rul_x',
     });
     expect(allTools.filter((tool) => !probes[tool.name]).map((tool) => tool.name)).toEqual([]);
   });

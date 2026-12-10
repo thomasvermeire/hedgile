@@ -30,6 +30,7 @@ function contract(n: number, over: Partial<ContractListRow> = {}): ContractListR
     postingDate: `2026-10-${day}`,
     externalNumber: null,
     counterpartyReference: null,
+    ourReference: null,
     materials: n % 3 === 0 ? [nickel, cobalt] : [nickel],
     ...over,
   };

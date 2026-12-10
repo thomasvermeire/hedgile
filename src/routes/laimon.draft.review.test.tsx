@@ -24,18 +24,21 @@ const options = {
   materials: [
     { id: 'mat_m0001', code: 'M-0001', name: 'Intermediate Product of Nickel Metallurgy' },
   ],
-  references: [{ id: 'ref_lme_ni_cash', metal: 'Nickel', name: 'LME Nickel Cash' }],
+  references: [
+    { id: 'ref_ni', metal: 'Nickel', name: 'LME Nickel Cash Settlement' },
+    { id: 'ref_co', metal: 'Cobalt', name: 'Metal Bulletin Low Grade Low (MBLL)' },
+  ],
 };
 
 const NUMBER_QUOTE = 'YOUR REFERENCE NO P118317 (the vendor contract number)';
-const QUANTITY_QUOTE = 'approximately 1,643,518.52 kg wet';
+const QUANTITY_QUOTE = 'approximately 355 mt contained nickel';
 
 function contractFields(): DraftFields {
   const fields = fixtureResponse('purchase_contract');
   return {
     ...fields,
-    contractNumber: { value: 'P118317', confidence: 0.97, evidence: NUMBER_QUOTE, page: 2 },
-    quantity: { value: '1,643,518.52 kg', confidence: 0.72, evidence: QUANTITY_QUOTE, page: 4 },
+    ourReference: { value: 'P118317', confidence: 0.97, evidence: NUMBER_QUOTE, page: 2 },
+    quantity: { value: '355 mt', confidence: 0.72, evidence: QUANTITY_QUOTE, page: 4 },
     // The material is not in the PDF
     material: { value: null, confidence: 0, evidence: null },
   };
@@ -55,6 +58,8 @@ function page(kind: string, over: { hasFile?: boolean; fields?: DraftFields } = 
     },
     kindLabel: info.label,
     fieldLabels: info.fields,
+    readings: [],
+    comparison: null,
     links: null,
     options,
   };
@@ -83,6 +88,7 @@ const input = (label: string) => screen.getByLabelText(label) as HTMLInputElemen
 const confirmButton = () => screen.getByRole('button', { name: 'Confirm and save contract' });
 const chip = (label: string) =>
   screen.getByRole('button', { name: new RegExp(`^Source of ${label}:`), hidden: true });
+const panel = (id: string) => document.getElementById(`panel-${id}`) as HTMLElement;
 const sidePanel = () => screen.getByRole('complementary', { name: 'Source' });
 
 function stubFetch(redirectTo = '/process/purchasing/contracts/con_1') {
@@ -115,14 +121,65 @@ describe('a contract draft in review mode', () => {
       expect(screen.getByRole('heading', { name: title, hidden: true })).toBeTruthy();
     }
     expect(input('Vendor').value).toBe('bp_glencore');
-    expect(input('Contract number (the vendor’s)').value).toBe('P118317');
+    expect(input('Our contract number (the buyer’s reference)').value).toBe('P118317');
     expect(input('Start date').value).toBe('2018-11-18');
-    expect(input('End date').value).toBe('2018-12-13');
-    expect(input('Quantity').value).toBe('1643518.52');
-    expect(input('Unit').value).toBe('kg');
+    expect(input('End date').value).toBe('2019-04-30');
+    expect(input('Quantity').value).toBe('355');
+    expect(input('Unit').value).toBe('mt');
     expect(input('Currency').value).toBe('USD');
     // The screen of the other kinds is not this one
     expect(screen.queryByText('Check what Laimon read')).toBeNull();
+  });
+
+  it('AC1: the charges, pricing lines and contractual analysis keep their rows and field names on their own tabs', async () => {
+    renderPage(page('purchase_contract'));
+    await screen.findByLabelText('Vendor');
+    const charges = panel('charges');
+    const names = within(charges).getAllByLabelText('Charge name') as HTMLInputElement[];
+    expect(names.map((n) => n.name)).toEqual(['charge.0.name', 'charge.1.name']);
+    expect(names.map((n) => n.value)).toEqual(['Shipping and handling', 'Treatment']);
+    expect((within(charges).getAllByLabelText('Unit cost') as HTMLInputElement[])[0]!.value).toBe(
+      '-80'
+    );
+    const pricing = panel('pricing-conditions');
+    const refs = within(pricing).getAllByLabelText(
+      'Metal reference'
+    ) as unknown as HTMLSelectElement[];
+    expect(refs.map((r) => r.name)).toEqual(
+      [0, 1, 2, 3].map((n) => `pricing.${n}.metalReferenceId`)
+    );
+    expect(refs.map((r) => r.value)).toEqual(['ref_ni', 'ref_ni', 'ref_co', 'ref_co']);
+    const item = panel('item');
+    expect(
+      within(item).getByRole('button', { name: /^Source of Contractual analysis:/, hidden: true })
+    ).toBeTruthy();
+    expect(within(item).getByText('Add analysis line')).toBeTruthy();
+    // Each block has a chip of its own: the specimen has charges and pricing, no contractual analysis
+    expect(chip('Charges').textContent).toContain('Laimon');
+    expect(chip('Pricing conditions').textContent).toContain('Laimon');
+    expect(chip('Contractual analysis').textContent).toBe('–Not in PDF');
+  });
+
+  it('AC1: the reading tools stay on the page below the contract form', async () => {
+    renderPage(page('purchase_contract'));
+    await screen.findByLabelText('Vendor');
+    expect(screen.getByRole('region', { name: 'Teach me' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Re-read with current rules' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Correct a value' })).toBeTruthy();
+  });
+
+  it('AC4: the rule that shaped a value is shown with its source, on demand', async () => {
+    const base = page('purchase_contract');
+    renderPage({
+      ...base,
+      fieldRules: {
+        ourReference: { id: 'rul_1', instruction: 'Our number is the buyer reference' },
+      },
+    } as ReturnType<typeof page>);
+    await screen.findByLabelText('Vendor');
+    expect(screen.queryByText(/Rule: Our number/)).toBeNull();
+    fireEvent.click(chip('Our contract number'));
+    expect(within(sidePanel()).getByText('Rule: Our number is the buyer reference')).toBeTruthy();
   });
 
   it('AC1: a draft that is not a contract still opens the old screen, without review mode', async () => {
@@ -146,7 +203,7 @@ describe('a contract draft in review mode', () => {
       form.compareDocumentPosition(sidePanel()) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
 
-    fireEvent.click(chip('Contract number \\(the vendor’s\\)'));
+    fireEvent.click(chip('Our contract number'));
     expect(within(sidePanel()).getByText(NUMBER_QUOTE)).toBeTruthy();
     expect(screen.queryByText(QUANTITY_QUOTE)).toBeNull();
   });
@@ -168,7 +225,7 @@ describe('a contract draft in review mode', () => {
   it('AC3: a chip says read, to check or not in the PDF with a text and a glyph, and a missing input is dashed', async () => {
     renderPage(page('purchase_contract'));
     await screen.findByLabelText('Vendor');
-    const read = chip('Contract number \\(the vendor’s\\)');
+    const read = chip('Our contract number');
     expect(read.textContent).toBe('✓Laimon · 97%');
     expect(read.className).toContain('rv-chip--read');
     const check = chip('Quantity');
@@ -179,7 +236,9 @@ describe('a contract draft in review mode', () => {
     expect(missing.className).toContain('rv-chip--missing');
     expect(input('Material').className).toContain('rv-input--missing');
     expect(input('Quantity').className).not.toContain('rv-input--missing');
-    expect(input('Contract number (the vendor’s)').className).not.toContain('rv-input--missing');
+    expect(input('Our contract number (the buyer’s reference)').className).not.toContain(
+      'rv-input--missing'
+    );
   });
 
   it('AC3: a vendor that matches no master data is to check even when Laimon was sure of the name', async () => {
@@ -198,12 +257,12 @@ describe('a contract draft in review mode', () => {
     expect(within(panel).getByText(QUANTITY_QUOTE).tagName).toBe('MARK');
     expect(within(panel).getByText('Confidence 72%')).toBeTruthy();
     expect(within(panel).getByText('contract.pdf · page 4')).toBeTruthy();
-    expect(within(panel).getByText('1,643,518.52 kg')).toBeTruthy();
+    expect(within(panel).getByText('355 mt')).toBeTruthy();
     const link = within(panel).getByRole('link', { name: 'Open full PDF at this page' });
     expect(link.getAttribute('href')).toBe('/api/laimon/drafts/drf_1/file#page=4');
     expect(link.getAttribute('target')).toBe('_blank');
     // The field is selected
-    expect(input('Quantity').closest('.rv-field')?.className).toContain('rv-field--selected');
+    expect(input('Quantity').closest('.field')?.className).toContain('rv-field--selected');
   });
 
   it('AC4: a reading without a page, or a value not in the PDF, says all pages were searched and links without a page', async () => {
@@ -245,9 +304,9 @@ describe('a contract draft in review mode', () => {
       '/api/laimon/drafts/drf_1/file'
     );
     expect(within(banner).getByText('Draft · not saved')).toBeTruthy();
-    expect(screen.queryByText('Browse for a PDF')).toBeNull();
+    expect(screen.queryByTestId('draft-file-drop')).toBeNull();
     fireEvent.click(within(banner).getByRole('button', { name: 'Replace PDF' }));
-    expect(screen.getByText('Browse for a PDF')).toBeTruthy();
+    expect(screen.getByTestId('draft-file-drop')).toBeTruthy();
   });
 
   it('AC5: without a PDF there is no Open PDF link, the upload is offered and Confirm waits', async () => {
@@ -281,11 +340,18 @@ describe('a contract draft in review mode', () => {
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body as string)).toMatchObject({
       partnerId: 'bp_glencore',
-      externalNumber: 'P118317',
+      ourReference: 'P118317',
+      externalNumber: '54917731',
       startDate: '2018-11-18',
       currency: 'USD',
-      items: [{ materialId: 'mat_m0001', quantity: '1000', unit: 'kg' }],
+      items: [{ materialId: 'mat_m0001', quantity: '1000', unit: 'mt' }],
     });
+    const body = JSON.parse(init.body as string) as {
+      charges: { description: string }[];
+      items: { pricing: unknown[] }[];
+    };
+    expect(body.charges).toHaveLength(2);
+    expect(body.items[0]?.pricing).toHaveLength(4);
   });
 
   it('AC6: a server error stays on the page, on the tab and field it belongs to', async () => {
@@ -307,7 +373,7 @@ describe('a contract draft in review mode', () => {
     fireEvent.click(confirmButton());
     expect(await screen.findByText('Choose a material')).toBeTruthy();
     expect(router.state.location.pathname).toBe('/laimon/drafts/drf_1');
-    expect(input('Quantity').value).toBe('1643518.52');
+    expect(input('Quantity').value).toBe('355');
     expect(
       screen.getByRole('tab', { name: /Item and quality/ }).getAttribute('aria-selected')
     ).toBe('true');
