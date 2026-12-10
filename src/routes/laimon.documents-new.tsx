@@ -52,6 +52,19 @@ interface Uploaded {
   size: number;
 }
 
+/** The first file of a drop: from `files`, or from `items` where a browser fills only those. */
+export function droppedFile(data: DataTransfer | null): File | undefined {
+  if (!data) return undefined;
+  if (data.files && data.files.length > 0) return data.files[0];
+  for (const item of Array.from(data.items ?? [])) {
+    if (item.kind === 'file') {
+      const file = item.getAsFile();
+      if (file) return file;
+    }
+  }
+  return undefined;
+}
+
 /** New document: upload a PDF once; Claude fetches it through the connector and drafts it. */
 export default function NewDocument() {
   const { documents } = useLoaderData<typeof loader>();
@@ -107,18 +120,35 @@ export default function NewDocument() {
     }
   }
 
+  // Safari gives dragleave no relatedTarget, so count enters and leaves instead of comparing targets.
+  const depth = useRef(0);
+  const enter = (event: DragEvent) => {
+    event.preventDefault();
+    depth.current += 1;
+    setMode((m) => (m === 'idle' ? 'over' : m));
+  };
   const over = (event: DragEvent) => {
     event.preventDefault();
-    if (mode === 'idle') setMode('over');
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    setMode((m) => (m === 'idle' ? 'over' : m));
   };
-  const leave = (event: DragEvent) => {
-    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-    if (mode === 'over') setMode('idle');
+  const leave = () => {
+    depth.current = Math.max(0, depth.current - 1);
+    if (depth.current === 0) setMode((m) => (m === 'over' ? 'idle' : m));
   };
   const drop = (event: DragEvent) => {
     event.preventDefault();
-    if (mode === 'over') setMode('idle');
-    void upload(event.dataTransfer.files[0]);
+    depth.current = 0;
+    setMode((m) => (m === 'over' ? 'idle' : m));
+    const file = droppedFile(event.dataTransfer);
+    if (!file) {
+      // A link or an attachment dragged from a web page or mail carries no file: say so instead of doing nothing.
+      setError(
+        'That drop held no file. Save the PDF to your computer first, then drop it from Finder or use Browse files.'
+      );
+      return;
+    }
+    void upload(file);
   };
 
   async function copySentence() {
@@ -155,7 +185,7 @@ export default function NewDocument() {
         <label
           htmlFor={inputId}
           className={`newdoc__zone${hungry ? ' is-over' : ''}${mode === 'uploading' ? ' is-busy' : ''}`}
-          onDragEnter={over}
+          onDragEnter={enter}
           onDragOver={over}
           onDragLeave={leave}
           onDrop={drop}
