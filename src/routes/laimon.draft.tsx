@@ -17,6 +17,7 @@ import {
   type ConfirmOptions,
   type VendorMatch,
 } from '../laimon/ConfirmDocumentFields';
+import { ContractReview } from '../laimon/ContractReview';
 import { DraftFileDrop } from '../laimon/DraftFileDrop';
 import { confidenceLevel, type DraftFields } from '../laimon/kinds';
 import type { LinkResult } from '../linking/linking';
@@ -118,6 +119,20 @@ export default function LaimonDraft() {
   const open = draft.status === 'draft';
   const isCompany = draft.kind === 'company';
   const documentKind = isDocumentKind(draft.kind) ? draft.kind : null;
+
+  // A purchase contract opens as the contract screen in review mode; the other kinds keep this page
+  if (draft.kind === 'purchase_contract') {
+    return (
+      <ContractReview
+        draft={draft}
+        fieldLabels={fieldLabels}
+        options={options}
+        errors={errors}
+        busy={busy}
+        onFileAttached={() => void revalidator.revalidate()}
+      />
+    );
+  }
 
   return (
     <>

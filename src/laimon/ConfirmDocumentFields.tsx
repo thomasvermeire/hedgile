@@ -441,7 +441,7 @@ function CertificateFields({
 }
 
 /** The error keys each form shows next to a field; any other error is listed above the form. */
-const placed: Record<DocumentKind, RegExp> = {
+export const placed: Record<DocumentKind, RegExp> = {
   purchase_contract:
     /^(partnerId|externalNumber|counterpartyReference|startDate|endDate|deliveryDate|currency|provisionalPct|fixedCosts|freightReimbursement|postingDate|items\.0\.(materialId|quantity|unit|tolerancePct|pricing(\.\d+\.(metalReferenceId|payablePct|qpRule|qpN|qpOffset|qpMonth))?))$/,
   proforma_invoice:

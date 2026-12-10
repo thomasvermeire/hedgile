@@ -117,7 +117,7 @@ function renderPage(data: ReturnType<typeof page>) {
 }
 
 const input = (label: string | RegExp) => screen.getByLabelText(label) as HTMLInputElement;
-const confirmButton = () => screen.getByRole('button', { name: 'Confirm and save' });
+const confirmButton = () => screen.getByRole('button', { name: /^Confirm and save/ });
 
 const confirmForms: [string, string, string, string][] = [
   ['purchase_contract', 'Contract number (the vendor’s)', 'P118317', 'Vendor'],
@@ -138,7 +138,9 @@ describe('the confirm form on the draft page', () => {
       expect(field.value).toBe('EDITED');
       expect(confirmButton().hasAttribute('disabled')).toBe(false);
       // Every input of the form is enabled, so the user can change it
-      const form = screen.getByRole('region', { name: 'Confirm this document' });
+      const form = screen.getByRole(kind === 'purchase_contract' ? 'form' : 'region', {
+        name: 'Confirm this document',
+      });
       const controls = form.querySelectorAll('input:not([type=hidden]), select, textarea');
       expect(controls.length).toBeGreaterThan(5);
       expect([...controls].every((c) => !(c as HTMLInputElement).disabled)).toBe(true);

@@ -125,6 +125,13 @@ const readField = z
     value: z.string().nullable().describe('The value exactly as printed, or null when not found.'),
     confidence: z.number().min(0).max(1).describe('0 to 1: how sure you are the value is right.'),
     evidence: z.string().nullable().describe('The passage of the document you read it from.'),
+    page: z
+      .number()
+      .int()
+      .positive()
+      .nullable()
+      .optional()
+      .describe('The 1-based PDF page the evidence is on, when you know it.'),
   })
   .strict();
 
@@ -132,7 +139,7 @@ export const createDocumentDraftTool = organisationTool({
   name: 'create_document_draft',
   title: 'Create a draft from a document you read',
   description:
-    'Save what you read from a document as a draft for the person to check. kind is an id from list_document_kinds; fileName is the PDF\'s name; fields has every field of the kind: { "<field>": { value: string|null, confidence: 0..1, evidence: string|null } } (null when the document does not say). Nothing but the draft is created: the person opens the returned url, checks the values, attaches the PDF and confirms. Give them the url and the next step; never create the contract, invoice or certificate yourself.',
+    'Save what you read from a document as a draft for the person to check. kind is an id from list_document_kinds; fileName is the PDF\'s name; fields has every field of the kind: { "<field>": { value: string|null, confidence: 0..1, evidence: string|null, page?: positive integer } } (null when the document does not say). Nothing but the draft is created: the person opens the returned url, checks the values, attaches the PDF and confirms. Give them the url and the next step; never create the contract, invoice or certificate yourself.',
   readOnly: false,
   input: z.object({
     kind: z.string().trim().min(1),

@@ -313,6 +313,21 @@ export async function getDraft(tenant: Tenant, id: string): Promise<Draft | null
   );
 }
 
+/** The stored PDF of a draft of this organisation, or null when there is none (draft, file or object). */
+export async function readDraftFile(
+  tenant: Tenant,
+  bucket: R2Bucket,
+  draftId: string
+): Promise<{ filename: string; body: ReadableStream } | null> {
+  const draft = await tenant.db.first<{ r2Key: string | null; filename: string }>(
+    `SELECT r2_key AS "r2Key", filename FROM extraction_drafts WHERE organisation_id = $1 AND id = $2`,
+    [tenant.organisationId, draftId]
+  );
+  if (!draft?.r2Key) return null;
+  const object = await bucket.get(draft.r2Key);
+  return object ? { filename: draft.filename, body: object.body } : null;
+}
+
 export class DraftClosedError extends Error {
   constructor() {
     super('This draft was already confirmed or discarded');

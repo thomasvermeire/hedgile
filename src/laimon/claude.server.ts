@@ -116,7 +116,7 @@ export function claudeExtractor(deps: LaimonDeps): Extractor {
 Fill these fields only with text that appears in the document:
 ${fieldList}
 
-For each field give value (exactly as written, or null when the document does not state it - never guess or compute), confidence (0 to 1: how sure you are that value is right for this field) and evidence (the short passage you read it from, or null).`,
+For each field give value (exactly as written, or null when the document does not state it - never guess or compute), confidence (0 to 1: how sure you are that value is right for this field) evidence (the short passage you read it from, or null) and page (the 1-based PDF page that passage is on, or null).`,
               },
             ],
           },

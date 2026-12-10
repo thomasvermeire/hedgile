@@ -15,6 +15,8 @@ export const extractedField = z.object({
   value: z.string().nullable(),
   confidence: z.number(),
   evidence: z.string().nullable(),
+  /** The 1-based page of the PDF the evidence is on. */
+  page: z.number().int().positive().nullable().optional(),
 });
 
 export interface ExtractionKind extends ExtractionKindInfo {
@@ -76,7 +78,15 @@ export function normaliseFields(
     const field = raw[name];
     const value = field?.value?.trim() ? field.value.trim() : null;
     const confidence = value === null ? 0 : Math.min(1, Math.max(0, field?.confidence ?? 0));
-    out[name] = { value, confidence, evidence: field?.evidence?.trim() || null };
+    const page = field?.page;
+    out[name] = {
+      value,
+      confidence,
+      evidence: field?.evidence?.trim() || null,
+      ...(Number.isInteger(page) && page !== undefined && page !== null && page > 0
+        ? { page }
+        : {}),
+    };
   }
   return out;
 }

@@ -18,6 +18,7 @@ import {
   DraftClosedError,
   DraftFileMissingError,
   getDraft,
+  readDraftFile,
   InvalidDocumentError,
 } from '../laimon/drafts.server.js';
 import { extractionKinds } from '../laimon/kinds.js';
@@ -36,6 +37,7 @@ import { companyInput } from '../master-data/companies.js';
 import { confirmPartnerProposal, matchPartner } from '../laimon/partner-match.server.js';
 import { partnerInput, partnerRoleSchema } from '../partners/partners.js';
 import { parseJson, parseQuery } from '../server/validate.js';
+import { notFound } from '../server/http.js';
 import type { AppEnv } from '../server/types.js';
 
 const api = new Hono<AppEnv>();
@@ -155,6 +157,20 @@ api.post('/documents', async (c) => {
   } catch (error) {
     return laimonError(c, error, 'store this document');
   }
+});
+
+/** The stored PDF of a draft, shown inline so the browser can open it at a page (`#page=N`). */
+api.get('/drafts/:id/file', async (c) => {
+  const found = await readDraftFile(c.var.tenant, c.env.ATTACHMENTS, c.req.param('id'));
+  if (!found) throw notFound();
+  return new Response(found.body, {
+    headers: {
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="${found.filename.replace(/["\r\n]/g, '')}"`,
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
 });
 
 /**

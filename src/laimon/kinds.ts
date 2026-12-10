@@ -9,6 +9,8 @@ export interface ExtractedField {
   confidence: number;
   /** The passage of the document it read the value from. */
   evidence: string | null;
+  /** The 1-based page of the PDF the evidence is on; absent or null when not known. */
+  page?: number | null;
 }
 
 export type DraftFields = Record<string, ExtractedField>;
