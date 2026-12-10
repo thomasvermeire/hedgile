@@ -52,12 +52,9 @@ export function FormField({
   action,
   children,
   wide = false,
-  className,
 }: {
   label: string;
   htmlFor?: string;
-  /** Extra class names of the wrapper. */
-  className?: string | undefined;
   error?: string | undefined;
   errorId?: string;
   /** A small control next to the label (the Override link). */
@@ -66,9 +63,7 @@ export function FormField({
   wide?: boolean;
 }) {
   return (
-    <div
-      className={`field form-field${wide ? ' form-field--wide' : ''}${className ? ` ${className}` : ''}`}
-    >
+    <div className={`field form-field${wide ? ' form-field--wide' : ''}`}>
       <div className="form-field__label">
         <label htmlFor={htmlFor}>{label}</label>
         {action}
@@ -235,16 +230,9 @@ export function DateField({
   error,
   readOnly = false,
   hint,
-  labelExtra,
-  inputClassName,
-  wrapperClassName,
 }: {
   label: string;
   name: string;
-  /** Something next to the label (review mode's source chip). */
-  labelExtra?: ReactNode;
-  inputClassName?: string | undefined;
-  wrapperClassName?: string | undefined;
   /** ISO date. */
   defaultValue?: string;
   onValueChange?: (iso: string) => void;
@@ -266,17 +254,9 @@ export function DateField({
   }
 
   return (
-    <FormField
-      label={label}
-      htmlFor={id}
-      error={shownError}
-      errorId={`${id}-error`}
-      action={labelExtra}
-      className={wrapperClassName}
-    >
+    <FormField label={label} htmlFor={id} error={shownError} errorId={`${id}-error`}>
       <input
         id={id}
-        className={inputClassName}
         type="text"
         autoComplete="off"
         value={text}

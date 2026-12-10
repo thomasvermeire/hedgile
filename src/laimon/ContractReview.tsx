@@ -12,20 +12,27 @@ import { placed, type ConfirmOptions } from './ConfirmDocumentFields';
 import { ContractFields, type ContractParts } from './ContractDraftFields';
 import { parseAnalysisLines, parseChargeLines, parsePricingLines } from './contract-draft';
 import { DraftFileDrop } from './DraftFileDrop';
-import type { DraftFields } from './kinds';
+import type { DraftFields, ExtractedField } from './kinds';
 import {
+  cardDefs,
+  cardSummary,
   chipGlyph,
   chipText,
   contractSources,
   emptyRequired,
+  isCard,
   pageLink,
   pageText,
+  pillText,
   sourceCounts,
   sourceOf,
   sourceStatus,
   summaryText,
+  type CardSummary,
   type SourceStatus,
 } from './review-mode';
+import { ItemTab } from './ReviewItemTab';
+import { ReviewEnvProvider, SourcePill, type ReviewEnv } from './ReviewLine';
 
 type Errors = Partial<Record<string, string>>;
 
@@ -72,7 +79,8 @@ const rowBlocks: Record<string, string> = {
 
 /** The tab that holds the field a server error is about. */
 function tabOfError(key: string): string {
-  if (key.startsWith('charges') || key.startsWith('containerLimits')) return 'charges';
+  if (key.startsWith('containerLimits')) return 'item';
+  if (key.startsWith('charges')) return 'charges';
   if (key === 'pricing' || key.startsWith('items.0.pricing')) return 'pricing-conditions';
   if (key.startsWith('analysis') || key.startsWith('items.0.quality')) return 'item';
   if (key === 'items' || key.startsWith('items.')) return 'item';
@@ -132,6 +140,8 @@ interface ReviewProps {
   notice?: ReactNode;
   /** Re-reading, reading rules, offers and corrections: they stay below the form. */
   below?: ReactNode;
+  /** The Teach me box: the first thing in the side column, above the Source panel. */
+  teach?: ReactNode;
 }
 
 /**
@@ -149,6 +159,7 @@ export function ContractReview({
   onFileAttached,
   notice,
   below,
+  teach,
   fieldRules = {},
 }: ReviewProps) {
   const open = draft.status === 'draft';
@@ -163,6 +174,7 @@ export function ContractReview({
   const [replacing, setReplacing] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [tab, setTab] = useState<string>(() => firstErrorTab(errors) ?? 'details');
+  const [commits, setCommits] = useState(0);
   const [seenErrors, setSeenErrors] = useState(errors);
   const titleId = useId();
 
@@ -185,7 +197,18 @@ export function ContractReview({
   const recompute = useCallback(() => {
     if (formRef.current) setToFill(emptyRequired(new FormData(formRef.current)));
   }, []);
-  useEffect(recompute, [recompute]);
+  useEffect(recompute, [recompute, commits]);
+  const onCommit = useCallback((names: string[]) => {
+    setDirty(true);
+    setEdited((prev) => new Set([...prev, ...names]));
+    setCommits((n) => n + 1);
+  }, []);
+  // Opening another tab collapses the Source panel
+  const changeTab = (id: string) => {
+    setTab(id);
+    setSelected(null);
+    setShowAll(false);
+  };
   // A failed save keeps the person on the page: leaving is guarded again
   useEffect(() => {
     leaving.current = false;
@@ -257,6 +280,35 @@ export function ContractReview({
   ).size;
   const counts = sourceCounts(draft.fields);
 
+  const toggle = (key: string) => setSelected((current) => (current === key ? null : key));
+  const summaries = Object.fromEntries(
+    Object.entries(cardDefs).map(([key, def]) => [
+      key,
+      cardSummary(draft.fields, def.names, (n) => statuses[n] ?? 'missing'),
+    ])
+  );
+  /** The one source pill of a card (top right): the average confidence of its values. */
+  const cardPill = (key: string): ReactNode => {
+    const summary = summaries[key];
+    const def = cardDefs[key];
+    if (!summary || !def) return null;
+    return (
+      <SourcePill
+        status={summary.status}
+        text={pillText(summary)}
+        label={def.label}
+        selected={selected === key}
+        onSelect={() => toggle(key)}
+      />
+    );
+  };
+  const flagged = (names: readonly string[]) => names.some((n) => statuses[n] === 'check');
+  const env: ReviewEnv = {
+    errors,
+    error: (...keys) => keys.map((key) => errors[key]).find(Boolean),
+    onCommit,
+  };
+
   const chip = (name: string): ReactNode => {
     const status = statuses[name];
     if (!status) return null;
@@ -266,7 +318,7 @@ export function ContractReview({
         text={chipText(status, sourceOf(draft.fields, name)?.field)}
         label={LABELS[name] ?? name}
         selected={selected === name}
-        onSelect={() => setSelected((current) => (current === name ? null : name))}
+        onSelect={() => toggle(name)}
       />
     );
   };
@@ -321,25 +373,15 @@ export function ContractReview({
         );
       case 'item':
         return (
-          <>
-            <FormSection
-              title="Item"
-              subtitle="The material bought and the agreed quantity."
-              columns={3}
-            >
-              {parts.material}
-              {parts.quantity}
-              {parts.tolerance}
-            </FormSection>
-            <FormSection
-              title="Quality"
-              subtitle="The contractual analysis: limits per element laid over the material's typical analysis."
-              aside={chip('analysis')}
-              columns={1}
-            >
-              {parts.analysis}
-            </FormSection>
-          </>
+          <ItemTab
+            env={env}
+            options={options}
+            starts={starts}
+            flagged={flagged}
+            analysis={parseAnalysisLines(draft.fields.contractualAnalysis?.value).lines}
+            analysisFlagged={statuses.analysis === 'check'}
+            pills={{ item: cardPill('card:item'), quality: cardPill('card:quality') }}
+          />
         );
       case 'pricing-conditions':
         return (
@@ -426,93 +468,104 @@ export function ContractReview({
         </ul>
       )}
       <div className="rv-layout">
-        <Form
-          method="post"
-          noValidate
-          ref={formRef}
-          className="contract-record rv-form"
-          aria-label="Confirm this document"
-          onChange={(event) => {
-            setDirty(true);
-            const name = (event.target as unknown as { name?: string }).name;
-            if (name) {
-              const block = rowBlocks[name.split('.')[0] ?? ''] ?? name;
-              setEdited((prev) => new Set(prev).add(block));
-            }
-            recompute();
-          }}
-          onSubmit={() => {
-            leaving.current = true;
-          }}
-        >
-          <fieldset disabled={!open || busy} className="rv-fieldset">
-            <input type="hidden" name="kind" value="purchase_contract" />
-            <ContractFields
-              fields={draft.fields}
-              options={options}
-              error={error}
-              review={hooks}
-              render={(parts) => (
-                <RecordPage
-                  breadcrumb={[
-                    { label: 'Process' },
-                    { label: 'Purchasing' },
-                    { label: 'Contracts', to: '/process/purchasing/contracts' },
-                    { label: 'New purchase contract' },
-                  ]}
-                  title="New purchase contract"
-                  status={<StatusChip>Draft</StatusChip>}
-                  listUrl="/process/purchasing/contracts"
-                  tabs={tabs}
-                  activeTab={tab}
-                  onTabChange={setTab}
-                  tabBar={
-                    <ContractTabBar formTabs={tabs} current={tab} onSelect={setTab} saved={false} />
-                  }
-                  hasErrors={tabs.some((t) => t.hasError)}
-                  panel={(id) => panels(parts, id)}
-                />
-              )}
-            />
-            <div className="rv-bar">
-              <p className="rv-bar__summary" role="status">
-                {summaryText(toCheck, toFill.length)}
-                {toFill.length > 0 && <span className="muted"> ({toFill.join(', ')})</span>}
-              </p>
-              <div className="rv-bar__actions">
-                <button
-                  type="button"
-                  className="button"
-                  disabled={!open}
-                  onClick={() => setDiscarding(true)}
-                >
-                  Discard draft
-                </button>
-                <button
-                  type="submit"
-                  name="intent"
-                  value="confirm"
-                  className="button button--primary"
-                  disabled={!open || !draft.hasFile}
-                >
-                  Confirm and save contract
-                </button>
+        <ReviewEnvProvider value={env}>
+          <Form
+            method="post"
+            noValidate
+            ref={formRef}
+            className="contract-record rv-form"
+            aria-label="Confirm this document"
+            onChange={(event) => {
+              setDirty(true);
+              const name = (event.target as unknown as { name?: string }).name;
+              if (name) {
+                const block = rowBlocks[name.split('.')[0] ?? ''] ?? name;
+                setEdited((prev) => new Set(prev).add(block));
+              }
+              recompute();
+            }}
+            onSubmit={() => {
+              leaving.current = true;
+            }}
+          >
+            <fieldset disabled={!open || busy} className="rv-fieldset">
+              <input type="hidden" name="kind" value="purchase_contract" />
+              <ContractFields
+                fields={draft.fields}
+                options={options}
+                error={error}
+                review={hooks}
+                render={(parts) => (
+                  <RecordPage
+                    breadcrumb={[
+                      { label: 'Process' },
+                      { label: 'Purchasing' },
+                      { label: 'Contracts', to: '/process/purchasing/contracts' },
+                      { label: 'New purchase contract' },
+                    ]}
+                    title="New purchase contract"
+                    status={<StatusChip>Draft</StatusChip>}
+                    listUrl="/process/purchasing/contracts"
+                    tabs={tabs}
+                    activeTab={tab}
+                    onTabChange={changeTab}
+                    tabBar={
+                      <ContractTabBar
+                        formTabs={tabs}
+                        current={tab}
+                        onSelect={changeTab}
+                        saved={false}
+                      />
+                    }
+                    hasErrors={tabs.some((t) => t.hasError)}
+                    panel={(id) => panels(parts, id)}
+                  />
+                )}
+              />
+              <div className="rv-bar">
+                <p className="rv-bar__summary" role="status">
+                  {summaryText(toCheck, toFill.length)}
+                  {toFill.length > 0 && <span className="muted"> ({toFill.join(', ')})</span>}
+                </p>
+                <div className="rv-bar__actions">
+                  <button
+                    type="button"
+                    className="button"
+                    disabled={!open}
+                    onClick={() => setDiscarding(true)}
+                  >
+                    Discard draft
+                  </button>
+                  <button
+                    type="submit"
+                    name="intent"
+                    value="confirm"
+                    className="button button--primary"
+                    disabled={!open || !draft.hasFile}
+                  >
+                    Confirm and save contract
+                  </button>
+                </div>
               </div>
-            </div>
-          </fieldset>
-        </Form>
-        <aside className="rv-side" aria-label="Source">
-          <SourcePanel
-            draft={draft}
-            fieldLabels={fieldLabels}
-            selected={selected}
-            statuses={statuses}
-            fieldRules={fieldRules}
-            showAll={showAll}
-            onToggleAll={() => setShowAll((v) => !v)}
-            onClose={() => setSelected(null)}
-          />
-        </aside>
+            </fieldset>
+          </Form>
+        </ReviewEnvProvider>
+        <div className="rv-side">
+          {teach}
+          <aside aria-label="Source">
+            <SourcePanel
+              draft={draft}
+              fieldLabels={fieldLabels}
+              selected={selected}
+              statuses={statuses}
+              summaries={summaries}
+              fieldRules={fieldRules}
+              showAll={showAll}
+              onToggleAll={() => setShowAll((v) => !v)}
+              onClose={() => setSelected(null)}
+            />
+          </aside>
+        </div>
       </div>
       {below}
       {discarding && (
@@ -561,12 +614,74 @@ export function ContractReview({
   );
 }
 
-/** The sticky side panel: the source of the selected field, or every source when asked. */
+/** One thing Laimon read, with its quote, confidence, page and the link into the PDF. */
+function SourceEntry({
+  draft,
+  label,
+  status,
+  name,
+  field,
+  fieldRules,
+}: {
+  draft: ReviewDraft;
+  label: string;
+  status: SourceStatus;
+  name: string | null;
+  field: ExtractedField | undefined;
+  fieldRules: Record<string, { id: string; instruction: string }>;
+}) {
+  const page = field?.page ?? null;
+  return (
+    <div className="rv-panel__field">
+      <p className="rv-panel__label">
+        <strong>{label}</strong>{' '}
+        <span className={`rv-chip rv-chip--${status}`}>
+          <span aria-hidden="true" className="rv-chip__glyph">
+            {chipGlyph[status]}
+          </span>
+          {chipText(status, field)}
+        </span>
+      </p>
+      <p className="rv-read">
+        Laimon read: <strong>{field?.value ?? 'nothing'}</strong>
+      </p>
+      {field?.evidence && (
+        <blockquote className="rv-quote">
+          <mark>{field.evidence}</mark>
+        </blockquote>
+      )}
+      {name && fieldRules[name] && (
+        <p className="draft__rule">Rule: {fieldRules[name]?.instruction}</p>
+      )}
+      {status !== 'missing' && (
+        <p className="muted">Confidence {Math.round((field?.confidence ?? 0) * 100)}%</p>
+      )}
+      <p className="muted rv-panel__file" title={draft.filename}>
+        {draft.filename} · {status === 'missing' ? 'Searched all pages' : pageText(page)}
+      </p>
+      {draft.hasFile && (
+        <a
+          href={pageLink(draft.id, status === 'missing' ? null : page)}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Open full PDF at this page
+        </a>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The sticky side panel: the source of the selected pill (one field, or every value of a card with
+ * the printed clause), or every source when asked.
+ */
 function SourcePanel({
   draft,
   fieldLabels,
   selected,
   statuses,
+  summaries,
   fieldRules,
   showAll,
   onToggleAll,
@@ -576,15 +691,19 @@ function SourcePanel({
   fieldLabels: Record<string, string>;
   selected: string | null;
   statuses: Record<string, SourceStatus>;
+  summaries: Record<string, CardSummary>;
   fieldRules: Record<string, { id: string; instruction: string }>;
   showAll: boolean;
   onToggleAll: () => void;
   onClose: () => void;
 }) {
-  const picked = selected ? sourceOf(draft.fields, selected) : null;
-  const source = picked?.field;
-  const status = selected ? (statuses[selected] ?? 'missing') : 'missing';
-  const page = source?.page ?? null;
+  const card = isCard(selected) ? cardDefs[selected] : undefined;
+  // The draft fields behind a card, each once, in the card's order
+  const cardNames = card
+    ? [...new Set(card.names.map((n) => sourceOf(draft.fields, n)?.name ?? ''))].filter(Boolean)
+    : [];
+  const picked = selected && !card ? sourceOf(draft.fields, selected) : null;
+  const summary = selected ? summaries[selected] : undefined;
   return (
     <div className="rv-panel">
       <div className="rv-panel__head">
@@ -600,44 +719,42 @@ function SourcePanel({
           </button>
         )}
       </div>
-      {selected ? (
-        <div className="rv-panel__field">
+      {card ? (
+        <div className="rv-panel__card">
           <p className="rv-panel__label">
-            <strong>{LABELS[selected] ?? selected}</strong>{' '}
-            <span className={`rv-chip rv-chip--${status}`}>
-              <span aria-hidden="true" className="rv-chip__glyph">
-                {chipGlyph[status]}
-              </span>
-              {chipText(status, source)}
+            <strong>{card.label}</strong>{' '}
+            <span className={`rv-chip rv-chip--${summary?.status ?? 'missing'}`}>
+              {pillText(summary ?? { status: 'missing', confidence: null })}
             </span>
           </p>
-          <p className="rv-read">
-            Laimon read: <strong>{source?.value ?? 'nothing'}</strong>
-          </p>
-          {source?.evidence && (
-            <blockquote className="rv-quote">
-              <mark>{source.evidence}</mark>
-            </blockquote>
-          )}
-          {picked && fieldRules[picked.name] && (
-            <p className="draft__rule">Rule: {fieldRules[picked.name]?.instruction}</p>
-          )}
-          {status !== 'missing' && (
-            <p className="muted">Confidence {Math.round((source?.confidence ?? 0) * 100)}%</p>
-          )}
-          <p className="muted rv-panel__file" title={draft.filename}>
-            {draft.filename} · {status === 'missing' ? 'Searched all pages' : pageText(page)}
-          </p>
-          {draft.hasFile && (
-            <a
-              href={pageLink(draft.id, status === 'missing' ? null : page)}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Open full PDF at this page
-            </a>
+          {cardNames.map((name) => (
+            <SourceEntry
+              key={name}
+              draft={draft}
+              label={fieldLabels[name] ?? name}
+              status={sourceStatus(draft.fields[name])}
+              name={name}
+              field={draft.fields[name]}
+              fieldRules={fieldRules}
+            />
+          ))}
+          {(card.printed ?? []).map((name) =>
+            draft.fields[name]?.value ? (
+              <p key={name} className="rv-printed">
+                <strong>{fieldLabels[name] ?? name} as printed:</strong> {draft.fields[name]?.value}
+              </p>
+            ) : null
           )}
         </div>
+      ) : selected ? (
+        <SourceEntry
+          draft={draft}
+          label={LABELS[selected] ?? selected}
+          status={statuses[selected] ?? 'missing'}
+          name={picked?.name ?? null}
+          field={picked?.field}
+          fieldRules={fieldRules}
+        />
       ) : (
         <p className="muted">Select a source chip to see where Laimon read a value.</p>
       )}

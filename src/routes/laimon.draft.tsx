@@ -180,6 +180,10 @@ export default function LaimonDraft() {
   const isCompany = draft.kind === 'company';
   const documentKind = isDocumentKind(draft.kind) ? draft.kind : null;
 
+  const teachMe = documentKind ? (
+    <TeachMe draftId={draft.id} fieldLabels={fieldLabels} vendor={vendor} onSaved={reload} />
+  ) : null;
+
   const readingTools = (
     <>
       <ReadingCompare
@@ -213,7 +217,8 @@ export default function LaimonDraft() {
             </section>
           )}
           <RuleOffers draftId={draft.id} offers={offers} vendor={vendor} onSaved={reload} />
-          <TeachMe draftId={draft.id} fieldLabels={fieldLabels} vendor={vendor} onSaved={reload} />
+          {/* A contract draft shows Teach me in the review screen's side column instead */}
+          {draft.kind !== 'purchase_contract' && teachMe}
         </>
       )}
       <DraftCorrections
@@ -252,6 +257,7 @@ export default function LaimonDraft() {
         notice={recordNotice}
         fieldRules={fieldRules}
         below={readingTools}
+        teach={teachMe}
       />
     );
   }

@@ -131,3 +131,77 @@ export function summaryText(toCheck: number, toFill: number): string {
   if (toFill > 0) parts.push(`${toFill} to fill in`);
   return `${parts.join(' and ')} before saving`;
 }
+
+/**
+ * The cards of the review screen. A card has one source pill (top right) that stands for the form
+ * fields on it: `names` are keys of `contractSources`, `printed` are draft fields whose printed clause is
+ * shown only in the Source panel, never on the page.
+ */
+export interface CardDef {
+  label: string;
+  names: readonly string[];
+  printed?: readonly string[];
+}
+
+export const CARD_PREFIX = 'card:';
+
+export const cardDefs: Record<string, CardDef> = {
+  'card:item': {
+    label: 'Item',
+    names: [
+      'materialId',
+      'quantity',
+      'unit',
+      'quantityBasis',
+      'quantityBasisElement',
+      'tolerancePct',
+      'toleranceOption',
+    ],
+  },
+  'card:quality': { label: 'Contractual analysis', names: ['analysis'] },
+};
+
+export function isCard(key: string | null | undefined): key is string {
+  return typeof key === 'string' && key.startsWith(CARD_PREFIX);
+}
+
+export interface CardSummary {
+  status: SourceStatus;
+  /** The average confidence (0 to 1) of the values that were read; null when none was. */
+  confidence: number | null;
+}
+
+/**
+ * One pill for a card: `check` when any of its fields is to check, `missing` when none has a value,
+ * else `read`; the confidence is the average of the draft fields behind it that have a value (a draft
+ * field that feeds several form fields counts once).
+ */
+export function cardSummary(
+  fields: DraftFields,
+  names: readonly string[],
+  statusOf: (formName: string) => SourceStatus
+): CardSummary {
+  const statuses = names.map(statusOf);
+  const distinct = new Set<string>();
+  for (const name of names) {
+    const source = sourceOf(fields, name);
+    if (source && sourceStatus(source.field) !== 'missing') distinct.add(source.name);
+  }
+  const confidences = [...distinct].map((n) => fields[n]?.confidence ?? 0);
+  const confidence =
+    confidences.length === 0 ? null : confidences.reduce((a, b) => a + b, 0) / confidences.length;
+  const status: SourceStatus =
+    statuses.length === 0 || statuses.every((s) => s === 'missing')
+      ? 'missing'
+      : statuses.some((s) => s === 'check')
+        ? 'check'
+        : 'read';
+  return { status, confidence };
+}
+
+/** The pill text of a card: "Laimon · 94%", "Check · 72%" or "Not in PDF". */
+export function pillText(summary: CardSummary): string {
+  if (summary.status === 'missing' || summary.confidence === null) return 'Not in PDF';
+  const percent = Math.round(summary.confidence * 100);
+  return `${summary.status === 'read' ? 'Laimon' : 'Check'} · ${percent}%`;
+}

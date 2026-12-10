@@ -7,7 +7,6 @@ import type { Material } from '../master-data/materials';
 import type { Partner } from '../partners/partners';
 import type { QualityStage } from '../quality/stages';
 import { Field } from '../ui/Field';
-import { DateField } from '../ui/FormTemplate';
 import { PostingDateField } from '../ui/PostingDateField';
 import { ContractFields } from './ContractDraftFields';
 import { LINE_ROWS, prefillFor, type DocumentKind } from './confirm-form';
@@ -148,9 +147,10 @@ function InvoiceFields({
         error={error('externalNumber')}
       />
       <Row>
-        <DateField
+        <Field
           label="Invoice date"
           name="invoiceDate"
+          type="date"
           defaultValue={first.invoiceDate}
           error={error('invoiceDate')}
         />
@@ -240,8 +240,13 @@ function CertificateFields({
       </Row>
       <Row>
         <Field label="Issuer or inspector" name="issuer" error={error('issuer')} />
-        <DateField label="Issued on" name="issuedDate" error={error('issuedDate')} />
-        <DateField label="Inspected on" name="inspectionDate" error={error('inspectionDate')} />
+        <Field label="Issued on" name="issuedDate" type="date" error={error('issuedDate')} />
+        <Field
+          label="Inspected on"
+          name="inspectionDate"
+          type="date"
+          error={error('inspectionDate')}
+        />
       </Row>
       {kind === 'certificate_of_analysis' && (
         <>
@@ -271,7 +276,7 @@ function CertificateFields({
 /** The error keys each form shows next to a field; any other error is listed above the form. */
 export const placed: Record<DocumentKind, RegExp> = {
   purchase_contract:
-    /^(partnerId|externalNumber|ourReference|counterpartyReference|startDate|endDate|deliveryDate|expectedDeliveryMonth|expectedShipmentMonth|currency|provisionalPct|paymentDaysProvisional|paymentDaysFinal|fixedCosts|freightReimbursement|postingDate|pricing|items\.0\.(materialId|quantity|unit|tolerancePct|toleranceOption|quantityBasis|quantityBasisElement|pricing(\.\d+\.(metalReferenceId|kind|payablePct|qpRule|qpN|qpOffset|qpMonth|qpEvent))?)|charges\.\d+\.(name|unitCost|unitBasis|currency)|analysis\.\d+\.(element|min|max))$/,
+    /^(partnerId|externalNumber|ourReference|counterpartyReference|startDate|endDate|deliveryDate|expectedDeliveryMonth|expectedShipmentMonth|currency|provisionalPct|paymentDaysProvisional|paymentDaysFinal|fixedCosts|freightReimbursement|postingDate|pricing|items\.0\.(materialId|quantity|unit|tolerancePct|toleranceOption|quantityBasis|quantityBasisElement|pricing(\.\d+\.(metalReferenceId|kind|payablePct|qpRule|qpN|qpOffset|qpMonth|qpEvent))?)|charges\.\d+\.(name|unitCost|unitBasis|currency)|analysis\.\d+\.(element|min|max)|containerLimits(\.\d+\.(containerType|maxWmt))?)$/,
   proforma_invoice:
     /^(contractId|deliveryId|externalNumber|invoiceDate|currency|invoicedPct|nww|ndw|fixedCosts|freightReimbursement|postingDate|lines(\.\d+\.(element|assayPct|payablePct|metalPrice))?)$/,
   final_invoice:

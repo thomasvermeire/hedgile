@@ -153,12 +153,16 @@ describe('the confirm form on the draft page', () => {
     renderPage(page('purchase_contract'));
     await screen.findByLabelText('Vendor');
     expect(input('Vendor').value).toBe('bp_glencore');
-    expect(input('Start date').value).toBe('18 Nov 2018');
-    expect(input('End date').value).toBe('30 Apr 2019');
-    expect(input('Quantity').value).toBe('355');
-    expect(input('Unit').value).toBe('mt');
+    expect(input('Start date').value).toBe('2018-11-18');
+    expect(input('End date').value).toBe('2019-04-30');
+    // Item lines read with confidence are read-only (hidden inputs hold what is posted)
+    const posted = (name: string) =>
+      (document.querySelector(`input[name="${name}"]`) as HTMLInputElement | null)?.value;
+    expect(posted('quantity')).toBe('355');
+    expect(posted('unit')).toBe('mt');
     expect(input('Currency').value).toBe('USD');
-    expect(input('Material').value).toBe('mat_m0001');
+    expect(posted('materialId')).toBe('mat_m0001');
+    expect(screen.getByText('355 mt contained Ni')).toBeTruthy();
     expect(screen.getByText(/Glencore International AG is the vendor Laimon linked/)).toBeTruthy();
   });
 

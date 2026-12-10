@@ -4898,3 +4898,138 @@ rect.arch-source--feed {
 .rv-read {
   white-space: pre-wrap;
 }
+
+/* Review mode cards: read-only lines with a pencil, one source pill per card (Item and quality, Pricing, Header) */
+.rv-card {
+  max-width: 620px;
+  margin-bottom: 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+}
+.rv-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px 8px;
+}
+.rv-card__titles h3 {
+  margin: 0;
+  font-size: 18px;
+}
+.rv-card__titles p {
+  margin: 2px 0 0;
+  font-size: 13px;
+}
+.rv-card__body {
+  padding: 4px 20px 16px;
+}
+.rv-card__add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.rv-empty {
+  margin: 8px 0 0;
+}
+.rv-line {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  border-bottom: 1px solid #eef0f3;
+}
+.rv-line:last-child {
+  border-bottom: 0;
+}
+.rv-line__label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.rv-line__value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rv-line--editing {
+  display: block;
+  padding: 10px 0;
+}
+.rv-line__inputs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+.rv-line__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+.rv-pencil {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.rv-pencil:hover,
+.rv-pencil:focus-visible {
+  background: var(--bg);
+  color: var(--text);
+}
+.rv-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.rv-table th {
+  height: 32px;
+  padding: 0 12px;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+.rv-table td {
+  height: 36px;
+  padding: 2px 12px;
+  border-bottom: 1px solid #eef0f3;
+  font-variant-numeric: tabular-nums;
+}
+.rv-row__actions {
+  width: 64px;
+  white-space: nowrap;
+  text-align: right;
+}
+.rv-row--editing td {
+  padding: 10px 12px;
+}
+.rv-side > .teach-me {
+  margin-bottom: 16px;
+}
+.rv-side .teach-me label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.rv-side .teach-me select,
+.rv-side .teach-me textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.rv-printed {
+  overflow-wrap: anywhere;
+}

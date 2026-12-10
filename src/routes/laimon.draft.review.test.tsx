@@ -114,7 +114,8 @@ describe('a contract draft in review mode', () => {
       'Parties and period',
       'Commercial terms',
       'Item',
-      'Quality',
+      'Quality · contractual analysis',
+      'Delivery maximum per container type',
       'Pricing conditions',
       'Charges per WMT',
     ]) {
@@ -122,8 +123,8 @@ describe('a contract draft in review mode', () => {
     }
     expect(input('Vendor').value).toBe('bp_glencore');
     expect(input('Our contract number (the buyer’s reference)').value).toBe('P118317');
-    expect(input('Start date').value).toBe('18 Nov 2018');
-    expect(input('End date').value).toBe('30 Apr 2019');
+    expect(input('Start date').value).toBe('2018-11-18');
+    expect(input('End date').value).toBe('2019-04-30');
     expect(input('Quantity').value).toBe('355');
     expect(input('Unit').value).toBe('mt');
     expect(input('Currency').value).toBe('USD');
@@ -153,7 +154,7 @@ describe('a contract draft in review mode', () => {
     expect(
       within(item).getByRole('button', { name: /^Source of Contractual analysis:/, hidden: true })
     ).toBeTruthy();
-    expect(within(item).getByText('Add analysis line')).toBeTruthy();
+    expect(within(item).getByText('+ Add element')).toBeTruthy();
     // Each block has a chip of its own: the specimen has charges and pricing, no contractual analysis
     expect(chip('Charges').textContent).toContain('Laimon');
     expect(chip('Pricing conditions').textContent).toContain('Laimon');
@@ -228,14 +229,15 @@ describe('a contract draft in review mode', () => {
     const read = chip('Our contract number');
     expect(read.textContent).toBe('✓Laimon · 97%');
     expect(read.className).toContain('rv-chip--read');
-    const check = chip('Quantity');
-    expect(check.textContent).toBe('!Check · 72%');
+    // The Item card has one pill: to check (the quantity is), with the average confidence of the
+    // values read: quantity 72%, basis, element and tolerance 95%
+    const check = chip('Item');
+    expect(check.textContent).toBe('!Check · 89%');
     expect(check.className).toContain('rv-chip--check');
-    const missing = chip('Material');
+    const missing = chip('Expected shipment month');
     expect(missing.textContent).toBe('–Not in PDF');
     expect(missing.className).toContain('rv-chip--missing');
-    expect(input('Material').className).toContain('rv-input--missing');
-    expect(input('Quantity').className).not.toContain('rv-input--missing');
+    expect(input('Expected shipment month (YYYY-MM)').className).toContain('rv-input--missing');
     expect(input('Our contract number (the buyer’s reference)').className).not.toContain(
       'rv-input--missing'
     );
@@ -252,23 +254,24 @@ describe('a contract draft in review mode', () => {
   it('AC4: clicking a chip shows the quote, the confidence and the page, and a link to the PDF at that page', async () => {
     renderPage(page('purchase_contract'));
     await screen.findByLabelText('Vendor');
-    fireEvent.click(chip('Quantity'));
+    fireEvent.click(chip('Item'));
     const panel = sidePanel();
     expect(within(panel).getByText(QUANTITY_QUOTE).tagName).toBe('MARK');
     expect(within(panel).getByText('Confidence 72%')).toBeTruthy();
     expect(within(panel).getByText('contract.pdf · page 4')).toBeTruthy();
     expect(within(panel).getByText('355 mt')).toBeTruthy();
-    const link = within(panel).getByRole('link', { name: 'Open full PDF at this page' });
-    expect(link.getAttribute('href')).toBe('/api/laimon/drafts/drf_1/file#page=4');
-    expect(link.getAttribute('target')).toBe('_blank');
-    // The field is selected
-    expect(input('Quantity').closest('.field')?.className).toContain('rv-field--selected');
+    const links = within(panel).getAllByRole('link', { name: 'Open full PDF at this page' });
+    const link = links.find((l) => l.getAttribute('href')?.endsWith('#page=4'));
+    expect(link?.getAttribute('href')).toBe('/api/laimon/drafts/drf_1/file#page=4');
+    expect(link?.getAttribute('target')).toBe('_blank');
+    // The card pill is selected
+    expect(chip('Item').getAttribute('aria-pressed')).toBe('true');
   });
 
   it('AC4: a reading without a page, or a value not in the PDF, says all pages were searched and links without a page', async () => {
     renderPage(page('purchase_contract'));
     await screen.findByLabelText('Vendor');
-    fireEvent.click(chip('Material'));
+    fireEvent.click(chip('Expected shipment month'));
     const panel = sidePanel();
     expect(within(panel).getByText('contract.pdf · Searched all pages')).toBeTruthy();
     expect(within(panel).getByText(/Laimon read:/).textContent).toContain('nothing');
@@ -317,7 +320,7 @@ describe('a contract draft in review mode', () => {
     expect(screen.getByText('Browse for a PDF')).toBeTruthy();
     expect(screen.getByText(/Attach the PDF first/)).toBeTruthy();
     expect(confirmButton().hasAttribute('disabled')).toBe(true);
-    fireEvent.click(chip('Quantity'));
+    fireEvent.click(chip('Item'));
     expect(within(sidePanel()).queryByRole('link')).toBeNull();
   });
 
@@ -327,7 +330,7 @@ describe('a contract draft in review mode', () => {
     await screen.findByLabelText('Vendor');
     fireEvent.change(input('Quantity'), { target: { value: '1000' } });
     fireEvent.change(input('Material'), { target: { value: 'mat_m0001' } });
-    fireEvent.click(chip('Quantity'));
+    fireEvent.click(chip('Item'));
     fireEvent.click(screen.getByRole('button', { name: 'Show all sources' }));
     expect(fetchMock).not.toHaveBeenCalled();
     fireEvent.click(confirmButton());
@@ -462,14 +465,18 @@ describe('a contract draft in review mode', () => {
   it('AC1: clicking the chip of the selected field again unselects it: outline and highlight go, the panel returns to its empty state', async () => {
     renderPage(page('purchase_contract'));
     await screen.findByLabelText('Vendor');
-    fireEvent.click(chip('Quantity'));
-    expect(chip('Quantity').getAttribute('aria-pressed')).toBe('true');
-    expect(input('Quantity').closest('.field')?.className).toContain('rv-field--selected');
-    expect(within(sidePanel()).getByText(QUANTITY_QUOTE)).toBeTruthy();
-    fireEvent.click(chip('Quantity'));
-    expect(chip('Quantity').getAttribute('aria-pressed')).toBe('false');
-    expect(input('Quantity').closest('.field')?.className).not.toContain('rv-field--selected');
-    expect(screen.queryByText(QUANTITY_QUOTE)).toBeNull();
+    fireEvent.click(chip('Our contract number'));
+    expect(chip('Our contract number').getAttribute('aria-pressed')).toBe('true');
+    expect(
+      input('Our contract number (the buyer’s reference)').closest('.field')?.className
+    ).toContain('rv-field--selected');
+    expect(within(sidePanel()).getByText(NUMBER_QUOTE)).toBeTruthy();
+    fireEvent.click(chip('Our contract number'));
+    expect(chip('Our contract number').getAttribute('aria-pressed')).toBe('false');
+    expect(
+      input('Our contract number (the buyer’s reference)').closest('.field')?.className
+    ).not.toContain('rv-field--selected');
+    expect(screen.queryByText(NUMBER_QUOTE)).toBeNull();
     expect(sidePanel().textContent).toContain('Select a source chip');
   });
 
@@ -478,39 +485,39 @@ describe('a contract draft in review mode', () => {
     await screen.findByLabelText('Vendor');
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(sidePanel().textContent).toContain('Select a source chip');
-    fireEvent.click(chip('Quantity'));
+    fireEvent.click(chip('Our contract number'));
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(chip('Quantity').getAttribute('aria-pressed')).toBe('false');
-    expect(screen.queryByText(QUANTITY_QUOTE)).toBeNull();
+    expect(chip('Our contract number').getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByText(NUMBER_QUOTE)).toBeNull();
   });
 
   it('AC3: the Source panel has a close button that unselects the chip, and only while one is selected', async () => {
     renderPage(page('purchase_contract'));
     await screen.findByLabelText('Vendor');
     expect(within(sidePanel()).queryByRole('button', { name: 'Close source' })).toBeNull();
-    fireEvent.click(chip('Quantity'));
+    fireEvent.click(chip('Our contract number'));
     fireEvent.click(within(sidePanel()).getByRole('button', { name: 'Close source' }));
-    expect(chip('Quantity').getAttribute('aria-pressed')).toBe('false');
+    expect(chip('Our contract number').getAttribute('aria-pressed')).toBe('false');
     expect(within(sidePanel()).queryByRole('button', { name: 'Close source' })).toBeNull();
   });
 
   it('AC4: clicking a different chip moves the selection to that field', async () => {
     renderPage(page('purchase_contract'));
     await screen.findByLabelText('Vendor');
-    fireEvent.click(chip('Quantity'));
+    fireEvent.click(chip('Currency'));
     fireEvent.click(chip('Our contract number'));
-    expect(chip('Quantity').getAttribute('aria-pressed')).toBe('false');
+    expect(chip('Currency').getAttribute('aria-pressed')).toBe('false');
     expect(chip('Our contract number').getAttribute('aria-pressed')).toBe('true');
     expect(within(sidePanel()).getByText(NUMBER_QUOTE)).toBeTruthy();
-    expect(screen.queryByText(QUANTITY_QUOTE)).toBeNull();
   });
+
   it('B AC2: a long PDF file name is in the panel with the full name on hover, and the read value and quote wrap inside the card', async () => {
     const longName = `${'Glencore-sales-contract-P118317-'.repeat(6)}final-signed.pdf`;
     const data = page('purchase_contract');
     data.draft.filename = longName;
     renderPage(data);
     await screen.findByLabelText('Vendor');
-    fireEvent.click(chip('Quantity'));
+    fireEvent.click(chip('Our contract number'));
     const file = sidePanel().querySelector('.rv-panel__file') as HTMLElement;
     expect(file.getAttribute('title')).toBe(longName);
     expect(file.textContent).toContain(longName);
