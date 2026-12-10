@@ -50,9 +50,9 @@ describe('the contract confirm form', () => {
     renderForm();
     expect(value('Our contract number (the buyer’s reference)')).toBe('P118317');
     expect(value('Their reference (the seller’s contract number)')).toBe('54917731');
-    expect(value('Start date')).toBe('2018-11-18');
-    expect(value('End date')).toBe('2019-04-30');
-    expect(value('Delivery date')).toBe('2018-12-15');
+    expect(value('Start date')).toBe('18 Nov 2018');
+    expect(value('End date')).toBe('30 Apr 2019');
+    expect(value('Delivery date')).toBe('15 Dec 2018');
     expect(value('Expected delivery month (YYYY-MM)')).toBe('2018-12');
     expect(value('Expected shipment month (YYYY-MM)')).toBe('');
     expect(value('Quantity')).toBe('355');
@@ -139,5 +139,28 @@ describe('the contract confirm form', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove pricing line 2' }));
     expect(screen.getByRole('alert').textContent).toMatch(/Missing for: Nickel/);
     expect(within(screen.getByRole('alert')).queryByText(/Cobalt/)).toBeNull();
+  });
+  it('Dates: a draft date shows as 18 Nov 2018, is typed that way, and the confirm body still carries the ISO date', () => {
+    renderForm();
+    const start = screen.getByLabelText('Start date') as HTMLInputElement;
+    expect(start.value).toBe('18 Nov 2018');
+    expect(start.type).toBe('text');
+    const form = () => screen.getByRole('form', { name: 'the form' }) as HTMLFormElement;
+    const body = () => {
+      const data = new FormData(form());
+      data.set('partnerId', 'bp_glencore');
+      data.set('materialId', 'mat_m0001');
+      const built = confirmBody('purchase_contract', data);
+      if (!built.ok) throw new Error('no body');
+      return built.body;
+    };
+    expect(body()).toMatchObject({ startDate: '2018-11-18', endDate: '2019-04-30' });
+    // typed the way it is shown
+    fireEvent.change(start, { target: { value: '03 Dec 2018' } });
+    expect(body()).toMatchObject({ startDate: '2018-12-03' });
+    // not a date: the field says so and posts nothing for it
+    fireEvent.change(start, { target: { value: 'soon' } });
+    expect(screen.getByText('Enter a date such as 08 Dec 2026')).toBeTruthy();
+    expect(new FormData(form()).get('startDate')).toBe('');
   });
 });

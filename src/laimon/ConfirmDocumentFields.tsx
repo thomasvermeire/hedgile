@@ -7,6 +7,7 @@ import type { Material } from '../master-data/materials';
 import type { Partner } from '../partners/partners';
 import type { QualityStage } from '../quality/stages';
 import { Field } from '../ui/Field';
+import { DateField } from '../ui/FormTemplate';
 import { PostingDateField } from '../ui/PostingDateField';
 import { ContractFields } from './ContractDraftFields';
 import { LINE_ROWS, prefillFor, type DocumentKind } from './confirm-form';
@@ -147,10 +148,9 @@ function InvoiceFields({
         error={error('externalNumber')}
       />
       <Row>
-        <Field
+        <DateField
           label="Invoice date"
           name="invoiceDate"
-          type="date"
           defaultValue={first.invoiceDate}
           error={error('invoiceDate')}
         />
@@ -240,13 +240,8 @@ function CertificateFields({
       </Row>
       <Row>
         <Field label="Issuer or inspector" name="issuer" error={error('issuer')} />
-        <Field label="Issued on" name="issuedDate" type="date" error={error('issuedDate')} />
-        <Field
-          label="Inspected on"
-          name="inspectionDate"
-          type="date"
-          error={error('inspectionDate')}
-        />
+        <DateField label="Issued on" name="issuedDate" error={error('issuedDate')} />
+        <DateField label="Inspected on" name="inspectionDate" error={error('inspectionDate')} />
       </Row>
       {kind === 'certificate_of_analysis' && (
         <>

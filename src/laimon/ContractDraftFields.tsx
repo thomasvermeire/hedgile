@@ -15,6 +15,7 @@ import {
 import { currencyOptions } from '../currencies/currencies';
 import { Select } from '../deliveries/ProcessPages';
 import { Field } from '../ui/Field';
+import { DateField } from '../ui/FormTemplate';
 import { units } from '../units/units';
 import { pickByName, prefillFor } from './confirm-form';
 import {
@@ -229,27 +230,24 @@ export function ContractFields({
   );
   const dates = (
     <>
-      <Field
+      <DateField
         label="Start date"
         {...rv('startDate')}
         name="startDate"
-        type="date"
         defaultValue={first.startDate}
         error={error('startDate')}
       />
-      <Field
+      <DateField
         label="End date"
         {...rv('endDate')}
         name="endDate"
-        type="date"
         defaultValue={first.endDate}
         error={error('endDate')}
       />
-      <Field
+      <DateField
         label="Delivery date"
         {...rv('deliveryDate')}
         name="deliveryDate"
-        type="date"
         defaultValue={first.deliveryDate}
         error={error('deliveryDate')}
       />
