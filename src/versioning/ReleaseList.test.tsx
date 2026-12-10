@@ -18,7 +18,7 @@ describe('ReleaseList', () => {
     // a type with no changes in a release gets no heading
     expect(newest.getByRole('heading', { name: 'Stories' })).toBeInTheDocument();
     expect(newest.queryByRole('heading', { name: 'Improvements' })).toBeNull();
-    expect(newest.queryByRole('heading', { name: 'Bugs' })).toBeNull();
+    expect(newest.getByRole('heading', { name: 'Bugs' })).toBeInTheDocument();
     const previous = within(items[1] as HTMLElement);
     expect(previous.getByRole('heading', { level: 2 })).toHaveTextContent('v0.3.8');
     expect(previous.queryByText('Running')).toBeNull();
