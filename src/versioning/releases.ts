@@ -77,6 +77,12 @@ export const releases: Release[] = [
           'A draft with its PDF attached shows View PDF and Replace PDF instead of Browse for a PDF',
         laimonadeId: '6b1a42e541340380da4a2a99',
       },
+      {
+        type: 'story',
+        title:
+          'A Laimon contract draft opens in the contract screen in review mode, with a source chip per field',
+        laimonadeId: '6b1a49921812e43c895ce9fe',
+      },
     ],
   },
   {
