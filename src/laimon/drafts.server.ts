@@ -342,33 +342,53 @@ export function newDraftNeeded(draftId: string, status: string): string {
   return `Draft ${draftId} was already ${status}, so it cannot be read again: a new draft is needed. Ask the person to upload the PDF again on the New document page, or start a new draft with create_document_draft without documentId.`;
 }
 
+/** What attaching a PDF to a draft did. */
+export interface AttachedFile {
+  /** An earlier PDF was there and is gone now. */
+  replaced: boolean;
+  /**
+   * The draft was read from the earlier PDF, so its values may not belong to the new one: the caller
+   * has it read again (a first PDF is the one already read; an unread document waits for Claude).
+   */
+  needsReading: boolean;
+}
+
 /**
  * The person drops or browses the PDF on the draft page: it is checked as a PDF, stored for this draft
- * (an earlier file is replaced and its R2 object deleted) and logged. Only while the draft is open.
- * Returns false when there is no such draft in the organisation.
+ * (an earlier file is replaced and its R2 object deleted, and the draft takes the new file's name) and
+ * logged. Only while the draft is open. Returns null when there is no such draft in the organisation.
  */
 export async function attachDraftFile(
   tenant: Tenant,
   bucket: R2Bucket,
   draftId: string,
   file: File
-): Promise<boolean> {
-  const draft = await tenant.db.first<{ status: string; filename: string; r2Key: string | null }>(
-    `SELECT status, filename, r2_key AS "r2Key" FROM extraction_drafts WHERE organisation_id = $1 AND id = $2`,
+): Promise<AttachedFile | null> {
+  const draft = await tenant.db.first<{
+    status: string;
+    kind: string;
+    filename: string;
+    r2Key: string | null;
+  }>(
+    `SELECT status, kind, filename, r2_key AS "r2Key" FROM extraction_drafts WHERE organisation_id = $1 AND id = $2`,
     [tenant.organisationId, draftId]
   );
-  if (!draft) return false;
+  if (!draft) return null;
   if (draft.status !== 'draft') throw new DraftClosedError();
   const pdf = await readPdf(file);
-  const key = `${tenant.organisationId}/drafts/${draftId}/${newId('f')}-${draft.filename}`;
+  const replaced = draft.r2Key !== null;
+  // A replacing PDF gives the draft its name; a first one keeps the name the draft was read under.
+  const filename = replaced ? safeFilename(file.name) : draft.filename;
+  const key = `${tenant.organisationId}/drafts/${draftId}/${newId('f')}-${filename}`;
   await bucket.put(key, pdf, { httpMetadata: { contentType: 'application/pdf' } });
   try {
     await tenant.db.batch([
       sql(
-        `UPDATE extraction_drafts SET r2_key = $1, content_type = 'application/pdf', size = $2
-          WHERE organisation_id = $3 AND id = $4 AND status = 'draft'`,
+        `UPDATE extraction_drafts SET r2_key = $1, content_type = 'application/pdf', size = $2, filename = $3
+          WHERE organisation_id = $4 AND id = $5 AND status = 'draft'`,
         key,
         pdf.byteLength,
+        filename,
         tenant.organisationId,
         draftId
       ),
@@ -390,7 +410,7 @@ export async function attachDraftFile(
     throw error;
   }
   if (draft.r2Key) await bucket.delete(draft.r2Key);
-  return true;
+  return { replaced, needsReading: replaced && draft.kind !== UNREAD_KIND };
 }
 
 /**

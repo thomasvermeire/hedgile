@@ -1,4 +1,5 @@
 import { Bot } from 'lucide-react';
+import { useState } from 'react';
 import {
   data,
   Form,
@@ -30,7 +31,11 @@ import { companyInput } from '../master-data/companies';
 import type { Material } from '../master-data/materials';
 import type { Partner } from '../partners/partners';
 import type { QualityStage } from '../quality/stages';
-import { RereadButton } from '../reading-rules/RereadButton';
+import {
+  RereadButton,
+  rereadAfterReplace,
+  type RereadStarted,
+} from '../reading-rules/RereadButton';
 import { RuleOffers } from '../reading-rules/RuleOffers';
 import { TeachMe } from '../reading-rules/TeachMe';
 import type { ReadingRule, RuleOffer } from '../reading-rules/rules';
@@ -173,6 +178,13 @@ export default function LaimonDraft() {
   const next = search.get('next');
   const reload = () => void revalidator.revalidate();
   const revalidator = useRevalidator();
+  // Kept here, not in the re-read panel: a new reading re-mounts the contract screen and the panel with it
+  const [rereadStarted, setRereadStarted] = useState<RereadStarted | null>(null);
+  const fileAttached = (result: Record<string, unknown>) => {
+    const started = rereadAfterReplace(result, readings.length);
+    if (started) setRereadStarted(started);
+    reload();
+  };
   const actionData = useActionData<{ errors: Partial<Record<string, string>> }>();
   const errors: Partial<Record<string, string>> = actionData?.errors ?? {};
   const busy = useNavigation().state === 'submitting';
@@ -198,6 +210,7 @@ export default function LaimonDraft() {
             laimonAvailable={laimonAvailable}
             disabled={!open}
             onChanged={reload}
+            started={rereadStarted}
           />
           {rules.length > 0 && (
             <section className="panel-form rules-in-force" aria-label="Rules in force">
@@ -248,7 +261,7 @@ export default function LaimonDraft() {
         options={options}
         errors={errors}
         busy={busy}
-        onFileAttached={reload}
+        onFileAttached={fileAttached}
         notice={recordNotice}
         fieldRules={fieldRules}
         below={readingTools}
@@ -307,7 +320,7 @@ export default function LaimonDraft() {
         hasFile={draft.hasFile}
         fileName={draft.filename}
         disabled={!open}
-        onAttached={() => void revalidator.revalidate()}
+        onAttached={fileAttached}
       />
       {readingTools}
       <Form method="post" className="panel-form draft" key={JSON.stringify(draft.fields)}>

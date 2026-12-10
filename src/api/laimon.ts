@@ -346,6 +346,11 @@ api.get('/drafts/:id/file', async (c) => {
 /**
  * The person drops or browses the PDF of a draft (multipart `file`): needed before a draft made through
  * Claude can be confirmed. Works without an Anthropic key, only while the draft is open.
+ *
+ * Replacing the PDF of a draft that was already read reads the new PDF too, so the values match the file
+ * that goes with the record: with Laimon at once (the next reading version, hand edits kept, as a re-read);
+ * without it `reread` is the sentence to ask Claude. When Laimon fails, the new PDF stays attached and
+ * `reread` says so; the person can use Re-read later.
  */
 api.post('/drafts/:id/file', async (c) => {
   const form = await c.req.formData().catch(() => null);
@@ -353,15 +358,52 @@ api.post('/drafts/:id/file', async (c) => {
   if (!(file instanceof File)) {
     return c.json({ error: 'invalid', issues: { file: 'Choose a PDF to attach' } }, 400);
   }
+  const draftId = c.req.param('id');
+  let attached: Awaited<ReturnType<typeof attachDraftFile>>;
   try {
-    const found = await attachDraftFile(c.var.tenant, c.env.ATTACHMENTS, c.req.param('id'), file);
-    if (!found) return c.json({ error: 'not_found' }, 404);
-    return c.json({ ok: true });
+    attached = await attachDraftFile(c.var.tenant, c.env.ATTACHMENTS, draftId, file);
+    if (!attached) return c.json({ error: 'not_found' }, 404);
   } catch (error) {
     if (error instanceof DraftClosedError) {
       return c.json({ error: 'invalid', issues: { file: error.message } }, 400);
     }
     return laimonError(c, error, 'attach this file');
+  }
+  const answer = { ok: true, replaced: attached.replaced };
+  if (!attached.needsReading) return c.json({ ...answer, reread: null });
+  if (!c.var.config.ANTHROPIC_API_KEY) {
+    return c.json({
+      ...answer,
+      reread: {
+        mode: 'claude',
+        sentence: `Read document ${draftId} in Hedgile again: its PDF was replaced.`,
+      },
+    });
+  }
+  try {
+    const done = await rereadWithLaimon(
+      c.var.tenant,
+      c.env.ATTACHMENTS,
+      claudeExtractor(laimonDeps(c)),
+      serverExtractionKinds,
+      draftId
+    );
+    return c.json({
+      ...answer,
+      reread: { mode: 'laimon', version: done.version, changed: done.changes.length },
+    });
+  } catch (error) {
+    c.var.logger.error('Laimon could not read a replaced PDF', {
+      draftId,
+      message: error instanceof Error ? error.message : String(error),
+    });
+    return c.json({
+      ...answer,
+      reread: {
+        mode: 'failed',
+        error: 'The new PDF is attached, but Laimon could not read it. Use Re-read to try again.',
+      },
+    });
   }
 });
 

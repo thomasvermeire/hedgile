@@ -12,10 +12,46 @@ interface Props {
   onChanged: () => void;
   /** How often the page looks for Claude's reading, in ms (a test passes a short one). */
   pollMs?: number;
+  /** The PDF was replaced: the new one is being read, or waits for Claude (kept by the page). */
+  started?: RereadStarted | null;
 }
 
 type Answer =
   { mode: 'laimon'; version: number; changed: number } | { mode: 'claude'; sentence: string };
+
+/** A reading started by replacing the PDF, and how many readings the draft had before it. */
+export interface RereadStarted {
+  answer: Answer | { mode: 'failed'; error: string };
+  readingsBefore: number;
+}
+
+/**
+ * The `reread` of the answer to attaching a PDF (`POST /api/laimon/drafts/:id/file`), or null when the
+ * new PDF needs no reading (a first PDF, or a document nobody has read yet).
+ */
+export function rereadAfterReplace(
+  result: Record<string, unknown>,
+  readingsBefore: number
+): RereadStarted | null {
+  const reread = result.reread as Record<string, unknown> | null | undefined;
+  if (!reread) return null;
+  if (reread.mode === 'laimon') {
+    return {
+      answer: { mode: 'laimon', version: Number(reread.version), changed: Number(reread.changed) },
+      readingsBefore,
+    };
+  }
+  if (reread.mode === 'claude' && typeof reread.sentence === 'string') {
+    return { answer: { mode: 'claude', sentence: reread.sentence }, readingsBefore };
+  }
+  return {
+    answer: {
+      mode: 'failed',
+      error: typeof reread.error === 'string' ? reread.error : 'The new PDF could not be read',
+    },
+    readingsBefore,
+  };
+}
 
 /**
  * Re-read with current rules. With Laimon configured, Hedgile reads the stored PDF again at once, as a new
@@ -29,12 +65,26 @@ export function RereadButton({
   disabled,
   onChanged,
   pollMs = 4000,
+  started = null,
 }: Props) {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [answer, setAnswer] = useState<Answer | null>(null);
-  const [waitingFrom, setWaitingFrom] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(startedError(started));
+  const [answer, setAnswer] = useState<Answer | null>(startedAnswer(started));
+  const [waitingFrom, setWaitingFrom] = useState<number | null>(startedWait(started));
+  const [seenStart, setSeenStart] = useState(started);
+  const [afterReplace, setAfterReplace] = useState(started !== null);
   const waiting = waitingFrom !== null && readingCount <= waitingFrom;
+
+  // A replaced PDF starts a reading from outside this button: show it as if the button was pressed
+  if (seenStart !== started) {
+    setSeenStart(started);
+    if (started) {
+      setAnswer(startedAnswer(started));
+      setError(startedError(started));
+      setWaitingFrom(startedWait(started));
+      setAfterReplace(true);
+    }
+  }
 
   useEffect(() => {
     if (!waiting) return;
@@ -52,6 +102,7 @@ export function RereadButton({
         return;
       }
       setAnswer(result.data);
+      setAfterReplace(false);
       if (result.data.mode === 'claude') setWaitingFrom(readingCount);
       else onChanged();
     } catch {
@@ -77,6 +128,11 @@ export function RereadButton({
       >
         Re-read with current rules
       </button>
+      {afterReplace && answer && (
+        <p className="notice">
+          You replaced the PDF, so the values are read again from the new one.
+        </p>
+      )}
       {answer?.mode === 'laimon' && (
         <p role="status">
           Read again as version {answer.version}
@@ -88,8 +144,8 @@ export function RereadButton({
       {answer?.mode === 'claude' && (
         <div role="status">
           <p>
-            Laimon is not set up here, so ask Claude (with the Hedgile connector on) to read it
-            again:
+            Laimon is not set up here, so ask Claude (with the Hedgile connector on) to read{' '}
+            {afterReplace ? 'the new PDF:' : 'it again:'}
           </p>
           <p>
             <code>{answer.sentence}</code>{' '}
@@ -115,4 +171,16 @@ export function RereadButton({
       )}
     </section>
   );
+}
+
+function startedAnswer(started: RereadStarted | null): Answer | null {
+  return started && started.answer.mode !== 'failed' ? started.answer : null;
+}
+
+function startedError(started: RereadStarted | null): string | null {
+  return started?.answer.mode === 'failed' ? started.answer.error : null;
+}
+
+function startedWait(started: RereadStarted | null): number | null {
+  return started?.answer.mode === 'claude' ? started.readingsBefore : null;
 }

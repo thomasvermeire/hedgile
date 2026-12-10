@@ -124,8 +124,8 @@ interface ReviewProps {
   options: ConfirmOptions;
   errors: Errors;
   busy: boolean;
-  /** Called after a PDF was attached or replaced. */
-  onFileAttached: () => void;
+  /** After a PDF is attached, with the API's answer (a replaced PDF may be read again). */
+  onFileAttached: (result: Record<string, unknown>) => void;
   /** Which rule shaped each value (by draft field name), shown with its source. */
   fieldRules?: Record<string, { id: string; instruction: string }>;
   /** A notice above the screen (a draft that was already confirmed, with its link). */
@@ -398,9 +398,9 @@ export function ContractReview({
           draftId={draft.id}
           hasFile={draft.hasFile}
           fileName={draft.filename}
-          onAttached={() => {
+          onAttached={(result) => {
             setReplacing(false);
-            onFileAttached();
+            onFileAttached(result);
           }}
         />
       )}
