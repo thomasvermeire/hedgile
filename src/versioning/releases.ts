@@ -65,6 +65,12 @@ export const releases: Release[] = [
           'Reading rules: teach Hedgile how your team reads documents, and re-read with the current rules',
         laimonadeId: '6b19c803de752e27cf7a42ce',
       },
+      {
+        type: 'story',
+        title:
+          'Contract charges: choose whether each charge is deducted from or added to the price',
+        laimonadeId: '6b1a416941340380da4a219c',
+      },
     ],
   },
   {

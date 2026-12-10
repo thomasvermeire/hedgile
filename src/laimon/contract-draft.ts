@@ -22,7 +22,7 @@ import {
 
 export interface ChargeDraftLine {
   name: string;
-  /** Negative when the charge is deducted. */
+  /** Negative when the charge is deducted, positive when it is added. */
   unitCost: string;
   unitBasis: string;
   currency: string;
@@ -80,8 +80,8 @@ export function parseChargeLines(text: string | null | undefined): Parsed<Charge
         ? 'write "name | unit cost | unit basis | currency"'
         : !name
           ? 'the name is empty'
-          : !NUMBER.test(plain(cost))
-            ? `unit cost "${cost}" is not a number (negative when deducted)`
+          : !NUMBER.test(plain(cost).replace(/^\+/, ''))
+            ? `unit cost "${cost}" is not a number (negative when deducted, positive when added)`
             : basis && !isUnit(basis)
               ? `unit basis "${basis}" is not a unit such as WMT`
               : currency && !/^[A-Za-z]{3}$/.test(currency)

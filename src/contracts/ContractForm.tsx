@@ -1,5 +1,12 @@
 import { useId, useState, type ReactNode } from 'react';
-import { chargeBases, chargeBasisLabels, type ChargeBasis } from './charges';
+import {
+  chargeBases,
+  chargeBasisLabels,
+  chargeDirectionLabels,
+  chargeDirections,
+  type ChargeBasis,
+  type ChargeDirection,
+} from './charges';
 import { currencyOptions } from '../currencies/currencies';
 import type { Material } from '../master-data/materials';
 import type { Partner } from '../partners/partners';
@@ -179,6 +186,7 @@ interface ChargeRow {
   code: string;
   amountPerWmt: string;
   unitBasis: ChargeBasis;
+  direction: ChargeDirection;
   element: string;
   /** Empty follows the contract currency. */
   currency: string;
@@ -377,6 +385,7 @@ function Charges({
       code: c.code,
       amountPerWmt: c.amountPerWmt,
       unitBasis: c.unitBasis,
+      direction: c.direction,
       element: c.element ?? '',
       currency: c.currency === contract?.currency ? '' : c.currency,
     }))
@@ -393,7 +402,7 @@ function Charges({
     <div className="record-cards">
       <FormSection
         title="Charges"
-        subtitle="Unit costs deducted from the price: per wet tonne (WMT), per dry tonne (DMT) or per lb of payable metal."
+        subtitle="Unit costs deducted from or added to the price: per wet tonne (WMT), per dry tonne (DMT) or per lb of payable metal."
         columns={1}
         aside={
           <AddButton
@@ -402,6 +411,7 @@ function Charges({
                 code: '',
                 amountPerWmt: '',
                 unitBasis: 'wmt',
+                direction: 'deduct',
                 element: '',
                 currency: '',
               })
@@ -431,6 +441,19 @@ function Charges({
                 onChange={(code) => charges.update(row.key, { code })}
                 placeholder="S&H, TC"
                 error={err('code')}
+              />
+              <Pick
+                label="Deduct or add"
+                name={`charge.${n}.direction`}
+                value={row.direction}
+                onChange={(direction) =>
+                  charges.update(row.key, { direction: direction as ChargeDirection })
+                }
+                options={chargeDirections.map((d) => ({
+                  value: d,
+                  label: chargeDirectionLabels[d],
+                }))}
+                error={err('direction')}
               />
               <Text
                 label="Unit cost"

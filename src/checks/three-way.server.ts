@@ -9,7 +9,7 @@ import {
   listLots,
 } from '../deliveries/deliveries.server.js';
 import type { Lot, Totals } from '../deliveries/deliveries.js';
-import { chargeAmount, chargeBasisText, sumCharges } from '../contracts/charges.js';
+import { chargeAmount, chargeBasisText, signedUnitCost, sumCharges } from '../contracts/charges.js';
 import { getInvoice } from '../invoices/invoices.server.js';
 import { listAnalyses } from '../quality/analysis.server.js';
 import { activeStageCode } from '../quality/analysis.js';
@@ -386,10 +386,11 @@ export async function threeWayMatch(
       group: 'charges',
       label: `${code} ${chargeBasisText(onContract ?? onInvoice ?? {})}`,
       unit: `${invoice.currency}/${unitOfBasis((onContract ?? onInvoice)?.unitBasis)}`,
-      contract: onContract?.amountPerWmt ?? null,
-      expected: amount(onContract?.amountPerWmt ?? '0'),
+      // signed: a deduction is negative, so a charge added on one side and deducted on the other differs
+      contract: onContract ? signedUnitCost(onContract) : null,
+      expected: amount(onContract ? signedUnitCost(onContract) : '0'),
       expectedSource: 'Contract charges',
-      actual: amount(onInvoice?.amountPerWmt ?? '0'),
+      actual: amount(onInvoice ? signedUnitCost(onInvoice) : '0'),
     });
   }
   const contractFixed = amount(contract.fixedCosts ?? '0');

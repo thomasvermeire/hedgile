@@ -5,6 +5,7 @@ import { FieldInputError } from '../contracts/input-error.js';
 import {
   chargeAmount as calcCharge,
   chargeBasisText,
+  chargeDirectionLabels,
   chargeQuantityName,
 } from '../contracts/charges.js';
 import { getContract } from '../contracts/contracts.server.js';
@@ -87,7 +88,7 @@ async function withDetail(tenant: Tenant, summaries: InvoiceSummary[]): Promise<
   );
   const charges = await tenant.db.query<InvoiceCharge & { invoiceId: string }>(
     `SELECT invoice_id AS "invoiceId", code, ${num('amount_per_wmt', 'amountPerWmt')},
-            unit_basis AS "unitBasis", element, ${num('amount', 'amount')}
+            unit_basis AS "unitBasis", direction, element, ${num('amount', 'amount')}
        FROM invoice_charges WHERE organisation_id = $1 AND invoice_id = ANY($2::text[])
       ORDER BY invoice_id, sort_order`,
     [tenant.organisationId, ids]
@@ -271,13 +272,15 @@ export async function createInvoice(
       code: c.code,
       amountPerWmt: c.amountPerWmt,
       unitBasis: c.unitBasis,
+      direction: c.direction,
       element: c.element,
     }))
   ).map((c) => {
     const onContract = contract.charges.find((x) => x.code === c.code);
     const unitBasis = c.unitBasis ?? onContract?.unitBasis ?? 'wmt';
+    const direction = c.direction ?? onContract?.direction ?? 'deduct';
     const element = unitBasis === 'payable_lb' ? (c.element ?? onContract?.element ?? null) : null;
-    return { code: c.code, amountPerWmt: c.amountPerWmt, unitBasis, element };
+    return { code: c.code, amountPerWmt: c.amountPerWmt, unitBasis, direction, element };
   });
   let chargesTotal = amount('0');
   const charges = chargeInputs.map((charge, n) => {
@@ -292,9 +295,12 @@ export async function createInvoice(
         `Charge ${charge.code} is per lb payable ${charge.element ?? ''}: add a ${charge.element ?? 'metal'} line to the invoice`
       );
     }
+    // raw is the amount deducted (negative for an added charge); the total nets them, each charge
+    // keeps its positive size and its direction
     const value = roundValue(raw);
     chargesTotal = add(chargesTotal, value);
-    return { charge, n, amount: exact(value, 2) };
+    const size = charge.direction === 'add' ? sub(amount('0'), value) : value;
+    return { charge, n, amount: exact(size, 2) };
   });
 
   const fixedCosts = amount(input.fixedCosts ?? contract.fixedCosts ?? '0');
@@ -396,8 +402,8 @@ export async function createInvoice(
     statements.push(
       sql(
         `INSERT INTO invoice_charges (id, organisation_id, invoice_id, code, amount_per_wmt, amount, sort_order,
-                                      unit_basis, element)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+                                      unit_basis, element, direction)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
         newId('ivc'),
         tenant.organisationId,
         id,
@@ -406,7 +412,8 @@ export async function createInvoice(
         chargeValue,
         n,
         charge.unitBasis,
-        charge.element
+        charge.element,
+        charge.direction
       ),
       provenanceStatement(tenant, {
         objectType: 'invoice',
@@ -415,7 +422,7 @@ export async function createInvoice(
         value: chargeValue,
         trigger: 'pricing_conditions',
         mode: 'automatic',
-        formula: `${chargeQuantityName(charge)} × unit cost`,
+        formula: `${chargeQuantityName(charge)} × unit cost, ${charge.direction === 'add' ? 'added to' : 'deducted from'} the invoice`,
         inputs: [
           {
             name: 'unit cost',
@@ -423,6 +430,7 @@ export async function createInvoice(
             source: `${currency} ${chargeBasisText(charge)}`,
           },
           { name: 'basis', value: chargeBasisText(charge) },
+          { name: 'direction', value: chargeDirectionLabels[charge.direction] },
         ],
       })
     );

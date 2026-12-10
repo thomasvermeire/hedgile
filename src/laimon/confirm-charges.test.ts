@@ -25,13 +25,26 @@ describe('draft charge lines become contract charges', () => {
     ]);
   });
 
-  it('a unit that is not WMT, DMT or lb of a metal, a positive cost and another currency are refused on their field', () => {
+  it('AC5: a charge read with a negative cost is confirmed as deducted, one with a positive cost as added', () => {
+    const charges = chargesToContract(
+      [
+        { name: 'Treatment', unitCost: '-35', unitBasis: 'WMT', currency: 'USD' },
+        { name: 'Premium', unitCost: '12.5', unitBasis: 'DMT', currency: 'USD' },
+        { name: 'Bonus', unitCost: '+0.25', unitBasis: 'lb Ni', currency: 'USD' },
+      ],
+      'USD'
+    );
+    expect(charges.map((c) => [c.description, c.amountPerWmt, c.direction])).toEqual([
+      ['Treatment', '35', 'deduct'],
+      ['Premium', '12.5', 'add'],
+      ['Bonus', '0.25', 'add'],
+    ]);
+  });
+
+  it('a unit that is not WMT, DMT or lb of a metal and another currency are refused on their field', () => {
     expect(() =>
       chargesToContract([{ name: 'X', unitCost: '-1', unitBasis: 'barrel' }], 'USD')
     ).toThrow(/WMT, DMT or lb/);
-    expect(() =>
-      chargesToContract([{ name: 'X', unitCost: '5', unitBasis: 'WMT' }], 'USD')
-    ).toThrow(/negative/);
     expect(() =>
       chargesToContract([{ name: 'X', unitCost: '-5', unitBasis: 'WMT', currency: 'EUR' }], 'USD')
     ).toThrow(/contract currency/);

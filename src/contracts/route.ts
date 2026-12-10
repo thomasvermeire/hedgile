@@ -114,6 +114,7 @@ export function contractBody(form: FormData, direction: Direction) {
       'code',
       'amountPerWmt',
       'unitBasis',
+      'direction',
       'element',
       'currency',
     ]).filter((c) => c.code || c.amountPerWmt),

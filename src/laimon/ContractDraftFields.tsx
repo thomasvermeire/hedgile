@@ -304,8 +304,8 @@ export function ContractFields({
 
       <h3>Charges</h3>
       <p className="muted">
-        Per unit of the basis. A negative cost is deducted from the value; contracts store
-        deductions per WMT in the contract currency today.
+        Per unit of the basis (WMT, DMT or lb of a payable metal), in the contract currency. A
+        negative cost is deducted from the value, a positive one added to it.
       </p>
       {charges.rows.map(({ key, line }, n) => (
         <Row key={key}>

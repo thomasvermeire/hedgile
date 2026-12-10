@@ -50,6 +50,16 @@ const overview: ContractOverview = {
         description: null,
         amountPerWmt: '35',
         unitBasis: 'wmt',
+        direction: 'deduct',
+        element: null,
+        currency: 'USD',
+      },
+      {
+        code: 'PREM',
+        description: 'Premium',
+        amountPerWmt: '10',
+        unitBasis: 'dmt',
+        direction: 'add',
         element: null,
         currency: 'USD',
       },
@@ -353,6 +363,14 @@ describe('ContractOverviewPage', () => {
     expect(pricing.textContent).toContain('2019-01-012019-01-31');
     openFromMore('Documents');
     expect(screen.getByTitle('bl.pdf').getAttribute('src')).toBe('/attachments/att_1');
+  });
+
+  it('AC2: the overview shows each charge with its sign, minus when deducted and plus when added', () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('tab', { name: 'Overview' }));
+    const items = screen.getAllByRole('listitem').map((li) => li.textContent ?? '');
+    expect(items).toContain('TC −35 USD per WMT');
+    expect(items).toContain('PREM +10 USD per DMT (Premium)');
   });
 
   it('AC2 every figure is a button that opens its provenance', () => {

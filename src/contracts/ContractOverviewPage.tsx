@@ -137,7 +137,7 @@ function OverviewTab({ o }: { o: ContractOverview }) {
       <ul>
         {c.charges.map((x) => (
           <li key={x.code}>
-            {x.code}{' '}
+            {x.code} {x.direction === 'add' ? '+' : '−'}
             <Fig type="contract" id={c.id} field={`charge:${x.code}`}>
               {x.amountPerWmt}
             </Fig>{' '}

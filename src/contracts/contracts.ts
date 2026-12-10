@@ -3,7 +3,12 @@ import { z } from 'zod';
 import { analysisBases, type AnalysisBasis } from '../master-data/materials.js';
 import { isCurrencyCode } from '../currencies/currencies.js';
 import { isIsoDate } from '../posting/dates.js';
-import { chargeBases, type ChargeBasis } from './charges.js';
+import {
+  chargeBases,
+  chargeDirections,
+  type ChargeBasis,
+  type ChargeDirection,
+} from './charges.js';
 import { decimalString } from '../units/decimal.js';
 import { unitSchema, type Unit } from '../units/units.js';
 import { moistureBasisProblem } from '../quality/contractual.js';
@@ -271,9 +276,11 @@ export const chargeInput = z.object({
     .max(10)
     .transform((v) => v.toUpperCase()),
   description: optionalText,
-  /** The unit cost, deducted (see charges.ts); the name is kept from when charges were per WMT only. */
+  /** The unit cost, a positive number (see charges.ts); the name is kept from when charges were per WMT only. */
   amountPerWmt: nonNegative,
   unitBasis: z.enum(chargeBases).optional().default('wmt'),
+  /** Deducted from the price (the default) or added to it. */
+  direction: z.enum(chargeDirections).optional().default('deduct'),
   /** The element of a per-lb-payable charge (e.g. Ni). */
   element: z
     .union([z.string().trim().max(10), z.null()])
@@ -432,9 +439,11 @@ export interface ContractItem {
 export interface Charge {
   code: string;
   description: string | null;
-  /** The unit cost per `unitBasis`, deducted. */
+  /** The unit cost per `unitBasis`, a positive number. */
   amountPerWmt: string;
   unitBasis: ChargeBasis;
+  /** Deducted from or added to the price. */
+  direction: ChargeDirection;
   /** The element of a payable_lb charge, else null. */
   element: string | null;
   currency: string;

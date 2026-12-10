@@ -103,15 +103,11 @@ async function requireFinalLines(tenant: Tenant, pricing: unknown): Promise<void
 }
 
 /**
- * The charge lines of the form (name, unit cost, unit basis, currency) as the contract stores charges
- * today: a code, a description and a positive amount per WMT that is deducted. A negative unit cost is
- * a deduction; a positive one (an addition), another basis and another currency are not stored yet and
- * are refused on their line instead of being stored wrongly.
- */
-/**
  * The draft's charge lines as contract charges. The draft reads a deduction as a negative unit cost
- * (-80 USD/WMT); the contract stores the cost as a positive number that is deducted (see
- * src/contracts/charges.ts). Unit basis: WMT, DMT, or lb of a payable metal ('lb Ni', 'lb payable Ni').
+ * (-80 USD/WMT) and an addition as a positive one; the contract stores the cost as a positive number
+ * with its direction, deduct or add (see src/contracts/charges.ts). Unit basis: WMT, DMT, or lb of a
+ * payable metal ('lb Ni', 'lb payable Ni'). Another basis or another currency than the contract's is
+ * refused on its line instead of being stored wrongly.
  */
 export function chargesToContract(raw: unknown, currency: string) {
   const lines = Array.isArray(raw) ? (raw as Record<string, unknown>[]) : [];
@@ -123,14 +119,8 @@ export function chargesToContract(raw: unknown, currency: string) {
     const basisText = text(line.unitBasis) || 'WMT';
     const lineCurrency = text(line.currency).toUpperCase();
     if (!name) throw new FieldInputError(`charges.${n}.name`, 'Enter the name of the charge');
-    if (!/^-?\d+(\.\d+)?$/.test(cost)) {
+    if (!/^[-+]?\d+(\.\d+)?$/.test(cost)) {
       throw new FieldInputError(`charges.${n}.unitCost`, 'Enter the unit cost as a number');
-    }
-    if (Number(cost) > 0) {
-      throw new FieldInputError(
-        `charges.${n}.unitCost`,
-        'Charges are stored as deductions: enter the unit cost as a negative number'
-      );
     }
     const basis = chargeBasisOf(basisText);
     if (!basis) {
@@ -148,7 +138,10 @@ export function chargesToContract(raw: unknown, currency: string) {
     return {
       code: codes[n],
       description: name,
-      amountPerWmt: cost.replace(/^-/, ''),
+      // the draft reads a deduction as a negative cost, an addition as a positive one; the
+      // contract keeps the cost positive with its direction
+      amountPerWmt: cost.replace(/^[-+]/, ''),
+      direction: Number(cost) > 0 ? ('add' as const) : ('deduct' as const),
       unitBasis: basis.unitBasis,
       element: basis.element,
       ...(currency ? { currency } : {}),

@@ -80,6 +80,7 @@ const saved: ContractDetail = {
       description: null,
       amountPerWmt: '35',
       unitBasis: 'wmt',
+      direction: 'deduct',
       element: null,
       currency: 'USD',
     },
@@ -420,13 +421,64 @@ describe('Contract record page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Create contract' }));
     const body = sent[0] as { charges: unknown[]; containerLimits: unknown[] };
     expect(body.charges).toEqual([
-      { code: 'TC', amountPerWmt: '35', unitBasis: 'wmt', element: '', currency: 'USD' },
+      {
+        code: 'TC',
+        amountPerWmt: '35',
+        unitBasis: 'wmt',
+        direction: 'deduct',
+        element: '',
+        currency: 'USD',
+      },
     ]);
     expect(body.containerLimits).toEqual([{ containerType: 'Half height', maxWmt: '90' }]);
     await userEvent.click(
       screen.getByRole('button', { name: 'Remove container type Half height' })
     );
     expect(within(panel).queryAllByLabelText('Container type')).toHaveLength(0);
+  });
+
+  it('AC2: each charge row has a Deduct / Add choice, Deduct first, and the choice is sent with the cost', async () => {
+    const { sent } = renderNew();
+    await openTab('Charges and limits');
+    const panel = screen.getByRole('tabpanel', { name: 'Charges and limits' });
+    await userEvent.click(screen.getByRole('button', { name: '+ Add charge' }));
+    await userEvent.click(screen.getByRole('button', { name: '+ Add charge' }));
+    const choices = within(panel).getAllByLabelText('Deduct or add');
+    expect(choices).toHaveLength(2);
+    for (const c of choices) expect(c).toHaveValue('deduct');
+    expect(
+      within(choices[0]!)
+        .getAllByRole('option')
+        .map((o) => o.textContent)
+    ).toEqual(['Deduct', 'Add']);
+    await userEvent.type(within(panel).getAllByLabelText('Code')[0]!, 'TC');
+    await userEvent.type(within(panel).getAllByLabelText('Unit cost')[0]!, '35');
+    await userEvent.type(within(panel).getAllByLabelText('Code')[1]!, 'PREM');
+    await userEvent.selectOptions(choices[1]!, 'add');
+    await userEvent.type(within(panel).getAllByLabelText('Unit cost')[1]!, '10');
+    await userEvent.click(screen.getByRole('button', { name: 'Create contract' }));
+    const body = sent[0] as {
+      charges: { code: string; direction: string; amountPerWmt: string }[];
+    };
+    expect(body.charges.map((c) => [c.code, c.direction, c.amountPerWmt])).toEqual([
+      ['TC', 'deduct', '35'],
+      ['PREM', 'add', '10'],
+    ]);
+  });
+
+  it('AC2: a saved contract opens with each charge on its own choice', async () => {
+    renderSaved({
+      ...saved,
+      charges: [
+        { ...saved.charges[0]!, code: 'TC' },
+        { ...saved.charges[0]!, code: 'PREM', amountPerWmt: '10', direction: 'add' },
+      ],
+    });
+    await openTab('Charges and limits');
+    const panel = screen.getByRole('tabpanel', { name: 'Charges and limits' });
+    const choices = within(panel).getAllByLabelText('Deduct or add');
+    expect(choices[0]).toHaveValue('deduct');
+    expect(choices[1]).toHaveValue('add');
   });
 
   it('AC6: a blank charge row is not sent, and the error of the next one lands on its own row', async () => {

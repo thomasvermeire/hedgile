@@ -19,7 +19,12 @@ import {
   toDecimalString,
   type Amount,
 } from '../units/decimal';
-import { chargeAmount, chargeBasisText, type ChargeBasis } from '../contracts/charges';
+import {
+  chargeAmount,
+  chargeBasisText,
+  type ChargeBasis,
+  type ChargeDirection,
+} from '../contracts/charges';
 
 export const snapshotEvents = [
   'contracting',
@@ -62,10 +67,12 @@ export interface MetalInput {
 
 export interface ChargeInput {
   code: string;
-  /** The unit cost, deducted, per unit of the basis. */
+  /** The unit cost per unit of the basis, a positive number. */
   amountPerWmt: string;
   /** Snapshots stored before charge bases existed have none: per WMT. */
   unitBasis?: ChargeBasis | undefined;
+  /** Snapshots stored before charge directions existed have none: deducted. */
+  direction?: ChargeDirection | undefined;
   element?: string | null | undefined;
 }
 
@@ -243,12 +250,13 @@ function mix(from: SnapshotInputs, to: SnapshotInputs, step: number): SnapshotIn
   const charges = codes.map((code) => {
     const a = from.charges.find((c) => c.code === code);
     const b = to.charges.find((c) => c.code === code);
-    // The basis follows the conditions step with the cost.
+    // The basis and the direction follow the conditions step with the cost.
     const basis = pick(3, a ?? b, b ?? a);
     return {
       code,
       amountPerWmt: pick(3, a?.amountPerWmt ?? '0', b?.amountPerWmt ?? '0'),
       unitBasis: basis?.unitBasis,
+      direction: basis?.direction,
       element: basis?.element,
     };
   });
