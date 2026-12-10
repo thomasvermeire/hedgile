@@ -2,7 +2,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formTabs } from '../contracts/form-view';
 import { emptyOptions } from '../laimon/ConfirmDocumentFields';
 import { extractionKinds, type DraftFields } from '../laimon/kinds';
 import { fixtureResponse } from '../laimon/specimens';
@@ -108,7 +107,11 @@ describe('a contract draft in review mode', () => {
     const tabs = within(screen.getByRole('tablist', { name: 'Contract terms' })).getAllByRole(
       'tab'
     );
-    expect(tabs.map((t) => t.textContent)).toEqual(formTabs.map((t) => t.label));
+    expect(tabs.map((t) => t.textContent)).toEqual([
+      'Details',
+      'Item and quality',
+      'Pricing conditions',
+    ]);
     expect(screen.getByRole('heading', { name: /^New purchase contract/ })).toBeTruthy();
     for (const title of [
       'Parties and period',
@@ -117,7 +120,7 @@ describe('a contract draft in review mode', () => {
       'Quality · contractual analysis',
       'Delivery maximum per container type',
       'Metal pricing conditions',
-      'Charges per WMT',
+      'Non-metal pricing conditions',
     ]) {
       expect(screen.getByRole('heading', { name: title, hidden: true })).toBeTruthy();
     }
@@ -135,17 +138,16 @@ describe('a contract draft in review mode', () => {
   it('AC1: the charges, pricing lines and contractual analysis keep their rows and field names on their own tabs', async () => {
     renderPage(page('purchase_contract'));
     await screen.findByLabelText('Vendor');
-    const charges = panel('charges');
-    const names = within(charges).getAllByLabelText('Charge name') as HTMLInputElement[];
-    expect(names.map((n) => n.name)).toEqual(['charge.0.name', 'charge.1.name']);
-    expect(names.map((n) => n.value)).toEqual(['Shipping and handling', 'Treatment']);
-    expect((within(charges).getAllByLabelText('Unit cost') as HTMLInputElement[])[0]!.value).toBe(
-      '-80'
-    );
-    // the pricing lines are read-only; hidden inputs keep their rows and field names
+    // the charges are read-only lines of the Pricing conditions tab; hidden inputs keep their names
     const pricing = panel('pricing-conditions');
     const posted = (name: string) =>
       (pricing.querySelector(`input[name="${name}"]`) as HTMLInputElement).value;
+    expect(['charge.0.name', 'charge.1.name'].map(posted)).toEqual([
+      'Shipping and handling',
+      'Treatment',
+    ]);
+    expect(posted('charge.0.unitCost')).toBe('-80');
+    // the pricing lines are read-only; hidden inputs keep their rows and field names
     expect([0, 1, 2, 3].map((n) => posted(`pricing.${n}.metalReferenceId`))).toEqual([
       'ref_ni',
       'ref_ni',

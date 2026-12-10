@@ -70,9 +70,11 @@ describe('Contract review: metal pricing conditions', () => {
       expect(screen.getByRole('heading', { name: title, hidden: true })).toBeTruthy();
     }
     expect(
-      within(panelOf('pricing-conditions')).getAllByRole('table', { hidden: true })
+      within(
+        screen.getByRole('region', { name: 'Metal pricing conditions', hidden: true })
+      ).getAllByRole('table', { hidden: true })
     ).toHaveLength(2);
-    // the tab has no Charges section yet and no longer a field per row
+    // no longer a field per row
     expect(within(panelOf('pricing-conditions')).queryByLabelText('Payable %')).toBeNull();
   });
 

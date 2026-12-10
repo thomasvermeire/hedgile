@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Form, useBlocker } from 'react-router';
 import { ContractTabBar } from '../contracts/ContractTabBar';
-import { formTabs } from '../contracts/form-view';
 import { useTestMode } from '../deliveries/ProcessPages';
 import { StatusChip } from '../ui/DataTable';
 import { FormSection } from '../ui/FormTemplate';
@@ -31,6 +30,7 @@ import {
   type CardSummary,
   type SourceStatus,
 } from './review-mode';
+import { NonMetalSection } from './ReviewCostsTab';
 import { ItemTab } from './ReviewItemTab';
 import { MetalPricingSection, pricingLineOf } from './ReviewPricingTab';
 import { ReviewEnvProvider, SourcePill, type ReviewEnv } from './ReviewLine';
@@ -71,6 +71,16 @@ const LABELS: Record<string, string> = {
   analysis: 'Contractual analysis',
 };
 
+/**
+ * The tabs of the review screen. The contract screen's own list (`formTabs`) has a fourth, Charges
+ * and limits; here charges and costs belong to Pricing conditions and the limits to Item and quality.
+ */
+const reviewTabs = [
+  { id: 'details', label: 'Details' },
+  { id: 'item', label: 'Item and quality' },
+  { id: 'pricing-conditions', label: 'Pricing conditions' },
+] as const;
+
 /** The block a repeated row (`charge.0.name`) belongs to, for the source chips. */
 const rowBlocks: Record<string, string> = {
   charge: 'charges',
@@ -81,7 +91,11 @@ const rowBlocks: Record<string, string> = {
 /** The tab that holds the field a server error is about. */
 function tabOfError(key: string): string {
   if (key.startsWith('containerLimits')) return 'item';
-  if (key.startsWith('charges')) return 'charges';
+  if (
+    key.startsWith('charges') ||
+    ['fixedCosts', 'freightReimbursement', 'freightReimbursementCap'].includes(key)
+  )
+    return 'pricing-conditions';
   if (key === 'pricing' || key.startsWith('items.0.pricing')) return 'pricing-conditions';
   if (key.startsWith('analysis') || key.startsWith('items.0.quality')) return 'item';
   if (key === 'items' || key.startsWith('items.')) return 'item';
@@ -93,7 +107,7 @@ function firstErrorTab(errors: Errors): string | null {
   const tabs = Object.entries(errors)
     .filter(([, message]) => Boolean(message))
     .map(([key]) => tabOfError(key));
-  return formTabs.find((t) => tabs.includes(t.id))?.id ?? null;
+  return reviewTabs.find((t) => tabs.includes(t.id))?.id ?? null;
 }
 
 /** The source chip of a field: a button, with a glyph and a text so colour is never the only signal. */
@@ -332,7 +346,7 @@ export function ContractReview({
     wrapperClass: (name: string) => (selected === name ? 'rv-field--selected' : undefined),
   };
 
-  const tabs: RecordTab[] = formTabs.map((t) => ({
+  const tabs: RecordTab[] = reviewTabs.map((t) => ({
     id: t.id,
     label: t.label,
     hasError: Object.entries(errors).some(([key, message]) => message && tabOfError(key) === t.id),
@@ -363,12 +377,11 @@ export function ContractReview({
             </FormSection>
             <FormSection
               title="Commercial terms"
-              subtitle="Settlement currency, provisional invoicing and costs outside the per-WMT charges."
+              subtitle="Settlement currency and provisional invoicing."
               columns={3}
             >
               {parts.currency}
               {parts.provisional}
-              {parts.costs}
               {parts.paymentTerms}
             </FormSection>
           </>
@@ -387,24 +400,25 @@ export function ContractReview({
         );
       case 'pricing-conditions':
         return (
-          <MetalPricingSection
-            env={env}
-            options={options}
-            lines={pricingLines}
-            pillFor={(metal) => cardPill(`card:pricing:${metal}`)}
-          />
+          <>
+            <MetalPricingSection
+              env={env}
+              options={options}
+              lines={pricingLines}
+              pillFor={(metal) => cardPill(`card:pricing:${metal}`)}
+            />
+            <NonMetalSection
+              env={env}
+              charges={parseChargeLines(draft.fields.charges?.value).lines}
+              currency={starts.currency ?? ''}
+              starts={starts}
+              chargesPill={cardPill('card:charges')}
+              costsPill={cardPill('card:costs')}
+            />
+          </>
         );
       default:
-        return (
-          <FormSection
-            title="Charges per WMT"
-            subtitle="Deducted or added per unit of the basis."
-            aside={chip('charges')}
-            columns={1}
-          >
-            {parts.charges}
-          </FormSection>
-        );
+        return null;
     }
   }
 
@@ -738,6 +752,11 @@ function SourcePanel({
               fieldRules={fieldRules}
             />
           ))}
+          {cardNames.length === 0 && (
+            <p className="muted">
+              Laimon is not asked to read these values: type them in when the contract states them.
+            </p>
+          )}
           {(card.printed ?? []).map((name) =>
             draft.fields[name]?.value ? (
               <p key={name} className="rv-printed">

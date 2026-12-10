@@ -303,6 +303,7 @@ export function confirmBody(
           paymentDaysFinal: optional(form, 'paymentDaysFinal'),
           fixedCosts: optional(form, 'fixedCosts'),
           freightReimbursement: optional(form, 'freightReimbursement'),
+          freightReimbursementCap: optional(form, 'freightReimbursementCap'),
           postingDate: text(form, 'postingDate'),
           // Charge lines as the draft shapes them (name, unit cost, unit basis, currency): the server
           // maps them to what the contract stores today.
