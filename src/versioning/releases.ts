@@ -20,6 +20,62 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.10',
+    date: '2026-12-10',
+    changes: [
+      {
+        type: 'bug',
+        title:
+          'A selected Laimon source chip can be unselected again (click it again, Escape, or the \u00d7 of the Source panel)',
+        laimonadeId: '6b1aca06bd70c4a9b9c817d2',
+      },
+      {
+        type: 'bug',
+        title: 'Long PDF file names and quotes wrap inside the Source panel',
+        laimonadeId: '6b1aca08bd70c4a9b9c818c4',
+      },
+      {
+        type: 'story',
+        title:
+          'Contract review: read-only lines with a pencil to edit, Item and quality condensed with container limits',
+        laimonadeId: '6b1ad6b6bd70c4a9b9c8b6cf',
+      },
+      {
+        type: 'story',
+        title:
+          'Contract review: metal pricing conditions as compact per-metal cards with the quotational period in words',
+        laimonadeId: '6b1ad707bd70c4a9b9c8bf2a',
+      },
+      {
+        type: 'story',
+        title:
+          'Contract review: charges, fixed costs and freight under Pricing conditions; the Charges and limits tab is gone',
+        laimonadeId: '6b1ad8bebd70c4a9b9c8e39a',
+      },
+      {
+        type: 'story',
+        title: 'Contract review: the Header tab (was Details) as read-only cards',
+        laimonadeId: '6b1ad8bfbd70c4a9b9c8e3d5',
+      },
+      {
+        type: 'improvement',
+        title: 'Dates are typed and shown as 08 Dec 2026 everywhere (three-letter month)',
+        laimonadeId: '6b1ada42bd70c4a9b9c901b6',
+      },
+      {
+        type: 'bug',
+        title:
+          'New document: a drop that holds no file says so, and the drop highlight works in Safari',
+        laimonadeId: null,
+      },
+      {
+        type: 'improvement',
+        title: 'The Claude connector shows the Hedgile icon',
+        laimonadeId: null,
+      },
+    ],
+  },
+  {
     version: '0.3.9',
     date: '2026-12-10',
     changes: [
