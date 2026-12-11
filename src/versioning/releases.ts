@@ -20,6 +20,41 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.12',
+    date: '2026-12-11',
+    changes: [
+      {
+        type: 'bug',
+        title:
+          'Metal pricing and hedging lines are on 100 % contained metal: no payable % or provisional % applied (355 mt Ni at 40 % gives 35.5 mt Co)',
+        laimonadeId: '6b1c215e7686a105062faeb6',
+      },
+      {
+        type: 'story',
+        title:
+          'Pricing lines in kg and USD/kg, prices to 5 decimals (Settings > Parameters), no Payable % column',
+        laimonadeId: '6b1c2d95d3430d2d2f7df4f4',
+      },
+      {
+        type: 'story',
+        title:
+          'Every payable metal has a provisional and a final pricing line; event QPs come from the best-estimate date and stay Not Yet Fixed until confirmed',
+        laimonadeId: '6b1c2e3ed3430d2d2f7dfcee',
+      },
+      {
+        type: 'story',
+        title:
+          'A delivery or title transfer date change rebuilds the hedging lines by itself, per delivery, with a change history; reversals only when the hedge is affected',
+        laimonadeId: '6b1c2e51d3430d2d2f7dfd33',
+      },
+      {
+        type: 'improvement',
+        title: 'A saved contract and all its tabs look like a contract draft in review mode',
+        laimonadeId: '6b1c1e067686a105062fa3ea',
+      },
+    ],
+  },
+  {
     version: '0.3.11',
     date: '2026-12-11',
     changes: [
