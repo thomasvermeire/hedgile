@@ -20,6 +20,18 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.13',
+    date: '2026-12-11',
+    changes: [
+      {
+        type: 'improvement',
+        title:
+          'New and saved contract pages ask before you leave with unsaved changes (Stay / Leave without saving), and the browser warns before closing the tab',
+        laimonadeId: null,
+      },
+    ],
+  },
+  {
     version: '0.3.12',
     date: '2026-12-11',
     changes: [

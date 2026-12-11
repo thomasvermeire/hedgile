@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Form } from 'react-router';
 import { useContractChecks } from '../checks/useContractChecks';
 import { useTestMode } from '../deliveries/ProcessPages';
@@ -11,6 +11,7 @@ import {
 import type { ReviewEnv } from '../laimon/ReviewLine';
 import { StatusChip } from '../ui/DataTable';
 import { formatNumber } from '../ui/format';
+import { useUnsavedGuard } from '../ui/useUnsavedGuard';
 import { localToday } from '../posting/dates';
 import { directionLabels } from './contracts';
 import type { ContractPickers } from './ContractForm';
@@ -72,10 +73,14 @@ export function NewContractPage({
   const [starts] = useState(() => newStarts(localToday()));
   const [parts] = useState(newParts);
   const live = useLiveValues(starts);
+  const guard = useContractGuard(errors, null);
   const env: ReviewEnv = {
     errors,
     error: (...keys) => keys.map((key) => errors[key]).find(Boolean),
-    onCommit: (_names, values) => live.record(values),
+    onCommit: (_names, values) => {
+      live.record(values);
+      guard.touch();
+    },
   };
   const now = live.values;
   const title = direction === 'purchase' ? 'New purchase contract' : 'New sales contract';
@@ -92,7 +97,7 @@ export function NewContractPage({
     value: 'After save',
   });
   return (
-    <Form method="post" id={FORM_ID} className="contract-record" noValidate>
+    <Form method="post" id={FORM_ID} className="contract-record" noValidate {...guard.formProps}>
       <ContractLayout
         env={env}
         options={pickerOptions(pickers)}
@@ -113,11 +118,39 @@ export function NewContractPage({
         tab={tab}
         onTabChange={setTab}
       />
+      {guard.dialog}
     </Form>
   );
 }
 
 const NO_LINES: never[] = [];
+
+const UNSAVED =
+  'You changed this contract and nothing is saved yet. If you leave, the changes are lost.';
+
+/**
+ * The unsaved-changes guard of a contract page: a typed change or a line's Save marks the page dirty;
+ * leaving it then asks first (and closing the tab gets the browser's warning). Submitting the form is
+ * not stopped; a failed save (new `errors`) guards again, and a saved contract that comes back from
+ * the loader (new `saved`) starts clean.
+ */
+function useContractGuard(errors: Errors, saved: unknown) {
+  const [dirty, setDirty] = useState(false);
+  const [seen, setSeen] = useState(saved);
+  if (seen !== saved) {
+    setSeen(saved);
+    setDirty(false);
+  }
+  const { markLeaving, stayAgain, dialog } = useUnsavedGuard(dirty, UNSAVED);
+  useEffect(() => {
+    stayAgain();
+  }, [errors, saved, stayAgain]);
+  return {
+    dialog,
+    touch: () => setDirty(true),
+    formProps: { onChange: () => setDirty(true), onSubmit: markLeaving },
+  };
+}
 
 /** The open tab of a saved contract; after a failed save it moves to the first tab that has an error. */
 function useSavedTab(errors: Errors) {
@@ -160,10 +193,14 @@ export function ContractOverviewPage({
     c.id,
     tab === 'quality' || tab === 'deliveries' || tab === 'invoices'
   );
+  const guard = useContractGuard(errors, overview);
   const env: ReviewEnv = {
     errors,
     error: (...keys) => keys.map((key) => errors[key]).find(Boolean),
-    onCommit: (_names, values) => live.record(values),
+    onCommit: (_names, values) => {
+      live.record(values);
+      guard.touch();
+    },
   };
   const now = live.values;
   const summary = contractSummary({
@@ -196,7 +233,7 @@ export function ContractOverviewPage({
     documents: <DocumentsTab o={overview} />,
   };
   return (
-    <Form method="post" id={FORM_ID} className="contract-record" noValidate>
+    <Form method="post" id={FORM_ID} className="contract-record" noValidate {...guard.formProps}>
       <ContractLayout
         env={env}
         options={options}
@@ -224,6 +261,7 @@ export function ContractOverviewPage({
         extraTabs={overviewTabs}
         extraPanel={(id) => panels[id as OverviewTabId]}
       />
+      {guard.dialog}
     </Form>
   );
 }

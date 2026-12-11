@@ -1,8 +1,13 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createMemoryRouter, RouterProvider, type ActionFunctionArgs } from 'react-router';
-import { afterEach, describe, expect, it } from 'vitest';
+import {
+  createMemoryRouter,
+  redirect,
+  RouterProvider,
+  type ActionFunctionArgs,
+} from 'react-router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Partner } from '../partners/partners';
 import { ContractOverviewPage, NewContractPage } from './ContractOverviewPage';
 import type { ContractPickers } from './ContractForm';
@@ -28,7 +33,7 @@ const pickers: ContractPickers = {
 };
 
 /** Renders the page with an action that records the JSON body the form would send. */
-function renderNew(errors?: Record<string, string>) {
+function renderNew(errors?: Record<string, string>, saveTo?: string) {
   const sent: unknown[] = [];
   const router = createMemoryRouter(
     [
@@ -37,14 +42,14 @@ function renderNew(errors?: Record<string, string>) {
         element: <NewContractPage direction="purchase" pickers={pickers} errors={errors} />,
         action: async ({ request }: ActionFunctionArgs) => {
           sent.push(contractBody(await request.formData(), 'purchase'));
-          return null;
+          return saveTo ? redirect(saveTo) : null;
         },
       },
       { path: '/process/purchasing/contracts', element: <h1>The list</h1> },
     ],
     { initialEntries: ['/process/purchasing/contracts/new'] }
   );
-  return { sent, ...render(<RouterProvider router={router} />) };
+  return { sent, router, ...render(<RouterProvider router={router} />) };
 }
 
 const saved: ContractDetail = {
@@ -162,10 +167,11 @@ function renderSaved(contract: ContractDetail = saved, errors?: Record<string, s
           return null;
         },
       },
+      { path: '/process/purchasing/contracts', element: <h1>The list</h1> },
     ],
     { initialEntries: ['/process/purchasing/contracts/con_1'] }
   );
-  return { sent, ...render(<RouterProvider router={router} />) };
+  return { sent, router, ...render(<RouterProvider router={router} />) };
 }
 
 /** The read-only line of a card of the shared layout, found by its label. */
@@ -550,5 +556,71 @@ describe('Contract record page', () => {
     renderSaved({ ...saved, items: [saved.items[0]!, second] });
     expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
     expect(screen.getAllByText(/This contract has several items/).length).toBeGreaterThan(0);
+  });
+});
+
+describe('Contract pages: unsaved changes', () => {
+  const periodInput = () =>
+    within(screen.getByRole('group', { name: 'Editing Period' })).getAllByRole('textbox')[0]!;
+  const prompt = () => screen.findByRole('alertdialog', { name: 'Leave this page?' });
+
+  it('leaving an untouched new contract does not ask, and the browser is not warned', async () => {
+    const listen = vi.spyOn(window, 'addEventListener');
+    renderNew();
+    await userEvent.click(screen.getByRole('link', { name: 'Cancel' }));
+    expect(await screen.findByRole('heading', { name: 'The list' })).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(listen.mock.calls.some(([type]) => String(type) === 'beforeunload')).toBe(false);
+    listen.mockRestore();
+  });
+
+  it('a typed change on a new contract asks before leaving: Stay keeps it, Leave without saving goes', async () => {
+    const { router } = renderNew();
+    await userEvent.type(periodInput(), '01 Jan 2027');
+    await userEvent.click(screen.getByRole('link', { name: 'Cancel' }));
+    const dialog = await prompt();
+    expect(dialog).toHaveTextContent('You changed this contract and nothing is saved yet');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Stay' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(router.state.location.pathname).toBe('/process/purchasing/contracts/new');
+    expect(periodInput()).toHaveValue('01 Jan 2027');
+
+    await userEvent.click(screen.getByRole('link', { name: 'Back to list' }));
+    await userEvent.click(
+      within(await prompt()).getByRole('button', { name: 'Leave without saving' })
+    );
+    expect(await screen.findByRole('heading', { name: 'The list' })).toBeInTheDocument();
+  });
+
+  it('the browser warns before closing a changed contract page', async () => {
+    renderNew();
+    await userEvent.type(periodInput(), '01 Jan 2027');
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('creating the contract is not stopped by the guard', async () => {
+    const { sent } = renderNew(undefined, '/process/purchasing/contracts');
+    await userEvent.type(periodInput(), '01 Jan 2027');
+    await userEvent.click(screen.getByRole('button', { name: 'Create contract' }));
+    expect(await screen.findByRole('heading', { name: 'The list' })).toBeInTheDocument();
+    expect(sent).toHaveLength(1);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('a saved contract asks before leaving once a line was changed and saved on the page', async () => {
+    const { router } = renderSaved();
+    await userEvent.click(screen.getByRole('link', { name: 'Back to list' }));
+    expect(await screen.findByRole('heading', { name: 'The list' })).toBeInTheDocument();
+
+    await router.navigate('/process/purchasing/contracts/con_1');
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Period' }));
+    await userEvent.clear(periodInput());
+    await userEvent.type(periodInput(), '02 Jan 2019');
+    await saveLine('Period');
+    await userEvent.click(screen.getByRole('link', { name: 'Back to list' }));
+    await userEvent.click(within(await prompt()).getByRole('button', { name: 'Stay' }));
+    expect(router.state.location.pathname).toBe('/process/purchasing/contracts/con_1');
   });
 });

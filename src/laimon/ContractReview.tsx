@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Form, useBlocker } from 'react-router';
+import { Form } from 'react-router';
+import { useUnsavedGuard } from '../ui/useUnsavedGuard';
 import { useTestMode } from '../deliveries/ProcessPages';
 import { StatusChip } from '../ui/DataTable';
 import { pickByName, prefillFor } from './confirm-form';
@@ -88,7 +89,6 @@ export function ContractReview({
   const open = draft.status === 'draft';
   const testMode = useTestMode();
   const formRef = useRef<HTMLFormElement>(null);
-  const leaving = useRef(false);
   const [dirty, setDirty] = useState(false);
   const [edited, setEdited] = useState<ReadonlySet<string>>(new Set());
   const [toFill, setToFill] = useState<string[]>([]);
@@ -147,38 +147,14 @@ export function ContractReview({
     setSelected(null);
     setShowAll(false);
   };
+  const { markLeaving, stayAgain, dialog } = useUnsavedGuard(
+    dirty && open,
+    'You changed this draft and nothing is saved yet. If you leave, the changes are lost.'
+  );
   // A failed save keeps the person on the page: leaving is guarded again
   useEffect(() => {
-    leaving.current = false;
-  }, [errors]);
-
-  const guard = dirty && open;
-  const blocker = useBlocker(
-    useCallback(
-      ({
-        currentLocation,
-        nextLocation,
-      }: {
-        currentLocation: { pathname: string; search: string };
-        nextLocation: { pathname: string; search: string };
-      }) =>
-        guard &&
-        !leaving.current &&
-        currentLocation.pathname + currentLocation.search !==
-          nextLocation.pathname + nextLocation.search,
-      [guard]
-    )
-  );
-  useEffect(() => {
-    if (!guard) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      if (leaving.current) return;
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [guard]);
+    stayAgain();
+  }, [errors, stayAgain]);
 
   // Lines that could not be read, so the block needs a look whatever the confidence
   const unreadable: Record<string, boolean> = {
@@ -336,7 +312,7 @@ export function ContractReview({
               recompute();
             }}
             onSubmit={() => {
-              leaving.current = true;
+              markLeaving();
             }}
           >
             <fieldset disabled={!open || busy} className="rv-fieldset">
@@ -437,7 +413,7 @@ export function ContractReview({
             <Form
               method="post"
               onSubmit={() => {
-                leaving.current = true;
+                markLeaving();
               }}
             >
               <input type="hidden" name="intent" value="discard" />
@@ -453,24 +429,7 @@ export function ContractReview({
           </div>
         </div>
       )}
-      {blocker.state === 'blocked' && (
-        <div className="modal__backdrop">
-          <div role="alertdialog" aria-modal="true" aria-label="Leave this page?" className="modal">
-            <h2>Leave this page?</h2>
-            <p>
-              You changed this draft and nothing is saved yet. If you leave, the changes are lost.
-            </p>
-            <div className="form-actions">
-              <button type="button" className="button button--primary" onClick={blocker.reset}>
-                Stay
-              </button>
-              <button type="button" className="button" onClick={blocker.proceed}>
-                Leave without saving
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {dialog}
     </div>
   );
 }
