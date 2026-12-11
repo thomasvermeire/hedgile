@@ -13,6 +13,7 @@ import {
   createDraft,
   discardDraft,
   listUnreadDocuments,
+  getDocumentStatus,
   uploadDocument,
   UNREAD_KIND,
   DraftClosedError,
@@ -309,6 +310,13 @@ api.get('/documents', async (c) => {
       uploadedAt,
     })),
   });
+});
+
+/** Where one uploaded document stands (the New document page polls it until the draft is closed). */
+api.get('/documents/:id', async (c) => {
+  const status = await getDocumentStatus(c.var.tenant, c.req.param('id'));
+  if (!status) return c.json({ error: 'not_found' }, 404);
+  return c.json(status);
 });
 
 /**

@@ -15,7 +15,13 @@ import type { Extractor } from './claude.server.js';
 import type { DraftFields, ExtractedField } from './kinds.js';
 import { normaliseFields, type ExtractionKind } from './kinds.server.js';
 import { MAX_PDF_BYTES } from './limits.js';
-import { mergeReading, compareReadings, type ReadingChange } from './readings.js';
+import {
+  mergeReading,
+  compareReadings,
+  type ReadingChange,
+  type ReadingSource,
+} from './readings.js';
+import { documentStateOf, type DocumentStatus } from './document-state.js';
 import { getComparison, listReadings, readingStatement } from './readings.server.js';
 
 export { MAX_PDF_BYTES };
@@ -495,6 +501,61 @@ export async function getUnreadDocument(
       WHERE d.organisation_id = $1 AND d.id = $2`,
     [tenant.organisationId, id]
   );
+}
+
+/**
+ * Where an uploaded document stands, for its page: the draft's state, its latest reading (version, when,
+ * which source) and the record it created. Null for an unknown id or another organisation's draft.
+ */
+export async function getDocumentStatus(
+  tenant: Tenant,
+  id: string
+): Promise<DocumentStatus | null> {
+  const row = await tenant.db.first<{
+    id: string;
+    filename: string;
+    kind: string;
+    status: 'draft' | 'confirmed' | 'discarded';
+    objectId: string | null;
+    version: number | null;
+    readAt: string | null;
+    readSource: ReadingSource | null;
+    previousFields: DraftFields | null;
+    fields: DraftFields | null;
+  }>(
+    `SELECT d.id, d.filename, d.kind, d.status, d.object_id AS "objectId",
+            r.version, r.created_at AS "readAt", r.source AS "readSource",
+            r.previous_fields AS "previousFields", r.fields
+       FROM extraction_drafts d
+       LEFT JOIN LATERAL (
+         SELECT version, created_at, source, previous_fields, fields
+           FROM draft_readings
+          WHERE organisation_id = d.organisation_id AND draft_id = d.id
+          ORDER BY version DESC LIMIT 1
+       ) r ON TRUE
+      WHERE d.organisation_id = $1 AND d.id = $2`,
+    [tenant.organisationId, id]
+  );
+  if (!row) return null;
+  const latestChangedFields =
+    row.previousFields !== null &&
+    row.fields !== null &&
+    compareReadings(row.previousFields, row.fields, []).length > 0;
+  return {
+    id: row.id,
+    filename: row.filename,
+    kind: row.kind,
+    state: documentStateOf({
+      kind: row.kind,
+      status: row.status,
+      readingVersion: row.version,
+      latestChangedFields,
+    }),
+    readingVersion: row.version,
+    readAt: row.readAt,
+    readSource: row.readSource,
+    objectId: row.objectId,
+  };
 }
 
 export async function getDraft(tenant: Tenant, id: string): Promise<Draft | null> {
