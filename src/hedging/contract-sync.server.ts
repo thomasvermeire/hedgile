@@ -12,7 +12,7 @@ import { add, amount, div, sub, toDecimalString } from '../units/decimal.js';
 import { convert, type Unit } from '../units/units.js';
 import { generatePricingLines, type GenerationOptions } from './hedging.server.js';
 import type { PricingInput } from './input.js';
-import { basisFormula, payableMetalKg, type QuantityBasis } from './quantity-basis.js';
+import { basisFormula, containedMetalKg, type QuantityBasis } from './quantity-basis.js';
 
 export interface SyncResult {
   /** Pricing lines that now have hedging lines for their final QP. */
@@ -31,7 +31,6 @@ interface LineRow {
   qpRule: string;
   basis: QuantityBasis | null;
   basisElement: string | null;
-  payablePct: string;
 }
 
 interface QualityRow {
@@ -44,8 +43,8 @@ const fraction = (percent: string) => div(amount(percent), amount('100'));
 
 /**
  * Creates or refreshes the hedging lines of every pricing line of a contract. The QP counts from the
- * contract's delivery date (its start date when it has none). Contained metal = quantity x (1 - H2O%) x
- * metal% from the item's quality (the payable % is not applied here). When the item has lots, each lot
+ * contract's delivery date (its start date when it has none). Contained metal (100 %, see quantity-basis.ts)
+ * comes from the item's quantity basis and quality; neither the payable % nor the provisional % is applied. When the item has lots, each lot
  * keeps its own lines with the metal kg of its analysis, and what no lot holds yet stays without a lot.
  * Every metal has a final and a provisional pricing line; both get their QP dates and contained metal, only
  * the final one gets hedging lines (`generatePricingLines` decides by the line's kind). A line whose QP month
@@ -76,7 +75,7 @@ export async function syncHedgingLines(
   const lines = await tenant.db.query<LineRow>(
     `SELECT l.id, l.item_id AS "itemId", l.metal, trim_scale(l.quantity)::text AS quantity, l.unit,
             l.qp_event AS "qpEvent", l.qp_rule AS "qpRule", i.quantity_basis AS basis,
-            i.quantity_basis_element AS "basisElement", trim_scale(l.payable_pct)::text AS "payablePct"
+            i.quantity_basis_element AS "basisElement"
        FROM pricing_lines l JOIN contract_items i ON i.id = l.item_id
       WHERE l.organisation_id = $1 AND l.contract_id = $2 ORDER BY i.line_no, l.metal, l.kind`,
     [org, contractId]
@@ -153,7 +152,7 @@ async function inputFor(
       : undefined;
 
   const quantityKgProduct = convert(amount(line.quantity), line.unit, 'kg');
-  const quantityKgMetal = payableMetalKg({
+  const quantityKgMetal = containedMetalKg({
     quantityKg: quantityKgProduct,
     basis: line.basis,
     basisElement: line.basisElement,
@@ -163,7 +162,6 @@ async function inputFor(
     metalBasis: element?.basis ?? 'NDW',
     basisElementPct: basisQuality ? fraction(basisQuality.percentage) : null,
     basisElementBasis: basisQuality?.basis ?? null,
-    payablePct: fraction(line.payablePct),
   });
   if (quantityKgMetal === null)
     return `The item has no ${line.basisElement ?? 'basis element'} in its quality to derive ${metal.symbol} from`;
@@ -179,8 +177,8 @@ async function inputFor(
       ORDER BY l.number`,
     [org, line.itemId, metal.symbol]
   );
-  // Lots drive as before. Only with a quantity basis (the payable % can bring the contract's figure below
-  // the lots' contained metal) do lots that add up to more set the total; without one nothing changes.
+  // Lots drive as before. Only with a quantity basis do lots that add up to more than the contract's
+  // contained metal set the total; without one nothing changes.
   const inLots = lots.reduce((sum, l) => add(sum, amount(l.kg)), amount('0'));
   const total =
     line.basis && sub(inLots, amount(quantityKgMetal)).num > 0n
@@ -217,7 +215,6 @@ async function inputFor(
               },
             ]
           : []),
-        ...(line.basis ? [{ name: 'payable%', value: line.payablePct }] : []),
         ...(line.basis ? [{ name: 'quantity basis', value: line.basis }] : []),
       ],
     },

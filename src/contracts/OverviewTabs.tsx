@@ -442,6 +442,7 @@ export function PricingTab({ o }: { o: ContractOverview }) {
     <ReviewCard title="Pricing lines" wide>
       <PricingLinesTable
         lines={o.metalPricingLines}
+        priceDecimals={o.priceDecimals}
         itemLabel={(id) => String(o.contract.items.find((i) => i.id === id)?.lineNo ?? '')}
       />
     </ReviewCard>

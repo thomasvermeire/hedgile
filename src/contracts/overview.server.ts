@@ -14,6 +14,7 @@ import {
 } from '../quality/analysis.server.js';
 import { listMetalPricingLines } from '../hedging/hedging.server.js';
 import { listHedgingLineRows } from '../hedging/overview.server.js';
+import { getParameter } from '../parameters/parameters.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import { getContract, listPricingLines } from './contracts.server.js';
 import { listDocuments } from './documents.server.js';
@@ -92,6 +93,7 @@ export async function getContractOverview(
     invoices,
     pricingLines,
     metalPricingLines,
+    priceDecimals: await getParameter(tenant, 'price_display_decimals'),
     hedgingLines: hedging.lines,
     documents,
   };

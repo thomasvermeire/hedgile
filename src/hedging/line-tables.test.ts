@@ -103,6 +103,19 @@ describe('pricing and hedging line tables', () => {
     expect(missing).toEqual([]);
   });
 
+  it('S-AC5: the overview carries the price display decimals (default 5), a new parameter apart from the rounding rules', async () => {
+    const read = async () =>
+      (await (await get(`/api/contracts/${contractId}/overview`)).json()) as ContractOverview;
+    expect((await read()).priceDecimals).toBe(5);
+    await db.execute(
+      "INSERT INTO organisation_parameters (organisation_id, key, value) VALUES ('org_hedgile', 'price_display_decimals', '3')"
+    );
+    const overview = await read();
+    expect(overview.priceDecimals).toBe(3);
+    // Calculations are untouched: the stored price keeps its precision.
+    expect(overview.metalPricingLines[0]?.price).toMatch(/\d+\.\d{6,}/);
+  });
+
   it('AC1 the pricing lines have their own read, by contract, and a 404 for an unknown line', async () => {
     const body = (await (
       await get(`/api/hedging/pricing-lines?contract=${contractId}`)

@@ -37,6 +37,8 @@ export interface ContractOverview {
   pricingLines: PricingLine[];
   /** The pricing lines as the hedging engine completes them (QP dates, contained metal, price). */
   metalPricingLines: MetalPricingLine[];
+  /** Decimals of the prices on the Pricing lines screen (display only; default 5). */
+  priceDecimals?: number;
   /** The contract's hedging lines: originals, reversals and replacements. */
   hedgingLines: HedgingLineRow[];
   /** Documents on the contract and on its deliveries, analyses and invoices. */
@@ -95,7 +97,6 @@ export function overviewFigures(o: ContractOverview): Figure[] {
     on('invoice', inv.id, 'total', 'amountDue');
   }
   for (const line of o.metalPricingLines) {
-    on('pricing_line', line.id, 'payablePct');
     if (line.quantityKg !== null) on('pricing_line', line.id, 'quantityKg');
     // A provisional line's price is read from its own QP, not stored: no provenance to show.
     if (line.price !== null && line.kind === 'final') on('pricing_line', line.id, 'price');

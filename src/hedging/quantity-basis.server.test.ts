@@ -6,6 +6,7 @@ import { getProvenance } from '../provenance/provenance.server';
 import { createTestDb, type TestDb } from '../test/db';
 import { amount, add, toDecimalString } from '../units/decimal';
 import { getRunLines, processRun, startRun } from '../valuation/runs.server';
+import { hedgeContract } from './contract-sync.server';
 import { hedgingLinesFor, listMetalPricingLines } from './hedging.server';
 import { listHedgingLineRows } from './overview.server';
 import { COBALT_REF, NICKEL_REF, hedgileWithQuoteTable } from './test-support';
@@ -66,39 +67,39 @@ describe('exposure and valuation by quantity basis', () => {
     return { ni: await sum('Nickel'), co: await sum('Cobalt') };
   }
 
-  it('AC1 contained metal: 355 mt Ni at payable 90 % exposes 319.5 mt, Co derived from it', async () => {
+  it('S-AC2 / B-AC2: 355 mt contained Ni exposes 355,000 kg Ni and 35,500 kg Co (no payable %); Co hedging lines sum to 35,500 kg', async () => {
     const id = await make({
       quantity: '355',
       quantityBasis: 'contained_metal',
       quantityBasisElement: 'Ni',
     });
-    expect(await kgOf(id)).toEqual({ ni: '319500.00000', co: '17750.00000' });
+    expect(await kgOf(id)).toEqual({ ni: '355000.00000', co: '35500.00000' });
   });
 
-  it('AC1 wet product: 1,000 mt WMT exposes 194.4 mt Ni and 10.8 mt Co payable', async () => {
+  it('S-AC3: wet basis, 1,000 mt WMT exposes 216 mt Ni and 21.6 mt Co at 100 %', async () => {
     const id = await make({ quantity: '1000', quantityBasis: 'wet_product' });
-    expect(await kgOf(id)).toEqual({ ni: '194400.00000', co: '10800.00000' });
+    expect(await kgOf(id)).toEqual({ ni: '216000.00000', co: '21600.00000' });
   });
 
-  it('AC1 dry product: 1,000 mt DMT exposes 360 mt Ni and 20 mt Co payable', async () => {
+  it('S-AC3: dry basis, 1,000 mt DMT exposes 400 mt Ni and 40 mt Co at 100 %', async () => {
     const id = await make({ quantity: '1000', quantityBasis: 'dry_product' });
-    expect(await kgOf(id)).toEqual({ ni: '360000.00000', co: '20000.00000' });
+    expect(await kgOf(id)).toEqual({ ni: '400000.00000', co: '40000.00000' });
   });
 
-  it('AC1 the valuation run takes the payable metal of a contained-metal contract', async () => {
+  it('S-AC1: the valuation run takes the contained metal of a contained-metal contract', async () => {
     await make({ quantity: '355', quantityBasis: 'contained_metal', quantityBasisElement: 'Ni' });
     const run = await startRun(tenant, { runDate: '2019-05-05' });
     await processRun(tenant, run.id);
     const lines = (await getRunLines(tenant, run.id)).filter((l) => l.metal === 'Nickel');
     const total = lines.reduce((t, l) => add(t, amount(l.quantityKg)), amount('0'));
-    expect(toDecimalString(total, 5)).toBe('319500.00000');
+    expect(toDecimalString(total, 5)).toBe('355000.00000');
   });
 
-  it('AC1 the stored quantity names the basis in its provenance', async () => {
+  it('B-AC3: the stored quantity names the basis in its provenance, without payable %', async () => {
     const id = await make({ quantity: '1000', quantityBasis: 'dry_product' });
     const [ni] = await listMetalPricingLines(tenant, { contractId: id, kind: 'final' });
     const provenance = await getProvenance(tenant, 'pricing_line', ni?.id ?? '', 'quantityKg');
-    expect(provenance?.latest.formula).toBe('DMT × metal% × payable%');
+    expect(provenance?.latest.formula).toBe('DMT × metal%');
   });
 
   it('AC2 the exposure view shows min and max from the tolerance %', async () => {
@@ -110,9 +111,9 @@ describe('exposure and valuation by quantity basis', () => {
     });
     const { exposure } = await listHedgingLineRows(tenant, { contractId: id });
     expect(exposure.find((e) => e.metal === 'Nickel')).toMatchObject({
-      expectedKg: '319500.00000',
-      minKg: '287550.00000',
-      maxKg: '351450.00000',
+      expectedKg: '355000.00000',
+      minKg: '319500.00000',
+      maxKg: '390500.00000',
     });
   });
 
@@ -132,5 +133,56 @@ describe('exposure and valuation by quantity basis', () => {
     const id = await make({ quantity: '1000' });
     // 1,000 mt x 0.54 x 40 % = 216 mt Ni, 21.6 mt Co: payable 90 / 50 % is not applied.
     expect(await kgOf(id)).toEqual({ ni: '216000.00000', co: '21600.00000' });
+  });
+
+  it('B-AC3: the Co provenance formula is contained Ni x (metal% / Ni%), without payable %', async () => {
+    const id = await make({
+      quantity: '355',
+      quantityBasis: 'contained_metal',
+      quantityBasisElement: 'Ni',
+    });
+    const co = (await listMetalPricingLines(tenant, { contractId: id })).find(
+      (l) => l.metal === 'Cobalt'
+    );
+    expect(co?.quantityKg).toBe('35500.00000');
+    const provenance = await getProvenance(tenant, 'pricing_line', co?.id ?? '', 'quantityKg');
+    expect(provenance?.latest.formula).toBe('contained Ni × (metal% ÷ Ni%)');
+    expect((provenance?.latest.inputs ?? []).map((i) => i.name)).not.toContain('payable%');
+  });
+
+  it('B-AC5: stale payable-applied quantities are recalculated on the next save, through reversal lines', async () => {
+    const id = await make({
+      quantity: '355',
+      quantityBasis: 'contained_metal',
+      quantityBasisElement: 'Ni',
+    });
+    // Put back what the old rule stored: Co at 35,500 x 46 % = 16,330 kg (the KNOWN-line freeze is
+    // bypassed only here, to build the old data).
+    await db.execute('ALTER TABLE metal_hedging_lines DISABLE TRIGGER USER');
+    await db.execute(
+      `UPDATE metal_hedging_lines SET quantity_kg = quantity_kg * 16330 / 35500
+        WHERE pricing_line_id IN (SELECT id FROM pricing_lines WHERE contract_id = $1 AND metal = 'Cobalt')`,
+      [id]
+    );
+    await db.execute('ALTER TABLE metal_hedging_lines ENABLE TRIGGER USER');
+    await db.execute(
+      "UPDATE pricing_lines SET quantity_kg = 16330 WHERE contract_id = $1 AND metal = 'Cobalt'",
+      [id]
+    );
+    expect((await kgOf(id)).co).toMatch(/^1632\d\.|^16330\./);
+    await hedgeContract(tenant, id);
+    const co = (await listMetalPricingLines(tenant, { contractId: id })).find(
+      (l) => l.metal === 'Cobalt'
+    );
+    expect(co?.quantityKg).toBe('35500.00000');
+    const lines = await hedgingLinesFor(tenant, co?.id ?? '');
+    expect(lines.some((l) => l.isReversal)).toBe(true);
+    const active = lines.filter((l) => !l.isReversal && !l.reversed);
+    expect(
+      toDecimalString(
+        active.reduce((t, l) => add(t, amount(l.quantityKg)), amount('0')),
+        5
+      )
+    ).toBe('35500.00000');
   });
 });
