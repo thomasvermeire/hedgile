@@ -4,9 +4,15 @@ import { ReceiptChecks } from '../checks/ReceiptChecks';
 import { SpecCheck } from '../checks/SpecCheck';
 import { ThreeWayMatch } from '../checks/ThreeWayMatch';
 import { WithChecks, type ChecksState } from '../checks/useContractChecks';
-import { hedgingTotals } from '../hedging/lines';
+import type { MetalPricingLine } from '../hedging/lines';
 import { DEFAULT_QUANTITY_DECIMALS } from '../hedging/display-quantity';
-import { HedgingLinesTable, PricingLinesTable } from '../hedging/LineTables';
+import { quoteDaysOf } from '../hedging/line-tabs';
+import {
+  ContractHedgingLines,
+  DEFAULT_PRICE_DECIMALS,
+  PricingLinesTable,
+  type OpenContractTab,
+} from '../hedging/LineTables';
 import { hedgingUrl } from '../hedging/views';
 import { invoiceKindLabels } from '../invoices/invoices';
 import { ReviewCard, StaticLine } from '../laimon/ReviewLine';
@@ -16,6 +22,7 @@ import { DocumentViewer } from '../ui/DocumentViewer';
 import { PostingDates } from '../ui/PostingDates';
 import { ProvenanceValue } from '../ui/ProvenanceValue';
 import { chargeBasisText } from './charges';
+import { qpRuleText } from './contracts';
 import type { ContractOverview } from './overview';
 import { formatDate } from '../ui/format';
 import { describeHedgingChange } from './changes';
@@ -439,26 +446,48 @@ export function InvoicesTab({ o, checks }: { o: ContractOverview; checks: Checks
   );
 }
 
-export function PricingTab({ o }: { o: ContractOverview }) {
+/** The QP rule of a pricing line in words, from the contract's stored pricing condition. */
+function ruleTextOf(o: ContractOverview) {
+  const terms = new Map(o.pricingLines.map((p) => [p.id, p]));
+  return (line: MetalPricingLine) => {
+    const t = terms.get(line.id);
+    return t ? qpRuleText(t) : undefined;
+  };
+}
+
+export function PricingTab({ o, onOpenTab }: { o: ContractOverview; onOpenTab?: OpenContractTab }) {
   return (
-    <ReviewCard title="Pricing lines" wide>
+    <ReviewCard
+      title="Pricing lines"
+      subtitle="One section per metal: quantities at 100 % contained metal (kg), prices in USD/kg."
+      wide
+    >
       <PricingLinesTable
         lines={o.metalPricingLines}
         priceDecimals={o.priceDecimals}
         quantityDecimals={o.quantityDecimals}
+        ruleText={ruleTextOf(o)}
+        quoteDays={quoteDaysOf(o.hedgingLines)}
+        {...(onOpenTab ? { onOpenTab } : {})}
         itemLabel={(id) => String(o.contract.items.find((i) => i.id === id)?.lineNo ?? '')}
       />
     </ReviewCard>
   );
 }
 
-export function HedgingTab({ o }: { o: ContractOverview }) {
+export function HedgingTab({ o, onOpenTab }: { o: ContractOverview; onOpenTab?: OpenContractTab }) {
   return (
-    <ReviewCard title="Hedging lines" wide>
-      <HedgingLinesTable
+    <ReviewCard
+      title="Hedging lines"
+      subtitle="Final pricing lines only, one line per quote day. Open a subtotal to see its lines."
+      wide
+    >
+      <ContractHedgingLines
         lines={o.hedgingLines}
-        totals={hedgingTotals(o.hedgingLines)}
+        pricingLines={o.metalPricingLines}
+        priceDecimals={o.priceDecimals ?? DEFAULT_PRICE_DECIMALS}
         quantityDecimals={o.quantityDecimals ?? DEFAULT_QUANTITY_DECIMALS}
+        {...(onOpenTab ? { onOpenTab } : {})}
       />
       <p>
         <Link to={hedgingUrl({ contractId: o.contract.id })}>Open in Hedging</Link>

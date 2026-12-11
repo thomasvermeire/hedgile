@@ -1884,6 +1884,193 @@ a.topbar__user:hover {
   border-bottom-style: dashed;
 }
 
+/* Contract line tabs (Pricing lines per metal, Hedging lines with Fixed / Not yet fixed subtotals) */
+.rv-card--wide,
+.rv-card--wide .rv-card__body,
+.record-page [role='tabpanel'] {
+  min-width: 0;
+}
+.line-tab__section {
+  min-width: 0;
+  margin-bottom: 24px;
+}
+.line-tab__section:last-child {
+  margin-bottom: 8px;
+}
+.line-tab__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 10px;
+}
+.line-tab__head h4 {
+  margin: 0;
+  font-size: 16px;
+}
+.line-tab__meta {
+  font-size: 13px;
+  color: var(--muted);
+}
+.line-tab__from {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+.line-tab__scroll {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.line-tab__table {
+  width: 100%;
+  min-width: 920px;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.line-tab__table--hedging {
+  min-width: 720px;
+}
+.line-tab__table th,
+.line-tab__table td {
+  padding: 10px 12px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid #eef0f3;
+}
+.line-tab__table thead th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--bg);
+  vertical-align: bottom;
+  border-bottom-color: var(--border);
+}
+.line-tab__table tbody th {
+  font-weight: 400;
+}
+.line-tab__table .line-tab__num {
+  text-align: right;
+  white-space: nowrap;
+}
+.line-tab__date,
+.line-tab__nowrap,
+.line-tab__dates {
+  white-space: nowrap;
+}
+.line-tab__dates .posting-dates {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 2px;
+  white-space: nowrap;
+}
+.line-tab__table .badge {
+  position: static;
+  white-space: nowrap;
+}
+.line-tab__table .badge--backtrading {
+  margin: 4px 0 0;
+}
+.line-tab__sub {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+span.line-tab__sub {
+  margin-left: 4px;
+}
+.line-tab__chip {
+  display: inline-block;
+  position: static;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+  background: #eef0f3;
+  color: #3b4250;
+}
+.line-tab__chip--estimated,
+.line-tab__chip--open {
+  background: #fbf0d9;
+  color: var(--last-known);
+}
+.line-tab__chip--fixed {
+  background: #e2f3ea;
+  color: var(--known);
+}
+.line-tab__chip--provisional {
+  background: #efeafc;
+  color: #5b3fa8;
+}
+.line-tab__chip--final {
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+}
+.line-tab__source {
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.line-tab__source--calculated {
+  color: var(--known);
+}
+.line-tab__source--indicative,
+.line-tab__source--last-known {
+  color: var(--last-known);
+}
+.line-tab__subtotal th,
+.line-tab__subtotal td {
+  vertical-align: middle;
+  background: var(--bg);
+  font-weight: 600;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.line-tab__total th,
+.line-tab__total td {
+  vertical-align: middle;
+  font-weight: 700;
+  border-top: 1px solid var(--border);
+  border-bottom: 0;
+}
+.line-tab__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.line-tab__toggle:disabled {
+  color: var(--muted);
+  cursor: default;
+  opacity: 0.6;
+}
+.line-tab__chevron {
+  flex: none;
+  transition: transform 0.15s;
+}
+.line-tab__toggle[aria-expanded='true'] .line-tab__chevron {
+  transform: rotate(90deg);
+}
+.line-tab__index {
+  padding-left: 34px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
 /* Settings > Access and Recent changes */
 .access-table {
   width: 100%;

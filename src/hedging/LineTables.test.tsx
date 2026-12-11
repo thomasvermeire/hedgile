@@ -55,7 +55,7 @@ const show = (decimals?: number) =>
 describe('Pricing lines table', () => {
   it('S-AC6: has no Payable % column', () => {
     show();
-    const table = screen.getByRole('table', { name: 'Pricing lines' });
+    const table = screen.getByRole('table', { name: /^Pricing lines/ });
     const heads = within(table)
       .getAllByRole('columnheader')
       .map((h) => h.textContent);
@@ -65,8 +65,9 @@ describe('Pricing lines table', () => {
 
   it('S-AC4: quantity is shown in kg and the price column is USD/kg', () => {
     show();
-    const table = screen.getByRole('table', { name: 'Pricing lines' });
-    expect(table.textContent).toContain('35,500.000 kg');
+    const table = screen.getByRole('table', { name: /^Pricing lines/ });
+    expect(table.textContent).toContain('35,500.000');
+    expect(within(table).getByRole('columnheader', { name: 'Contained metal (kg)' })).toBeTruthy();
     expect(within(table).getByRole('columnheader', { name: 'Price (USD/kg)' })).toBeTruthy();
   });
 
@@ -101,17 +102,20 @@ describe('Pricing lines table: quantity decimals', () => {
         <PricingLinesTable lines={[nickel, line]} />
       </MemoryRouter>
     );
-    const text = screen.getByRole('table', { name: 'Pricing lines' }).textContent ?? '';
-    expect(text).toContain('355,000.000 kg');
-    expect(text).toContain('35,500.000 kg');
+    const text = screen
+      .getAllByRole('table', { name: /^Pricing lines/ })
+      .map((t) => t.textContent)
+      .join('|');
+    expect(text).toContain('355,000.000');
+    expect(text).toContain('35,500.000');
     cleanup();
     render(
       <MemoryRouter>
         <PricingLinesTable lines={[nickel, line]} quantityDecimals={1} />
       </MemoryRouter>
     );
-    expect(screen.getByRole('table', { name: 'Pricing lines' }).textContent).toContain(
-      '355,000.0 kg'
+    expect(screen.getByRole('table', { name: 'Pricing lines Nickel' }).textContent).toContain(
+      '355,000.0'
     );
   });
 });
