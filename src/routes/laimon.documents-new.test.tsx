@@ -6,9 +6,11 @@ import NewDocument, {
   documentSentence,
   formatSize,
   whenText,
+  type DocumentsData,
+  type DraftedDocument,
   type WaitingDocument,
 } from './laimon.documents-new';
-import type { DocumentStatus } from '../laimon/document-state';
+import { POLL_MS, type DocumentStatus } from '../laimon/document-state';
 
 afterEach(() => {
   cleanup();
@@ -35,13 +37,32 @@ const waiting: WaitingDocument[] = [
   },
 ];
 
-function renderPage(documents: WaitingDocument[] = []) {
+/** The page with a loader answering `data` (a list of waiting documents, or a function asked on every load). */
+function renderPage(data: WaitingDocument[] | (() => DocumentsData) = []) {
+  const loader = typeof data === 'function' ? data : () => ({ documents: data });
   const router = createMemoryRouter(
-    [{ path: '/laimon/documents/new', Component: NewDocument, loader: () => ({ documents }) }],
+    [
+      { path: '/laimon/documents/new', Component: NewDocument, loader },
+      { path: '/laimon/drafts/:draftId', Component: () => <h1>Draft page</h1> },
+    ],
     { initialEntries: ['/laimon/documents/new'] }
   );
   render(<RouterProvider router={router} />);
+  return router;
 }
+
+const drafted = (id: string, more: Partial<DraftedDocument> = {}): DraftedDocument => ({
+  id,
+  filename: '1_Glencore_Sales_Contract_P118317_SPECIMEN.pdf',
+  size: 100,
+  uploadedBy: 'Me',
+  uploadedByYou: true,
+  uploadedAt: new Date(Date.now() - 3 * 3600000).toISOString(),
+  kind: 'purchase_contract',
+  kindLabel: 'Purchase contract (from the vendor)',
+  hasFile: true,
+  ...more,
+});
 
 const input = async () => (await screen.findByLabelText(/Drop a PDF here/)) as HTMLInputElement;
 const zone = async () => (await input()).closest('label') as HTMLElement;
@@ -309,5 +330,57 @@ describe('the New document page', () => {
     expect(formatSize(12)).toBe('12 B');
     expect(formatSize(3 * 1024 * 1024)).toBe('3.0 MB');
     expect(whenText(new Date().toISOString())).toBe('just now');
+  });
+
+  it('drafted list: each read document has an Open draft button to its draft page', async () => {
+    const router = renderPage(() => ({
+      documents: [],
+      drafted: [drafted('drf_0a13'), drafted('drf_chat', { filename: 'chat.pdf', hasFile: false })],
+    }));
+    expect(await screen.findByText('Drafted, ready to check')).toBeTruthy();
+    expect(
+      screen.getByText(
+        /Purchase contract \(from the vendor\) · drf_0a13 · uploaded by you, 3 h ago/
+      )
+    ).toBeTruthy();
+    expect(screen.getByText(/drf_chat · PDF to attach/)).toBeTruthy();
+    const open = screen.getByRole('link', {
+      name: 'Open draft 1_Glencore_Sales_Contract_P118317_SPECIMEN.pdf',
+    });
+    expect(open.getAttribute('href')).toBe('/laimon/drafts/drf_0a13');
+    fireEvent.click(open);
+    expect(await screen.findByRole('heading', { name: 'Draft page' })).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/laimon/drafts/drf_0a13');
+  });
+
+  it('drafted list: hidden when nothing is drafted', async () => {
+    renderPage(waiting);
+    expect(await screen.findByText('Waiting for Claude')).toBeTruthy();
+    expect(screen.queryByText('Drafted, ready to check')).toBeNull();
+    expect(screen.queryByRole('link', { name: /Open draft/ })).toBeNull();
+  });
+
+  it('while a document waits, the page loads again by itself and when the tab gets focus, and stops when none waits', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let calls = 0;
+      renderPage(() => {
+        calls += 1;
+        return calls < 3
+          ? { documents: waiting, drafted: [] }
+          : { documents: [], drafted: [drafted('drf_aaa')] };
+      });
+      expect(await screen.findByText('Waiting for Claude')).toBeTruthy();
+      expect(calls).toBe(1);
+      fireEvent.focus(window);
+      await waitFor(() => expect(calls).toBe(2));
+      await vi.advanceTimersByTimeAsync(POLL_MS);
+      await waitFor(() => expect(calls).toBe(3));
+      expect(await screen.findByRole('link', { name: /Open draft/ })).toBeTruthy();
+      await vi.advanceTimersByTimeAsync(POLL_MS * 3);
+      expect(calls).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

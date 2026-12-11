@@ -161,3 +161,73 @@ describe('GET /api/laimon/documents/:id', () => {
     expect((await status('drf_nope')).status).toBe(404);
   });
 });
+
+interface ListAnswer {
+  documents: { id: string }[];
+  drafted: {
+    id: string;
+    kind: string;
+    kindLabel: string;
+    hasFile: boolean;
+    uploadedByYou: boolean;
+  }[];
+}
+
+async function lists(cookie = s.cookie): Promise<ListAnswer> {
+  const res = await call(s.t.app, s.t.env, 'GET', '/api/laimon/documents', { cookie });
+  expect(res.status).toBe(200);
+  return (await res.json()) as ListAnswer;
+}
+
+describe('GET /api/laimon/documents: drafted, ready to check', () => {
+  it('a document Claude read moves from waiting to drafted, with its kind, and leaves once confirmed or discarded', async () => {
+    const first = await upload();
+    const second = await upload();
+    expect((await lists()).documents.map((d) => d.id).sort()).toEqual([first, second].sort());
+    expect((await lists()).drafted).toEqual([]);
+
+    await claudeReads(first);
+    const after = await lists();
+    expect(after.documents.map((d) => d.id)).toEqual([second]);
+    expect(after.drafted).toHaveLength(1);
+    expect(after.drafted[0]).toMatchObject({
+      id: first,
+      kind: KIND,
+      kindLabel: 'Purchase contract (from the vendor)',
+      hasFile: true,
+      uploadedByYou: true,
+    });
+
+    await claudeReads(second);
+    await s.t.db.execute(
+      `UPDATE extraction_drafts SET status = 'confirmed', object_id = 'con_9' WHERE id = $1`,
+      [first]
+    );
+    await call(s.t.app, s.t.env, 'POST', `/api/laimon/drafts/${second}/discard`, {
+      cookie: s.cookie,
+    });
+    expect(await lists()).toEqual({ documents: [], drafted: [] });
+  });
+
+  it('a draft from a PDF pasted in the chat is listed as drafted without a file', async () => {
+    const done = await h.callTool(ann, 'create_document_draft', {
+      kind: KIND,
+      fileName: 'chat.pdf',
+      fields: reading(),
+    });
+    expect(done.isError, done.text).toBe(false);
+    const { drafted } = await lists();
+    expect(drafted).toHaveLength(1);
+    expect(drafted[0]).toMatchObject({ kind: KIND, hasFile: false });
+  });
+
+  it('another organisation does not see the drafted documents', async () => {
+    await claudeReads(await upload());
+    await h.addUser({ orgId: 'org_rival', orgName: 'Rival', sub: 'bob', email: 'b@r.test' });
+    const rival = await s.t.db.first<{ id: string }>(
+      "SELECT user_id AS id FROM memberships WHERE organisation_id = 'org_rival'"
+    );
+    const cookieB = await signedInCookie(s.t.env, rival!.id, 'org_rival');
+    expect(await lists(cookieB)).toEqual({ documents: [], drafted: [] });
+  });
+});

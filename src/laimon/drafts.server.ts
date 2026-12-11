@@ -436,6 +436,28 @@ export interface UploadedDocument {
 const DOCUMENT_COLUMNS = `d.id, d.filename, d.size, d.status, d.kind, d.r2_key AS "r2Key",
   COALESCE(u.name, u.email) AS "uploadedBy", d.user_id AS "userId", d.created_at AS "uploadedAt"`;
 
+/** How many read drafts the New document page lists under "Drafted, ready to check". */
+export const DRAFTED_LIMIT = 20;
+
+/**
+ * The documents that were read into a draft (by Claude or Laimon) and still wait for a person to check and
+ * confirm them, newest first: the New document page links each to its draft page. Unread documents and
+ * confirmed or discarded drafts are left out.
+ */
+export async function listDraftedDocuments(
+  tenant: Tenant,
+  limit: number = DRAFTED_LIMIT
+): Promise<UploadedDocument[]> {
+  return tenant.db.query<UploadedDocument>(
+    `SELECT ${DOCUMENT_COLUMNS}
+       FROM extraction_drafts d LEFT JOIN users u ON u.id = d.user_id
+      WHERE d.organisation_id = $1 AND d.kind <> $2 AND d.status = 'draft'
+      ORDER BY d.created_at DESC, d.id
+      LIMIT $3`,
+    [tenant.organisationId, UNREAD_KIND, limit]
+  );
+}
+
 /**
  * The person uploads a PDF once, in Hedgile: it is stored and waits, unread, for Claude to fetch it through
  * the connector and draft it. Any member may upload. Nothing but the file and the draft row is written.

@@ -103,6 +103,7 @@ import {
   getDraft,
   getDocumentStatus,
   discardDraft,
+  listDraftedDocuments,
   readDraftFile,
 } from '../laimon/drafts.server';
 import { ruleOffersFor } from '../reading-rules/offers.server';
@@ -423,6 +424,8 @@ describe('AC6 organisation isolation', () => {
     expect(await getComparison(other, 'drf_h')).toBeNull();
     expect((await getDocumentStatus(hedgile, 'drf_h'))?.readingVersion).toBe(2);
     expect(await getDocumentStatus(other, 'drf_h')).toBeNull();
+    expect((await listDraftedDocuments(hedgile)).map((d) => d.id)).toEqual(['drf_h']);
+    expect(await listDraftedDocuments(other)).toEqual([]);
     await expect(acceptReadingFields(other, 'drf_h', 'all')).rejects.toBeInstanceOf(ReadingError);
     await expect(editDraftFields(other, 'drf_h', { name: 'X' })).rejects.toBeInstanceOf(
       ReadingError

@@ -3128,6 +3128,18 @@ rect.arch-source--feed {
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+.newdoc__count--ready,
+.newdoc__pdf--ready {
+  background: #e3f3ea;
+  color: #1f6b43;
+}
+.newdoc__open {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
 @keyframes newdoc-bob {
   0%,
   100% {
