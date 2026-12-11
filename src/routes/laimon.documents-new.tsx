@@ -1,9 +1,10 @@
-import { Check, Upload } from 'lucide-react';
+import { ArrowRight, Check, Upload } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
 import { Link, useLoaderData, useRevalidator } from 'react-router';
 import { fileProblem } from '../laimon/DraftFileDrop';
 import {
   documentAction,
+  draftUrl,
   isSettled,
   POLL_MS,
   readLine,
@@ -23,8 +24,21 @@ export interface WaitingDocument {
   uploadedAt: string;
 }
 
-export async function loader(): Promise<{ documents: WaitingDocument[] }> {
-  return api.get<{ documents: WaitingDocument[] }>('/laimon/documents');
+/** A document read into a draft (by Claude or Laimon) that still waits to be checked and confirmed. */
+export interface DraftedDocument extends WaitingDocument {
+  kind: string;
+  kindLabel: string;
+  /** False for a draft made from a PDF in the chat: the PDF is attached on the draft page. */
+  hasFile: boolean;
+}
+
+export interface DocumentsData {
+  documents: WaitingDocument[];
+  drafted?: DraftedDocument[];
+}
+
+export async function loader(): Promise<DocumentsData> {
+  return api.get<DocumentsData>('/laimon/documents');
 }
 
 /** The sentence the person pastes into claude.ai (the connector must be on in that chat). */
@@ -74,8 +88,26 @@ export function droppedFile(data: DataTransfer | null): File | undefined {
 
 /** New document: upload a PDF once; Claude fetches it through the connector and drafts it. */
 export default function NewDocument() {
-  const { documents } = useLoaderData<typeof loader>();
+  const { documents, drafted = [] } = useLoaderData<typeof loader>();
   const revalidator = useRevalidator();
+
+  // While something waits for Claude, load the lists again every few seconds and when the person comes back
+  // to this tab (from claude.ai), so a document Claude has read moves to "Drafted" with its link, no reload.
+  const waiting = documents.length > 0;
+  const { revalidate, state: revalidation } = revalidator;
+  const idle = revalidation === 'idle';
+  useEffect(() => {
+    if (!waiting || !idle) return;
+    const look = () => {
+      if (document.visibilityState !== 'hidden') void revalidate();
+    };
+    const timer = window.setTimeout(look, POLL_MS);
+    window.addEventListener('focus', look);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', look);
+    };
+  }, [waiting, idle, revalidate]);
   const inputId = useId();
   const input = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState<Mode>('idle');
@@ -357,6 +389,40 @@ export default function NewDocument() {
               <span>Open the draft link Claude gives you. The PDF is already attached.</span>
             </li>
           </ol>
+        </section>
+      )}
+
+      {drafted.length > 0 && (
+        <section aria-label="Drafted, ready to check" className="newdoc__waiting">
+          <div className="newdoc__waiting-head">
+            <h2>Drafted, ready to check</h2>
+            <span className="newdoc__count newdoc__count--ready">{drafted.length}</span>
+          </div>
+          <ul className="newdoc__cards">
+            {drafted.map((d) => (
+              <li key={d.id}>
+                <span className="newdoc__pdf newdoc__pdf--ready" aria-hidden="true">
+                  PDF
+                </span>
+                <div>
+                  <span className="newdoc__card-name">{d.filename}</span>
+                  <span className="newdoc__card-meta">
+                    {d.kindLabel} · {d.id}
+                    {d.hasFile ? '' : ' · PDF to attach'} · uploaded by{' '}
+                    {d.uploadedByYou ? 'you' : (d.uploadedBy ?? 'someone')},{' '}
+                    {whenText(d.uploadedAt)}
+                  </span>
+                </div>
+                <Link
+                  className="button button--primary newdoc__open"
+                  to={draftUrl(d.id)}
+                  aria-label={`Open draft ${d.filename}`}
+                >
+                  Open draft <ArrowRight aria-hidden="true" size={16} />
+                </Link>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 

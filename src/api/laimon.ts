@@ -12,6 +12,7 @@ import {
   confirmCompanyDraft,
   createDraft,
   discardDraft,
+  listDraftedDocuments,
   listUnreadDocuments,
   getDocumentStatus,
   uploadDocument,
@@ -297,17 +298,31 @@ api.post('/drafts/:id/accept', async (c) => {
   }
 });
 
-/** The documents uploaded and still waiting for Claude (newest first), for the New document page. */
+/**
+ * For the New document page, newest first: `documents` were uploaded and still wait for Claude; `drafted`
+ * were read into a draft that waits to be checked and confirmed (the page links each to its draft page).
+ */
 api.get('/documents', async (c) => {
-  const documents = await listUnreadDocuments(c.var.tenant);
+  const tenant = c.var.tenant;
+  const [documents, drafted] = await Promise.all([
+    listUnreadDocuments(tenant),
+    listDraftedDocuments(tenant),
+  ]);
+  const row = (d: (typeof documents)[number]) => ({
+    id: d.id,
+    filename: d.filename,
+    size: d.size,
+    uploadedBy: d.uploadedBy,
+    uploadedByYou: d.userId === tenant.userId,
+    uploadedAt: d.uploadedAt,
+  });
   return c.json({
-    documents: documents.map(({ id, filename, size, uploadedBy, userId, uploadedAt }) => ({
-      id,
-      filename,
-      size,
-      uploadedBy,
-      uploadedByYou: userId === c.var.tenant.userId,
-      uploadedAt,
+    documents: documents.map(row),
+    drafted: drafted.map((d) => ({
+      ...row(d),
+      kind: d.kind,
+      kindLabel: extractionKinds[d.kind]?.label ?? d.kind,
+      hasFile: d.r2Key !== null,
     })),
   });
 });
