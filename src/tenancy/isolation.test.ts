@@ -1118,7 +1118,7 @@ describe('AC6 organisation isolation', () => {
 
   it("AC6 metal pricing and hedging lines: another organisation sees and changes none of Hedgile's", async () => {
     const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');
-    const lines = await listMetalPricingLines(hedgile, { contractId });
+    const lines = await listMetalPricingLines(hedgile, { contractId, kind: 'final' });
     expect(lines).toHaveLength(2);
     const id = lines[0]?.id ?? '';
     expect((await hedgingLinesFor(hedgile, id)).length).toBeGreaterThan(0);

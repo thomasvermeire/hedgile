@@ -4,7 +4,8 @@
  * metal of each from the item's quality, and hands them to `generatePricingLines`. Idempotent: a pricing
  * line whose QP and quantity did not change keeps its hedging lines.
  */
-import { qpEventLabels, type QpEvent } from '../contracts/contracts.js';
+import { type QpEvent } from '../contracts/contracts.js';
+import { bestEventDate } from './event-date.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import { createLogger } from '../utils/logger.js';
 import { add, amount, div, sub, toDecimalString } from '../units/decimal.js';
@@ -27,6 +28,7 @@ interface LineRow {
   quantity: string;
   unit: Unit;
   qpEvent: QpEvent | null;
+  qpRule: string;
   basis: QuantityBasis | null;
   basisElement: string | null;
   payablePct: string;
@@ -45,9 +47,10 @@ const fraction = (percent: string) => div(amount(percent), amount('100'));
  * contract's delivery date (its start date when it has none). Contained metal = quantity x (1 - H2O%) x
  * metal% from the item's quality (the payable % is not applied here). When the item has lots, each lot
  * keeps its own lines with the metal kg of its analysis, and what no lot holds yet stays without a lot.
- * Only FINAL pricing lines exist in `pricing_lines` (a provisional condition creates none), so provisional
- * lines never get hedging lines. A line whose QP month follows an event (`qp_event`) counts from that
- * event's date instead and is skipped, not failed, while the date is not recorded on the contract.
+ * Every metal has a final and a provisional pricing line; both get their QP dates and contained metal, only
+ * the final one gets hedging lines (`generatePricingLines` decides by the line's kind). A line whose QP month
+ * follows an event (`qp_event`) counts from that event's confirmed date, or while it is not recorded from
+ * its best estimate (`bestEventDate`) and is then marked estimated: nothing is skipped for that reason.
  */
 export async function syncHedgingLines(
   tenant: Tenant,
@@ -59,9 +62,11 @@ export async function syncHedgingLines(
     startDate: string;
     deliveryDate: string | null;
     holdingTitleDate: string | null;
+    expectedDeliveryMonth: string | null;
   }>(
     `SELECT start_date AS "startDate", delivery_date AS "deliveryDate",
-            holding_title_date AS "holdingTitleDate" FROM contracts
+            holding_title_date AS "holdingTitleDate",
+            expected_delivery_month AS "expectedDeliveryMonth" FROM contracts
       WHERE organisation_id = $1 AND id = $2`,
     [org, contractId]
   );
@@ -70,28 +75,24 @@ export async function syncHedgingLines(
   const eventDate = contract.deliveryDate ?? contract.startDate;
   const lines = await tenant.db.query<LineRow>(
     `SELECT l.id, l.item_id AS "itemId", l.metal, trim_scale(l.quantity)::text AS quantity, l.unit,
-            l.qp_event AS "qpEvent", i.quantity_basis AS basis,
+            l.qp_event AS "qpEvent", l.qp_rule AS "qpRule", i.quantity_basis AS basis,
             i.quantity_basis_element AS "basisElement", trim_scale(l.payable_pct)::text AS "payablePct"
        FROM pricing_lines l JOIN contract_items i ON i.id = l.item_id
-      WHERE l.organisation_id = $1 AND l.contract_id = $2 ORDER BY i.line_no, l.metal`,
+      WHERE l.organisation_id = $1 AND l.contract_id = $2 ORDER BY i.line_no, l.metal, l.kind`,
     [org, contractId]
   );
   for (const line of lines) {
     try {
       let lineEventDate = eventDate;
-      if (line.qpEvent) {
-        const known =
-          line.qpEvent === 'delivery' ? contract.deliveryDate : contract.holdingTitleDate;
-        if (!known) {
-          result.skipped.push({
-            pricingLineId: line.id,
-            reason: `QP month not known yet: the ${qpEventLabels[line.qpEvent].toLowerCase()} date is not recorded`,
-          });
-          continue;
-        }
-        lineEventDate = known;
+      let estimated = false;
+      // An event-dependent QP of a metal line that is not fixed by the contract: the confirmed event date
+      // when the contract has it, else the best estimate (see event-date.ts); it is never skipped.
+      if (line.qpEvent && line.qpRule !== 'fixed_month') {
+        const best = bestEventDate(line.qpEvent, contract);
+        lineEventDate = best.date;
+        estimated = !best.confirmed;
       }
-      const input = await inputFor(tenant, line, lineEventDate);
+      const input = await inputFor(tenant, line, lineEventDate, estimated);
       if (typeof input === 'string') {
         result.skipped.push({ pricingLineId: line.id, reason: input });
         continue;
@@ -124,7 +125,8 @@ export async function hedgeContract(tenant: Tenant, contractId: string): Promise
 async function inputFor(
   tenant: Tenant,
   line: LineRow,
-  eventDate: string
+  eventDate: string,
+  qpEstimated: boolean
 ): Promise<PricingInput | string> {
   const org = tenant.organisationId;
   const metal = await tenant.db.first<{ symbol: string }>(
@@ -188,6 +190,7 @@ async function inputFor(
     pricingLineId: line.id,
     quantityKgMetal: total,
     eventDate,
+    qpEstimated,
     ...(lots.length > 0
       ? { lots: lots.map((l) => ({ lotId: l.lotId, quantityKgMetal: l.kg })) }
       : {}),

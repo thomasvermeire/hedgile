@@ -36,7 +36,7 @@ export async function listHedgingLineRows(
   tenant: Tenant,
   filter: HedgingFilter = {}
 ): Promise<HedgingOverview> {
-  const every = await listMetalPricingLines(tenant);
+  const every = await listMetalPricingLines(tenant, { kind: 'final' });
   const numbers = await contractNumbers(tenant);
   const pricing = every.filter(
     (p) =>
