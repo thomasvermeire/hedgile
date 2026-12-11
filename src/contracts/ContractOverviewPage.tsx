@@ -412,6 +412,7 @@ function PricingTab({ o }: { o: ContractOverview }) {
   return (
     <PricingLinesTable
       lines={o.metalPricingLines}
+      priceDecimals={o.priceDecimals}
       itemLabel={(id) => String(o.contract.items.find((i) => i.id === id)?.lineNo ?? '')}
     />
   );

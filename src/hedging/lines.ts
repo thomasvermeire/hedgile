@@ -51,7 +51,7 @@ export interface MetalPricingLine {
   qpMonth: string | null;
   qpStart: string | null;
   qpEnd: string | null;
-  /** kg of contained metal: NWW x (1 - H2O%) x metal% (the payable % is applied in the non-metal value). */
+  /** kg of contained metal, 100 %: neither payable % nor provisional % applied (see quantity-basis.ts). */
   quantityKg: string | null;
   payablePct: string;
   currency: string;

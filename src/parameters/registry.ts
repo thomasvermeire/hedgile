@@ -85,6 +85,15 @@ export const parameterDefinitions = {
     schema: tolerancePct,
     default: 10,
   },
+  price_display_decimals: {
+    hint: 'Decimals of the prices on the Pricing lines screen.',
+    label: 'Price decimals on Pricing lines',
+    description:
+      'Prices on the Pricing lines screen are shown with this many decimals (USD/kg). Display only: it changes no calculation and is separate from the rounding rules in Settings > Units of measure.',
+    unit: 'decimals',
+    schema: decimals,
+    default: 5,
+  },
 } as const;
 
 export type ParameterKey = keyof typeof parameterDefinitions;

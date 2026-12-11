@@ -1,26 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { exposureRange, payableMetalKg } from './quantity-basis';
+import { exposureRange, containedMetalKg } from './quantity-basis';
 
 const ta = { waterPct: '0.46', metalBasis: 'NDW' as const };
 
-describe('payable metal by quantity basis', () => {
-  it('AC1 contained metal: 355 mt contained Ni at payable 90 % is 319.5 mt payable', () => {
+describe('contained metal by quantity basis (100 %, no payable %)', () => {
+  it('S-AC2: 355 mt contained Ni is used as is, 355,000 kg (no payable %)', () => {
     expect(
-      payableMetalKg({
+      containedMetalKg({
         quantityKg: '355000',
         basis: 'contained_metal',
         basisElement: 'Ni',
         element: 'Ni',
         metalPct: '0.4',
-        payablePct: '0.9',
         ...ta,
       })
-    ).toBe('319500.00000');
+    ).toBe('355000.00000');
   });
 
-  it('AC1 contained metal: another metal of the item is derived through the typical analysis ratio', () => {
+  it('B-AC1 / B-AC6: 355,000 kg Ni, Ni 40 %, Co 4 % gives 35,500 kg contained Co, no payable %', () => {
     expect(
-      payableMetalKg({
+      containedMetalKg({
         quantityKg: '355000',
         basis: 'contained_metal',
         basisElement: 'Ni',
@@ -28,46 +27,42 @@ describe('payable metal by quantity basis', () => {
         metalPct: '0.04',
         basisElementPct: '0.4',
         basisElementBasis: 'NDW',
-        payablePct: '0.5',
         ...ta,
       })
-    ).toBe('17750.00000');
+    ).toBe('35500.00000');
   });
 
-  it('AC1 wet product: 1,000 mt WMT at 46 % H2O and 40 % Ni (NDW) payable 90 % is 194.4 mt', () => {
+  it('S-AC3: wet basis, 1,000 mt WMT at 46 % H2O and 40 % Ni (NDW) is 216 mt', () => {
     expect(
-      payableMetalKg({
+      containedMetalKg({
         quantityKg: '1000000',
         basis: 'wet_product',
         element: 'Ni',
         metalPct: '0.4',
-        payablePct: '0.9',
         ...ta,
       })
-    ).toBe('194400.00000');
+    ).toBe('216000.00000');
   });
 
-  it('AC1 dry product: 1,000 mt DMT at 40 % Ni payable 90 % is 360 mt, no moisture deduction', () => {
+  it('S-AC3: dry basis, 1,000 mt DMT at 40 % Ni is 400 mt, no moisture deduction', () => {
     expect(
-      payableMetalKg({
+      containedMetalKg({
         quantityKg: '1000000',
         basis: 'dry_product',
         element: 'Ni',
         metalPct: '0.4',
-        payablePct: '0.9',
         ...ta,
       })
-    ).toBe('360000.00000');
+    ).toBe('400000.00000');
   });
 
-  it('AC3 no basis: contained metal as before, the payable % is not applied', () => {
+  it('S-AC1: no basis keeps the old figure', () => {
     expect(
-      payableMetalKg({
+      containedMetalKg({
         quantityKg: '1643518.51852',
         basis: null,
         element: 'Ni',
         metalPct: '0.4',
-        payablePct: '0.7',
         ...ta,
       })
     ).toBe('355000.00000');
