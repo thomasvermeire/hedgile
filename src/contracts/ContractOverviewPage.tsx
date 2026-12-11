@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { chargeBasisText } from './charges';
+import { describeHedgingChange } from './changes';
 import { Form, Link } from 'react-router';
 import { hedgingTotals } from '../hedging/lines';
 import { HedgingLinesTable, PricingLinesTable } from '../hedging/LineTables';
@@ -424,7 +425,39 @@ function HedgingTab({ o }: { o: ContractOverview }) {
       <p>
         <Link to={hedgingUrl({ contractId: o.contract.id })}>Open in Hedging</Link>
       </p>
+      <ChangesCard o={o} />
     </>
+  );
+}
+
+/** The change history of the hedging lines: what each date change did to the QPs and the lines. */
+function ChangesCard({ o }: { o: ContractOverview }) {
+  return (
+    <section aria-label="Changes to hedging lines" data-testid="hedging-changes">
+      <h3>Changes</h3>
+      {o.changes.length === 0 ? (
+        <p className="muted">No QP or hedging line has changed since the lines were created.</p>
+      ) : (
+        <ul>
+          {o.changes.map((c) => (
+            <li key={c.id}>
+              <strong>
+                {c.metal} {c.kind === 'final' ? 'final' : 'provisional'}
+              </strong>{' '}
+              <span className="muted">
+                {c.at.slice(0, 10)}
+                {c.who ? `, ${c.who}` : ''}
+              </span>
+              <ul>
+                {describeHedgingChange(c).map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

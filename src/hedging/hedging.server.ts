@@ -239,6 +239,9 @@ function ownQp(row: PricingRow, eventDate: string): { rule: QpRule; params: QpPa
 interface Part {
   lotId: string | null;
   quantityKg: string;
+  /** The date of the lot's delivery when its QP follows it; none for the rest and for fixed QPs. */
+  eventDate?: string;
+  deliveryId?: string;
 }
 
 /** The quantity per lot, and what no lot holds (yet) without a lot: lines are kept per lot. */
@@ -250,6 +253,8 @@ function partsOf(input: ParsedPricingInput): Part[] {
   const parts: Part[] = input.lots.map((l) => ({
     lotId: l.lotId,
     quantityKg: toDecimalString(amount(l.quantityKgMetal), 5),
+    ...(l.eventDate ? { eventDate: l.eventDate } : {}),
+    ...(l.deliveryId ? { deliveryId: l.deliveryId } : {}),
   }));
   const inLots = input.lots.reduce((sum, l) => add(sum, amount(l.quantityKgMetal)), amount('0'));
   const rest = sub(total, inLots);
@@ -416,72 +421,264 @@ interface Plan {
   statements: Statement[];
 }
 
+/** One share of the metal with the QP it counts from: a lot (its delivery's date) or the rest. */
+interface PlannedPart {
+  part: Part;
+  qp: ResolvedQp;
+  /** The event date is not confirmed: the part's lines are never Fixed. */
+  estimated: boolean;
+  /** The part's own event date was confirmed (a delivery's actual date). */
+  confirmed: boolean;
+  days: string[];
+  /** What was published for each quote day, before the estimate rule (decides what the report shows). */
+  raw: QuotePrice[];
+  prices: QuotePrice[];
+  lines: PlannedLine[];
+}
+
+interface PlannedWithMeta extends PlannedLine {
+  dayCount: number;
+  ordinal: number;
+  part: PlannedPart;
+  rawStatus: QuotePrice['status'];
+}
+
+const lineKey = (l: { lotId: string | null; quoteDay: string; quantityKg: string }) =>
+  `${l.lotId ?? ''}|${l.quoteDay}|${toDecimalString(amount(l.quantityKg), 5)}`;
+
+function kgByMonth(lines: ReadonlyArray<{ quoteDay: string; quantityKg: string }>) {
+  const sums = new Map<string, ReturnType<typeof amount>>();
+  for (const l of lines) {
+    const month = l.quoteDay.slice(0, 7);
+    sums.set(month, add(sums.get(month) ?? amount('0'), amount(l.quantityKg)));
+  }
+  return Object.fromEntries(
+    [...sums.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([m, v]) => [m, toDecimalString(v, 5)])
+  );
+}
+
+const MOVED_LISTED = 40;
+
 /** Everything one pricing line needs: reversals of what it replaces, new hedging lines, provenance, audit. */
 async function planFinalQp(
   tenant: Tenant,
   row: PricingRow,
   input: ParsedPricingInput,
   postingDate: string,
-  qp: ResolvedQp
+  terms: { rule: QpRule; params: QpParams },
+  today: string
 ): Promise<Plan> {
-  const { days } = await quoteDaysOf(tenant, row.referenceId, qp);
-  const estimated = input.qpEstimated;
-  const prices = (await priceQuoteDays(tenant, row.referenceId, days)).map((p) =>
-    withEstimate(p, estimated)
-  );
-  const parts = partsOf(input);
-  const planned: PlannedLine[] = parts.flatMap((part) =>
-    planHedgingLines(part.quantityKg, days, prices).map((line) => ({ ...line, lotId: part.lotId }))
-  );
-  const active = (await hedgingLinesFor(tenant, row.id)).filter(isActive);
-  if (active.length > 0 && signature(active) === signature(planned)) {
-    if (row.qpEstimated === estimated) {
-      return { pricingLineId: row.id, unchanged: true, statements: [] };
+  const resolved = new Map<string, { qp: ResolvedQp; days: string[]; raw: QuotePrice[] }>();
+  const parts: PlannedPart[] = [];
+  for (const part of partsOf(input)) {
+    const eventDate = part.eventDate ?? terms.params.eventDate ?? input.eventDate;
+    let r = resolved.get(eventDate);
+    if (!r) {
+      const qp = resolveQp(terms.rule, { ...terms.params, eventDate });
+      const { days } = await quoteDaysOf(tenant, row.referenceId, qp);
+      r = { qp, days, raw: await priceQuoteDays(tenant, row.referenceId, days) };
+      resolved.set(eventDate, r);
     }
-    // Same lines, but the QP went from estimated to confirmed (or back): their Fixed status follows. Lines
-    // that are not KNOWN are updated in place; when a KNOWN line would have to change it is replaced below.
-    const byKey = new Map(planned.map((l) => [`${l.lotId ?? ''}|${l.quoteDay}`, l]));
-    const diffs = active.flatMap((l) => {
-      const next = byKey.get(`${l.lotId ?? ''}|${l.quoteDay}`);
-      return next && (next.status !== l.status || next.price !== l.price)
-        ? [{ line: l, next }]
-        : [];
+    // A lot's share follows its delivery's actual date: confirmed, so it can be Fixed. The rest follows
+    // the contract's date, confirmed or an estimate.
+    const confirmed = part.eventDate !== undefined || (input.eventDriven && !input.qpEstimated);
+    const estimated = part.eventDate !== undefined ? false : input.qpEstimated;
+    const prices = r.raw.map((p) => withEstimate(p, estimated));
+    parts.push({
+      part,
+      qp: r.qp,
+      estimated,
+      confirmed,
+      days: r.days,
+      raw: r.raw,
+      prices,
+      lines: planHedgingLines(part.quantityKg, r.days, prices).map((line) => ({
+        ...line,
+        lotId: part.lotId,
+      })),
     });
-    if (diffs.every((d) => d.line.status !== 'KNOWN')) {
-      const inPlace: Statement[] = [];
-      for (const { line, next } of diffs) {
-        inPlace.push(
-          sql(
-            `UPDATE metal_hedging_lines SET price = $1, price_status = $2, price_date = $3
-              WHERE organisation_id = $4 AND id = $5`,
-            next.price,
-            next.status,
-            next.priceDate,
-            tenant.organisationId,
-            line.id
-          )
-        );
-        if (next.price !== null) {
-          inPlace.push(
-            provenanceStatement(tenant, {
-              objectType: 'metal_hedging_line',
-              objectId: line.id,
-              field: 'price',
-              value: usdPerKg(next.price),
-              trigger: 'market',
-              mode: 'automatic',
-              formula: 'price published for the quote day, else the last known price before it',
-              inputs: [
-                { name: 'quote day', value: line.quoteDay },
-                { name: 'price date', value: next.priceDate ?? '' },
-                { name: 'status', value: PRICE_STATUS_LABELS[next.status] },
-                { name: 'reference', value: row.referenceName, source: row.market },
-              ],
-            })
-          );
-        }
+  }
+  const planned: PlannedWithMeta[] = parts.flatMap((p) =>
+    p.lines.map((line, i) => ({
+      ...line,
+      dayCount: p.days.length,
+      ordinal: (i % p.days.length) + 1,
+      part: p,
+      rawStatus: (p.raw[i % p.days.length] as QuotePrice).status,
+    }))
+  );
+  const estimated = parts.some((p) => p.estimated);
+  const main = parts.find((p) => p.part.lotId === null) ?? (parts[0] as PlannedPart);
+  const qpStart = parts.map((p) => p.qp.start).sort()[0] as string;
+  const qpEnd = parts
+    .map((p) => p.qp.end)
+    .sort()
+    .reverse()[0] as string;
+  const active = (await hedgingLinesFor(tenant, row.id)).filter(isActive);
+  const diffMode = input.eventDriven;
+
+  // What stays, what leaves, what is new. Event-driven lines are compared line by line (a delivery that
+  // moves leaves the other deliveries' lines alone); the others are kept or replaced as a whole.
+  const plannedKeys = new Map(planned.map((l) => [lineKey(l), l]));
+  const activeKeys = new Map(active.map((l) => [lineKey(l), l]));
+  const wholeSame = active.length > 0 && signature(active) === signature(planned);
+  const keptKeys = new Set<string>(
+    diffMode
+      ? [...activeKeys.keys()].filter((k) => plannedKeys.has(k))
+      : wholeSame
+        ? [...activeKeys.keys()]
+        : []
+  );
+  const removed = active.filter((l) => !keptKeys.has(lineKey(l)));
+  let added = planned.filter((l) => !keptKeys.has(lineKey(l)));
+  const estimatedChanged = row.qpEstimated !== estimated;
+  const inPlace: Array<{ line: HedgingLine; next: PlannedWithMeta }> = [];
+  if (estimatedChanged) {
+    for (const k of keptKeys) {
+      const line = activeKeys.get(k) as HedgingLine;
+      const next = plannedKeys.get(k) as PlannedWithMeta;
+      if (next.status === line.status && next.price === line.price) continue;
+      if (line.status === 'KNOWN') {
+        // A KNOWN line is never edited: it is replaced.
+        keptKeys.delete(k);
+        removed.push(line);
+        added.push(next);
+      } else inPlace.push({ line, next });
+    }
+  }
+  if (active.length > 0 && removed.length === 0 && added.length === 0 && !estimatedChanged) {
+    return { pricingLineId: row.id, unchanged: true, statements: [] };
+  }
+  added = planned.filter((l) => !keptKeys.has(lineKey(l)));
+
+  // Does the change really affect the hedge? A legacy change (not event-driven) always does. For an event
+  // change: a line was Fixed or would be (the old or the new QP covers published prices), or the date was
+  // confirmed after the QP had started. Otherwise only exposure moves between months nothing is fixed in:
+  // the old lines are replaced in place (no reversal pair on the hedging report), the change history keeps it.
+  let reported = !diffMode;
+  let reportedBecause = 'not an event change';
+  if (diffMode && active.length > 0) {
+    const removedPublished =
+      removed.some((l) => l.status === 'KNOWN') ||
+      (
+        await priceQuoteDays(tenant, row.referenceId, [...new Set(removed.map((l) => l.quoteDay))])
+      ).some((p) => p.status === 'KNOWN');
+    if (removedPublished || added.some((l) => l.rawStatus === 'KNOWN')) {
+      reported = true;
+      reportedBecause = 'the old or new QP has published prices';
+    } else if (added.some((l) => l.part.confirmed && l.part.qp.start <= today)) {
+      reported = true;
+      reportedBecause = 'the date was confirmed after the QP had started';
+    } else reportedBecause = 'no published prices: logged only';
+  }
+
+  const history: Statement[] = [];
+  if (active.length > 0) {
+    const deliveries = new Map<
+      string,
+      {
+        deliveryId: string | null;
+        eventDate: string;
+        qpMonth: string;
+        quantityKg: ReturnType<typeof amount>;
       }
-      inPlace.push(
+    >();
+    for (const p of parts) {
+      if (!p.part.deliveryId) continue;
+      const key = `${p.part.deliveryId}|${p.qp.start}`;
+      const entry = deliveries.get(key) ?? {
+        deliveryId: p.part.deliveryId,
+        eventDate: p.part.eventDate ?? '',
+        qpMonth: p.qp.month,
+        quantityKg: amount('0'),
+      };
+      entry.quantityKg = add(entry.quantityKg, amount(p.part.quantityKg));
+      deliveries.set(key, entry);
+    }
+    const brief = (l: { quoteDay: string; lotId: string | null; quantityKg: string }) => ({
+      quoteDay: l.quoteDay,
+      lotId: l.lotId,
+      quantityKg: l.quantityKg,
+    });
+    history.push(
+      auditStatement({
+        organisationId: tenant.organisationId,
+        userId: tenant.userId,
+        action: 'contract.hedging_rebuilt',
+        objectType: 'contract',
+        objectId: row.contractId,
+        details: {
+          pricingLineId: row.id,
+          itemId: row.itemId,
+          metal: row.metal,
+          kind: 'final',
+          oldQp: { start: row.qpStart, end: row.qpEnd, estimated: row.qpEstimated },
+          newQp: { start: qpStart, end: qpEnd, month: main.qp.month, estimated },
+          linesKept: keptKeys.size,
+          linesRemoved: removed.length,
+          linesAdded: added.length,
+          removedLines: removed.slice(0, MOVED_LISTED).map(brief),
+          addedLines: added.slice(0, MOVED_LISTED).map(brief),
+          quantityBefore: kgByMonth(active),
+          quantityAfter: kgByMonth(planned),
+          deliveries: [...deliveries.values()].map((d) => ({
+            ...d,
+            quantityKg: toDecimalString(d.quantityKg, 5),
+          })),
+          onHedgingReport: reported,
+          reportedBecause,
+        },
+      })
+    );
+  }
+
+  const updateInPlace = (): Statement[] => {
+    const out: Statement[] = [];
+    for (const { line, next } of inPlace) {
+      out.push(
+        sql(
+          `UPDATE metal_hedging_lines SET price = $1, price_status = $2, price_date = $3
+            WHERE organisation_id = $4 AND id = $5`,
+          next.price,
+          next.status,
+          next.priceDate,
+          tenant.organisationId,
+          line.id
+        )
+      );
+      if (next.price !== null) {
+        out.push(
+          provenanceStatement(tenant, {
+            objectType: 'metal_hedging_line',
+            objectId: line.id,
+            field: 'price',
+            value: usdPerKg(next.price),
+            trigger: 'market',
+            mode: 'automatic',
+            formula: 'price published for the quote day, else the last known price before it',
+            inputs: [
+              { name: 'quote day', value: line.quoteDay },
+              { name: 'price date', value: next.priceDate ?? '' },
+              { name: 'status', value: PRICE_STATUS_LABELS[next.status] },
+              { name: 'reference', value: row.referenceName, source: row.market },
+            ],
+          })
+        );
+      }
+    }
+    return out;
+  };
+
+  if (active.length > 0 && removed.length === 0 && added.length === 0) {
+    // Same lines, but the QP went from estimated to confirmed (or back): their Fixed status follows, the
+    // lines that are not KNOWN are updated in place.
+    return {
+      pricingLineId: row.id,
+      unchanged: false,
+      statements: [
+        ...updateInPlace(),
         sql(
           `UPDATE pricing_lines SET qp_estimated = $1, status = $2 WHERE organisation_id = $3 AND id = $4`,
           estimated,
@@ -497,20 +694,30 @@ async function planFinalQp(
           objectType: 'pricing_line',
           objectId: row.id,
           details: { contractId: row.contractId, metal: row.metal, qpEstimated: estimated },
-        })
-      );
-      return { pricingLineId: row.id, unchanged: false, statements: inPlace };
-    }
+        }),
+        ...history,
+      ],
+    };
   }
 
   const quantity = toDecimalString(amount(input.quantityKgMetal), 5);
-  const backtrading = isBacktrading(qp.start, postingDate);
-  const statements: Statement[] = [];
-  for (const line of active) {
-    statements.push(
-      ...reversalStatements(tenant, line, postingDate, 'quotational period or quantity changed')
-        .statements
-    );
+  const backtrading = isBacktrading(qpStart, postingDate);
+  const statements: Statement[] = [...updateInPlace()];
+  for (const line of removed) {
+    if (reported) {
+      statements.push(
+        ...reversalStatements(tenant, line, postingDate, 'quotational period or quantity changed')
+          .statements
+      );
+    } else {
+      statements.push(
+        sql(
+          `DELETE FROM metal_hedging_lines WHERE organisation_id = $1 AND id = $2 AND price_status <> 'KNOWN'`,
+          tenant.organisationId,
+          line.id
+        )
+      );
+    }
   }
   statements.push(
     provenanceStatement(tenant, {
@@ -524,8 +731,11 @@ async function planFinalQp(
       inputs: input.quantityBasis?.inputs ?? null,
     })
   );
-  planned.forEach((line, index) => {
-    const insert = hedgingInsert(tenant, row.id, line, { postingDate, backtrading });
+  for (const line of added) {
+    const insert = hedgingInsert(tenant, row.id, line, {
+      postingDate,
+      backtrading: isBacktrading(line.part.qp.start, postingDate),
+    });
     statements.push(
       insert.statement,
       provenanceStatement(tenant, {
@@ -537,15 +747,9 @@ async function planFinalQp(
         mode: 'automatic',
         formula: 'pricing line quantity spread equally over the quote days of the QP',
         inputs: [
-          {
-            name: 'quantity to spread',
-            value: kg(parts.find((p) => p.lotId === line.lotId)?.quantityKg ?? quantity),
-          },
-          { name: 'quote days', value: days.length },
-          {
-            name: 'quote day',
-            value: `${line.quoteDay} (${(index % days.length) + 1} of ${days.length})`,
-          },
+          { name: 'quantity to spread', value: kg(line.part.part.quantityKg) },
+          { name: 'quote days', value: line.dayCount },
+          { name: 'quote day', value: `${line.quoteDay} (${line.ordinal} of ${line.dayCount})` },
           ...(line.lotId ? [{ name: 'lot', value: line.lotId }] : []),
         ],
       })
@@ -569,22 +773,15 @@ async function planFinalQp(
         })
       );
     }
-  });
-  const average = pricingLinePrice(prices);
+  }
   statements.push(
     pricingLineUpdate(
       tenant,
       row.id,
-      {
-        qpStart: qp.start,
-        qpEnd: qp.end,
-        quantityKg: quantity,
-        backtrading,
-        qpEstimated: estimated,
-      },
-      average.status === 'KNOWN' ? 'priced' : 'open'
+      { qpStart, qpEnd, quantityKg: quantity, backtrading, qpEstimated: estimated },
+      pricingLinePrice(planned).status === 'KNOWN' ? 'priced' : 'open'
     ),
-    ...pricingPriceProvenance(tenant, row.id, prices),
+    ...pricingPriceProvenance(tenant, row.id, planned),
     auditStatement({
       organisationId: tenant.organisationId,
       userId: tenant.userId,
@@ -595,14 +792,16 @@ async function planFinalQp(
         contractId: row.contractId,
         itemId: row.itemId,
         metal: row.metal,
-        qpMonth: qp.month,
+        qpMonth: main.qp.month,
         quantityKg: quantity,
         hedgingLines: planned.length,
-        reversedLines: active.length,
+        reversedLines: reported ? removed.length : 0,
+        replacedLines: reported ? 0 : removed.length,
         backtrading,
         qpEstimated: estimated,
       },
-    })
+    }),
+    ...history
   );
   return { pricingLineId: row.id, unchanged: false, statements };
 }
@@ -656,6 +855,34 @@ async function planProvisionalLine(
         formula: input.quantityBasis?.formula ?? 'contained metal of the contract item',
         inputs: input.quantityBasis?.inputs ?? null,
       }),
+      // A provisional QP that moves with the event date is part of the contract's change history too (it
+      // has no hedging lines, so there is nothing to report on the hedging report).
+      ...(row.qpStart !== null && (row.qpStart !== qp.start || row.qpEnd !== qp.end)
+        ? [
+            auditStatement({
+              organisationId: tenant.organisationId,
+              userId: tenant.userId,
+              action: 'contract.hedging_rebuilt',
+              objectType: 'contract',
+              objectId: row.contractId,
+              details: {
+                pricingLineId: row.id,
+                itemId: row.itemId,
+                metal: row.metal,
+                kind: 'provisional',
+                oldQp: { start: row.qpStart, end: row.qpEnd, estimated: row.qpEstimated },
+                newQp: { start: qp.start, end: qp.end, month: qp.month, estimated },
+                linesKept: 0,
+                linesRemoved: 0,
+                linesAdded: 0,
+                quantityBefore: row.quantityKg ? { [row.qpStart.slice(0, 7)]: row.quantityKg } : {},
+                quantityAfter: { [qp.start.slice(0, 7)]: quantity },
+                onHedgingReport: false,
+                reportedBecause: 'a provisional line has no hedging lines',
+              },
+            }),
+          ]
+        : []),
       auditStatement({
         organisationId: tenant.organisationId,
         userId: tenant.userId,
@@ -721,11 +948,14 @@ export async function generatePricingLines(
       continue;
     }
     const terms = input.qp ?? ownQp(row, input.eventDate);
-    const qp = resolveQp(terms.rule, {
-      ...terms.params,
-      eventDate: terms.params.eventDate ?? input.eventDate,
-    });
-    const plan = await planFinalQp(tenant, row, input, postingDate, qp);
+    const plan = await planFinalQp(
+      tenant,
+      row,
+      input,
+      postingDate,
+      terms,
+      options.today ?? todayDate()
+    );
     ids.push(row.id);
     statements.push(...plan.statements);
   }
@@ -754,7 +984,7 @@ export async function refreshPrices(tenant: Tenant, pricingLineId: string): Prom
       line.referenceId,
       open.map((l) => l.quoteDay)
     )
-  ).map((p) => withEstimate(p, line.qpEstimated));
+  ).map((p, i) => withEstimate(p, line.qpEstimated && (open[i] as HedgingLine).lotId === null));
   const statements: Statement[] = [];
   const next = new Map<string, QuotePrice>();
   open.forEach((l, i) => {

@@ -128,6 +128,7 @@ function renderPage(contract: ContractDetail | null) {
           pricingLines: [],
           metalPricingLines: [],
           hedgingLines: [],
+          changes: [],
           documents: [],
         } as unknown as Parameters<typeof ContractOverviewPage>[0]['overview']
       }

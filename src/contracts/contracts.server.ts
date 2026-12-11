@@ -825,7 +825,8 @@ export async function recordContractEvent(
   tenant: Tenant,
   contractId: string,
   event: QpEvent,
-  date: unknown
+  date: unknown,
+  options: { today?: string } = {}
 ): Promise<boolean> {
   if (!qpEvents.includes(event)) throw new ContractInputError('event', 'Unknown event');
   const parsed = isoDateInput.safeParse(date);
@@ -900,6 +901,6 @@ export async function recordContractEvent(
     })
   );
   await tenant.db.batch(statements);
-  await hedgeContract(tenant, contractId);
+  await hedgeContract(tenant, contractId, options);
   return true;
 }

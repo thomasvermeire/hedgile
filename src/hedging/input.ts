@@ -42,9 +42,24 @@ export const pricingInput = z.object({
   qpEstimated: z.boolean().default(false),
   /** Overrides the pricing line's QP terms (the line's own are used when left out). */
   qp: z.object({ rule: z.enum(QP_RULES), params: qpParamsSchema }).optional(),
-  /** When the item has lots: each lot's own metal in kg; the rest of the quantity stays without a lot. */
+  /**
+   * The line follows an event (delivery or title transfer) and is not fixed by the contract: a change of
+   * the date rebuilds its hedging lines, and only a change that really affects the hedge is reversed.
+   */
+  eventDriven: z.boolean().default(false),
+  /**
+   * When the item has lots: each lot's own metal in kg; the rest of the quantity stays without a lot.
+   * `eventDate` is the (confirmed) date of the lot's delivery: with it the lot's share has its own QP.
+   */
   lots: z
-    .array(z.object({ lotId: id, quantityKgMetal: positiveDecimal }))
+    .array(
+      z.object({
+        lotId: id,
+        quantityKgMetal: positiveDecimal,
+        eventDate: isoDate.optional(),
+        deliveryId: id.optional(),
+      })
+    )
     .max(500)
     .optional(),
   /** ISO date the lines count for; defaults to the pricing line's posting date; future only in test mode. */

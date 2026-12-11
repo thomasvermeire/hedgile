@@ -4,6 +4,7 @@ import type { Invoice } from '../invoices/invoices.js';
 import type { ActiveQuality, Analysis, Certificate, InspectionLot } from '../quality/analysis.js';
 import type { MetalPricingLine } from '../hedging/lines.js';
 import type { HedgingLineRow } from '../hedging/views.js';
+import type { ContractChange } from './changes.js';
 import type { ContractDetail, PricingLine } from './contracts.js';
 import type { DocumentInfo } from './documents.js';
 
@@ -39,6 +40,8 @@ export interface ContractOverview {
   metalPricingLines: MetalPricingLine[];
   /** The contract's hedging lines: originals, reversals and replacements. */
   hedgingLines: HedgingLineRow[];
+  /** The contract's change history: QP and hedging line changes caused by event dates, newest first. */
+  changes: ContractChange[];
   /** Documents on the contract and on its deliveries, analyses and invoices. */
   documents: DocumentInfo[];
 }
