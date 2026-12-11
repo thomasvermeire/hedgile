@@ -116,6 +116,7 @@ const emptyOverview = {
   pricingLines: [],
   metalPricingLines: [],
   hedgingLines: [],
+  changes: [],
   documents: [],
 } as unknown as ContractOverview;
 

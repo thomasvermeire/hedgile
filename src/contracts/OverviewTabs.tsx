@@ -17,6 +17,7 @@ import { ProvenanceValue } from '../ui/ProvenanceValue';
 import { chargeBasisText } from './charges';
 import type { ContractOverview } from './overview';
 import { formatDate } from '../ui/format';
+import { describeHedgingChange } from './changes';
 
 /**
  * The tabs only a saved contract has (Overview, Deliveries and lots, Quality, Invoices, Pricing lines,
@@ -456,6 +457,38 @@ export function HedgingTab({ o }: { o: ContractOverview }) {
       <p>
         <Link to={hedgingUrl({ contractId: o.contract.id })}>Open in Hedging</Link>
       </p>
+    </ReviewCard>
+  );
+}
+
+/** The change history of the hedging lines: what each date change did to the QPs and the lines. */
+export function ChangesCard({ o }: { o: ContractOverview }) {
+  return (
+    <ReviewCard title="Changes" subtitle="QP and hedging line changes from event dates" wide>
+      <div data-testid="hedging-changes">
+        {o.changes.length === 0 ? (
+          <p className="muted">No QP or hedging line has changed since the lines were created.</p>
+        ) : (
+          <ul className="rv-list">
+            {o.changes.map((c) => (
+              <li key={c.id}>
+                <strong>
+                  {c.metal} {c.kind === 'final' ? 'final' : 'provisional'}
+                </strong>{' '}
+                <span className="muted">
+                  {formatDate(c.at.slice(0, 10))}
+                  {c.who ? `, ${c.who}` : ''}
+                </span>
+                <ul>
+                  {describeHedgingChange(c).map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </ReviewCard>
   );
 }

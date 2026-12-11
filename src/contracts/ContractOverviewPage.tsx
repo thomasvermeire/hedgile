@@ -18,6 +18,7 @@ import { ContractTabBar } from './ContractTabBar';
 import { formTabs, tabsWithErrors } from './form-view';
 import { overviewTabs, type ContractOverview, type OverviewTabId } from './overview';
 import {
+  ChangesCard,
   DeliveriesTab,
   DocumentsTab,
   HedgingTab,
@@ -172,7 +173,12 @@ export function ContractOverviewPage({
     quality: <QualityTab o={overview} checks={checks} />,
     invoices: <InvoicesTab o={overview} checks={checks} />,
     pricing: <PricingTab o={overview} />,
-    hedging: <HedgingTab o={overview} />,
+    hedging: (
+      <>
+        <HedgingTab o={overview} />
+        <ChangesCard o={overview} />
+      </>
+    ),
     waterfall: <WaterfallCard contractId={c.id} enabled={tab === 'waterfall'} />,
     documents: <DocumentsTab o={overview} />,
   };

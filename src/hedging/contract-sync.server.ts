@@ -50,6 +50,10 @@ const fraction = (percent: string) => div(amount(percent), amount('100'));
  * the final one gets hedging lines (`generatePricingLines` decides by the line's kind). A line whose QP month
  * follows an event (`qp_event`) counts from that event's confirmed date, or while it is not recorded from
  * its best estimate (`bestEventDate`) and is then marked estimated: nothing is skipped for that reason.
+ * Deliveries spread over several months: for an event-dependent QP each lot's share of the metal counts
+ * from the lot's own delivery date (its delivery's date when the lot has none), so every delivery has its
+ * own QP month and quote-day lines; what the lots do not hold yet stays on the contract-level date. A
+ * change of any of these dates rebuilds the affected lines (see `planFinalQp`).
  */
 export async function syncHedgingLines(
   tenant: Tenant,
@@ -84,14 +88,21 @@ export async function syncHedgingLines(
     try {
       let lineEventDate = eventDate;
       let estimated = false;
+      let perDelivery = false;
       // An event-dependent QP of a metal line that is not fixed by the contract: the confirmed event date
       // when the contract has it, else the best estimate (see event-date.ts); it is never skipped.
       if (line.qpEvent && line.qpRule !== 'fixed_month') {
         const best = bestEventDate(line.qpEvent, contract);
         lineEventDate = best.date;
         estimated = !best.confirmed;
+        // Deliveries each carry their own date: unless the contract holds the confirmed date of THIS
+        // event (title transfer is one date per contract), a delivery's share counts from its own date.
+        perDelivery = !(line.qpEvent === 'holding_title_certificate' && contract.holdingTitleDate);
       }
-      const input = await inputFor(tenant, line, lineEventDate, estimated);
+      const input = await inputFor(tenant, line, lineEventDate, estimated, {
+        eventDriven: Boolean(line.qpEvent && line.qpRule !== 'fixed_month'),
+        perDelivery,
+      });
       if (typeof input === 'string') {
         result.skipped.push({ pricingLineId: line.id, reason: input });
         continue;
@@ -113,8 +124,12 @@ export async function syncHedgingLines(
  * pricing line that cannot be split yet (no calendar, no quality for its metal) is logged and left without
  * hedging lines: the contract itself is saved, and the next save tries again.
  */
-export async function hedgeContract(tenant: Tenant, contractId: string): Promise<void> {
-  const { skipped } = await syncHedgingLines(tenant, contractId);
+export async function hedgeContract(
+  tenant: Tenant,
+  contractId: string,
+  options: GenerationOptions = {}
+): Promise<void> {
+  const { skipped } = await syncHedgingLines(tenant, contractId, options);
   for (const s of skipped) {
     createLogger('warn').warn('Pricing line without hedging lines', { contractId, ...s });
   }
@@ -125,7 +140,8 @@ async function inputFor(
   tenant: Tenant,
   line: LineRow,
   eventDate: string,
-  qpEstimated: boolean
+  qpEstimated: boolean,
+  event: { eventDriven: boolean; perDelivery: boolean }
 ): Promise<PricingInput | string> {
   const org = tenant.organisationId;
   const metal = await tenant.db.first<{ symbol: string }>(
@@ -167,8 +183,14 @@ async function inputFor(
     return `The item has no ${line.basisElement ?? 'basis element'} in its quality to derive ${metal.symbol} from`;
   if (!/[1-9]/.test(quantityKgMetal)) return `The contained ${metal.symbol} is zero`;
 
-  const lots = await tenant.db.query<{ lotId: string; kg: string }>(
-    `SELECT l.id AS "lotId", trim_scale(le.kg)::text AS kg
+  const lots = await tenant.db.query<{
+    lotId: string;
+    kg: string;
+    deliveryId: string;
+    lotDate: string;
+  }>(
+    `SELECT l.id AS "lotId", trim_scale(le.kg)::text AS kg, d.id AS "deliveryId",
+            COALESCE(l.delivery_date, d.delivery_date) AS "lotDate"
        FROM lots l
        JOIN deliveries d ON d.id = l.delivery_id AND d.organisation_id = l.organisation_id
        JOIN call_offs co ON co.id = d.call_off_id AND co.organisation_id = l.organisation_id
@@ -189,8 +211,16 @@ async function inputFor(
     quantityKgMetal: total,
     eventDate,
     qpEstimated,
+    eventDriven: event.eventDriven,
     ...(lots.length > 0
-      ? { lots: lots.map((l) => ({ lotId: l.lotId, quantityKgMetal: l.kg })) }
+      ? {
+          lots: lots.map((l) => ({
+            lotId: l.lotId,
+            quantityKgMetal: l.kg,
+            deliveryId: l.deliveryId,
+            ...(event.perDelivery ? { eventDate: l.lotDate } : {}),
+          })),
+        }
       : {}),
     quantityBasis: {
       formula: basisFormula(line.basis, basisQuality ? line.basisElement : null),

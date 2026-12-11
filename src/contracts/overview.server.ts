@@ -17,6 +17,7 @@ import { listHedgingLineRows } from '../hedging/overview.server.js';
 import { getParameter } from '../parameters/parameters.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import { getContract, listPricingLines } from './contracts.server.js';
+import { listContractChanges } from './changes.server.js';
 import { listDocuments } from './documents.server.js';
 import type { DocumentInfo } from './documents.js';
 import type { ContractOverview } from './overview.js';
@@ -44,6 +45,7 @@ export async function getContractOverview(
     pricingLines,
     metalPricingLines,
     hedging,
+    changes,
   ] = await Promise.all([
     getContractTotals(tenant, contractId),
     listCallOffs(tenant, { contractId }),
@@ -56,6 +58,7 @@ export async function getContractOverview(
     listPricingLines(tenant, contractId),
     listMetalPricingLines(tenant, { contractId }),
     listHedgingLineRows(tenant, { contractId }),
+    listContractChanges(tenant, contractId),
   ]);
   const deliveryTotals = await Promise.all(
     deliveries.map(async (d) => ({
@@ -95,6 +98,7 @@ export async function getContractOverview(
     metalPricingLines,
     priceDecimals: await getParameter(tenant, 'price_display_decimals'),
     hedgingLines: hedging.lines,
+    changes,
     documents,
   };
 }

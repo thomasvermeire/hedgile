@@ -149,6 +149,7 @@ function renderSaved(contract: ContractDetail = saved, errors?: Record<string, s
               pricingLines: [],
               metalPricingLines: [],
               hedgingLines: [],
+              changes: [],
               documents: [],
             }}
             pickers={pickers}

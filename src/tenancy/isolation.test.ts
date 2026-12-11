@@ -218,6 +218,7 @@ import {
 } from '../hedging/hedging.server';
 import { getPricingLineWithLines, listHedgingLineRows } from '../hedging/overview.server';
 import { syncHedgingLines } from '../hedging/contract-sync.server';
+import { listContractChanges } from '../contracts/changes.server';
 import { compareValuationRuns } from '../valuation/compare.server';
 import { drillDown, getMetalReports } from '../valuation/report.server';
 import {
@@ -1133,6 +1134,7 @@ describe('AC6 organisation isolation', () => {
       ])
     ).rejects.toThrow();
     expect(await syncHedgingLines(other, contractId)).toEqual({ generated: [], skipped: [] });
+    expect(await listContractChanges(other, contractId)).toEqual([]);
     expect((await listHedgingLineRows(hedgile)).lines.length).toBeGreaterThan(0);
     expect((await listHedgingLineRows(other)).lines).toEqual([]);
     expect((await listHedgingLineRows(other, { pricingLineId: id })).lines).toEqual([]);

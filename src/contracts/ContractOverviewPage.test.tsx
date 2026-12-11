@@ -247,6 +247,7 @@ const overview: ContractOverview = {
       hedgingLineCount: 2,
     },
   ],
+  changes: [],
   hedgingLines: [
     {
       id: 'mhl_1',
@@ -321,9 +322,9 @@ const overview: ContractOverview = {
 
 const pickers = { partners: [], materials: [], references: [] };
 
-function renderPage() {
+function renderPage(shown: ContractOverview = overview) {
   const router = createMemoryRouter(
-    [{ path: '/', element: <ContractOverviewPage overview={overview} pickers={pickers} /> }],
+    [{ path: '/', element: <ContractOverviewPage overview={shown} pickers={pickers} /> }],
     { initialEntries: ['/'] }
   );
   return render(<RouterProvider router={router} />);
@@ -367,6 +368,44 @@ describe('ContractOverviewPage', () => {
     expect(pricing.textContent).toContain('2019-01-012019-01-31');
     openFromMore('Documents');
     expect(screen.getByTitle('bl.pdf').getAttribute('src')).toBe('/attachments/att_1');
+  });
+
+  it('AC3: the hedging tab lists the contract changes with old and new QP and the quantity per month', () => {
+    renderPage({
+      ...overview,
+      changes: [
+        {
+          id: 'aud_1',
+          at: '2018-12-10T10:00:00Z',
+          who: 'Ann',
+          metal: 'Nickel',
+          kind: 'final',
+          oldQp: { start: '2019-01-01', end: '2019-01-31', estimated: true },
+          newQp: { start: '2019-02-01', end: '2019-02-28', estimated: false },
+          linesKept: 0,
+          linesRemoved: 22,
+          linesAdded: 20,
+          quantityBefore: { '2019-01': '355000.00000' },
+          quantityAfter: { '2019-02': '355000.00000' },
+          onHedgingReport: false,
+          reportedBecause: 'no published prices: logged only',
+        },
+      ],
+    });
+    openFromMore('Hedging lines');
+    const card = screen.getByTestId('hedging-changes');
+    expect(card.textContent).toContain('Nickel final');
+    expect(card.textContent).toContain('2019-01 (2019-01-01 to 2019-01-31), estimated');
+    expect(card.textContent).toContain('2019-02 (2019-02-01 to 2019-02-28)');
+    expect(card.textContent).toContain('2019-01: 355000.00000 kg');
+    expect(card.textContent).toContain('2019-02: 355000.00000 kg');
+    expect(card.textContent).toContain('Logged only, not on the hedging report');
+  });
+
+  it('AC3: with no change the card says so', () => {
+    renderPage();
+    openFromMore('Hedging lines');
+    expect(screen.getByTestId('hedging-changes').textContent).toContain('No QP or hedging line');
   });
 
   it('AC2: the overview shows each charge with its sign, minus when deducted and plus when added', () => {
