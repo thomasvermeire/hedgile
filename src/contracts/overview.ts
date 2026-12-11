@@ -97,7 +97,8 @@ export function overviewFigures(o: ContractOverview): Figure[] {
   for (const line of o.metalPricingLines) {
     on('pricing_line', line.id, 'payablePct');
     if (line.quantityKg !== null) on('pricing_line', line.id, 'quantityKg');
-    if (line.price !== null) on('pricing_line', line.id, 'price');
+    // A provisional line's price is read from its own QP, not stored: no provenance to show.
+    if (line.price !== null && line.kind === 'final') on('pricing_line', line.id, 'price');
   }
   for (const line of o.hedgingLines) {
     on('metal_hedging_line', line.id, 'quantity');

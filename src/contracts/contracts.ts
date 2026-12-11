@@ -504,6 +504,9 @@ export interface PricingLine extends QpTerms {
   payablePct: string;
   quantity: string;
   unit: Unit;
+  kind: PricingKind;
+  /** The QP follows an event whose date is not confirmed: it was resolved from the best estimate. */
+  qpEstimated: boolean;
   status: 'open' | 'priced';
   postingDate: string;
 }

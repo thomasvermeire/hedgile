@@ -100,7 +100,7 @@ export async function workbookScenario(
       }),
       first.documentDate
     );
-    const lines = await listMetalPricingLines(tenant, { contractId });
+    const lines = await listMetalPricingLines(tenant, { contractId, kind: 'final' });
     const nickelLineId = lines.find((l) => l.metal === 'Nickel')?.id ?? '';
     const cobaltLineId = lines.find((l) => l.metal === 'Cobalt')?.id ?? '';
     if (finalPostingDate !== null) {

@@ -138,8 +138,10 @@ describe('/api/contracts', () => {
         cookie: s.cookie,
       })
     );
-    expect(pricingLines).toHaveLength(2);
-    expect(pricingLines).toMatchObject([
+    // a provisional and a final line per metal
+    expect(pricingLines).toHaveLength(4);
+    expect(pricingLines.filter((l) => l.kind === 'provisional')).toHaveLength(2);
+    expect(pricingLines.filter((l) => l.kind === 'final')).toMatchObject([
       {
         metal: 'Nickel',
         referenceName: 'LME Nickel Cash Settlement',
@@ -164,7 +166,7 @@ describe('/api/contracts', () => {
             cookie: s.cookie,
           })
         )
-      ).pricingLines;
+      ).pricingLines.filter((l) => l.kind === 'final');
     const before = await lines();
     const body = sampleContract();
     const item = (body.items as Record<string, unknown>[])[0] as Record<string, unknown>;

@@ -7,6 +7,7 @@ import { newId } from '../db/ids.js';
 import { getReference } from '../master-data/references.server.js';
 import { defaultQualityFromTypicalAnalysis, getMaterial } from '../master-data/materials.server.js';
 import { hedgeContract } from '../hedging/contract-sync.server.js';
+import { PROVISIONAL_QP } from '../hedging/input.js';
 import { snapshotAfter } from '../snapshots/snapshots.server.js';
 import { pickPartner } from '../partners/partners.server.js';
 import { provenanceStatement } from '../provenance/provenance.server.js';
@@ -157,20 +158,20 @@ export async function listPricingConditions(
   );
 }
 
-/** The pricing lines created from a contract's FINAL pricing conditions, by item and metal. */
+/** The pricing lines of a contract (final and provisional, `kind` tells which), by item and metal. */
 export async function listPricingLines(tenant: Tenant, contractId: string): Promise<PricingLine[]> {
   return tenant.db.query<PricingLine>(
     `SELECT l.id, l.contract_id AS "contractId", l.item_id AS "itemId",
             l.metal_reference_id AS "metalReferenceId", l.metal, r.name AS "referenceName",
             ${num('l.payable_pct', 'payablePct')}, l.qp_rule AS "qpRule", l.qp_n AS "qpN",
             l.qp_offset AS "qpOffset", l.qp_month AS "qpMonth", l.qp_event AS "qpEvent",
-            ${num('l.quantity', 'quantity')},
+            l.kind, l.qp_estimated AS "qpEstimated", ${num('l.quantity', 'quantity')},
             l.unit, l.status, l.posting_date AS "postingDate"
        FROM pricing_lines l
        JOIN contract_items i ON i.id = l.item_id
        JOIN metal_references r ON r.id = l.metal_reference_id AND r.organisation_id = l.organisation_id
       WHERE l.organisation_id = $1 AND l.contract_id = $2
-      ORDER BY i.line_no, r.name`,
+      ORDER BY i.line_no, r.name, l.kind`,
     [tenant.organisationId, contractId]
   );
 }
@@ -247,6 +248,8 @@ interface ResolvedCondition {
   quantity: string;
   unit: string;
   quantityFromItem: boolean;
+  /** No condition row: the default provisional pricing line of a metal that has no provisional condition. */
+  implicit?: true;
 }
 
 interface ResolvedItem {
@@ -316,7 +319,7 @@ async function resolve(
       const qpEvent = condition.qpEvent ?? null;
       conditions.push({
         conditionId: newId('cpc'),
-        lineId: existing.lines.get(`${itemId}:${reference.id}`) ?? newId('pl'),
+        lineId: existing.lines.get(`${itemId}:${reference.id}:${condition.kind}`) ?? newId('pl'),
         kind: condition.kind,
         qpEvent,
         metalReferenceId: reference.id,
@@ -344,6 +347,25 @@ async function resolve(
           `${condition.metal} needs a final pricing line: a provisional line is optional, the final one is not`
         );
       }
+    }
+    // Every payable metal has a provisional pricing line too (AC "one provisional and one final"): a metal
+    // with no provisional condition gets one with the default QP (first 10 business days of the month of
+    // the same event as its final line), kept on the pricing line only.
+    for (const final of conditions.filter((c) => c.kind === 'final')) {
+      if (metalsByKind.provisional.has(final.metal)) continue;
+      conditions.push({
+        ...final,
+        conditionId: newId('cpc'),
+        lineId:
+          existing.lines.get(`${itemId}:${final.metalReferenceId}:provisional`) ?? newId('pl'),
+        kind: 'provisional',
+        qpRule: PROVISIONAL_QP.rule,
+        qpN: PROVISIONAL_QP.params.n ?? null,
+        qpOffset: PROVISIONAL_QP.params.offset ?? 0,
+        qpMonth: final.qpEvent ? eventMonth(final.qpEvent, 0, eventDates) : null,
+        implicit: true,
+      });
+      metalsByKind.provisional.add(final.metal);
     }
     resolved.push({
       itemId,
@@ -468,10 +490,10 @@ function childStatements(
       ),
       // Pricing lines of metals the item no longer prices.
       sql(
-        'DELETE FROM pricing_lines WHERE organisation_id = $1 AND item_id = $2 AND NOT (metal_reference_id = ANY($3::text[]))',
+        "DELETE FROM pricing_lines WHERE organisation_id = $1 AND item_id = $2 AND NOT (metal_reference_id || ':' || kind = ANY($3::text[]))",
         org,
         item.itemId,
-        item.conditions.filter((c) => c.kind === 'final').map((c) => c.metalReferenceId)
+        item.conditions.map((c) => `${c.metalReferenceId}:${c.kind}`)
       ),
       provenanceStatement(tenant, {
         objectType: 'contract_item',
@@ -508,39 +530,39 @@ function childStatements(
       )
     );
     item.conditions.forEach((c, n) => {
-      out.push(
-        sql(
-          `INSERT INTO contract_pricing_conditions
+      if (!c.implicit)
+        out.push(
+          sql(
+            `INSERT INTO contract_pricing_conditions
              (id, organisation_id, item_id, metal_reference_id, metal, payable_pct, qp_rule, qp_n, qp_offset, qp_month,
               quantity, unit, sort_order, kind, qp_event)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
-          c.conditionId,
-          org,
-          item.itemId,
-          c.metalReferenceId,
-          c.metal,
-          c.payablePct,
-          c.qpRule,
-          c.qpN,
-          c.qpOffset,
-          c.qpMonth,
-          c.quantity,
-          c.unit,
-          n,
-          c.kind,
-          c.qpEvent
-        )
-      );
-      // A provisional condition prices the provisional invoice only: no pricing line, no hedging lines.
-      if (c.kind === 'provisional') return;
+            c.conditionId,
+            org,
+            item.itemId,
+            c.metalReferenceId,
+            c.metal,
+            c.payablePct,
+            c.qpRule,
+            c.qpN,
+            c.qpOffset,
+            c.qpMonth,
+            c.quantity,
+            c.unit,
+            n,
+            c.kind,
+            c.qpEvent
+          )
+        );
       out.push(
-        // Saving a contract creates (or refreshes) the pricing line of every final condition.
+        // Saving a contract creates (or refreshes) the pricing line of every condition, final and
+        // provisional; only a final line gets hedging lines.
         sql(
           `INSERT INTO pricing_lines
              (id, organisation_id, contract_id, item_id, metal_reference_id, metal, payable_pct, qp_rule, qp_n,
-              qp_offset, qp_month, quantity, unit, posting_date, qp_event)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-           ON CONFLICT (item_id, metal_reference_id) DO UPDATE SET
+              qp_offset, qp_month, quantity, unit, posting_date, qp_event, kind)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+           ON CONFLICT (item_id, metal_reference_id, kind) DO UPDATE SET
              metal = EXCLUDED.metal, payable_pct = EXCLUDED.payable_pct, qp_rule = EXCLUDED.qp_rule,
              qp_n = EXCLUDED.qp_n, qp_offset = EXCLUDED.qp_offset, qp_month = EXCLUDED.qp_month,
              quantity = EXCLUDED.quantity, unit = EXCLUDED.unit, qp_event = EXCLUDED.qp_event`,
@@ -558,7 +580,8 @@ function childStatements(
           c.quantity,
           c.unit,
           postingDate,
-          c.qpEvent
+          c.qpEvent,
+          c.kind
         ),
         provenanceStatement(
           tenant,
@@ -730,7 +753,7 @@ export async function updateContract(
     [tenant.organisationId, id]
   );
   const existingLines = await tenant.db.query<{ id: string; itemId: string; ref: string }>(
-    'SELECT id, item_id AS "itemId", metal_reference_id AS ref FROM pricing_lines WHERE organisation_id = $1 AND contract_id = $2',
+    'SELECT id, item_id AS "itemId", metal_reference_id || \':\' || kind AS ref FROM pricing_lines WHERE organisation_id = $1 AND contract_id = $2',
     [tenant.organisationId, id]
   );
   const items = await resolve(tenant, input, {
@@ -855,17 +878,16 @@ export async function recordContractEvent(
         c.id
       )
     );
-    if (c.kind === 'final') {
-      statements.push(
-        sql(
-          'UPDATE pricing_lines SET qp_month = $1 WHERE organisation_id = $2 AND item_id = $3 AND metal_reference_id = $4',
-          month,
-          org,
-          c.itemId,
-          c.referenceId
-        )
-      );
-    }
+    statements.push(
+      sql(
+        'UPDATE pricing_lines SET qp_month = $1 WHERE organisation_id = $2 AND item_id = $3 AND metal_reference_id = $4 AND kind = $5',
+        month,
+        org,
+        c.itemId,
+        c.referenceId,
+        c.kind
+      )
+    );
   }
   statements.push(
     auditStatement({

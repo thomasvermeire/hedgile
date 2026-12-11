@@ -35,6 +35,11 @@ export const pricingInput = z.object({
    * invoice only (default: the first ten business days of the event month); creates nothing.
    */
   qpKind: z.enum(QP_KINDS).default('final'),
+  /**
+   * The QP follows an event whose date is not confirmed: the event date above is a best estimate. The
+   * hedging lines then stay Not Yet Fixed (never KNOWN) until the actual date replaces the estimate.
+   */
+  qpEstimated: z.boolean().default(false),
   /** Overrides the pricing line's QP terms (the line's own are used when left out). */
   qp: z.object({ rule: z.enum(QP_RULES), params: qpParamsSchema }).optional(),
   /** When the item has lots: each lot's own metal in kg; the rest of the quantity stays without a lot. */

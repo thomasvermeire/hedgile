@@ -90,7 +90,7 @@ describe('contract overview', () => {
     expect(overview.certificates).toHaveLength(1);
     expect(overview.activeQuality[0]?.quality.stage?.code).toBe('FA');
     expect(overview.invoices.map((i) => i.kind)).toEqual(['provisional', 'final']);
-    expect(overview.pricingLines).toHaveLength(2);
+    expect(overview.pricingLines).toHaveLength(4); // provisional and final per metal
     expect(overview.documents).toMatchObject([{ objectType: 'delivery', filename: 'bl.pdf' }]);
     expect((await get('/api/contracts/con_nope/overview')).status).toBe(404);
   });

@@ -54,7 +54,7 @@ describe('exposure and valuation by quantity basis', () => {
     );
 
   async function kgOf(contractId: string): Promise<{ ni: string; co: string }> {
-    const lines = await listMetalPricingLines(tenant, { contractId });
+    const lines = await listMetalPricingLines(tenant, { contractId, kind: 'final' });
     const sum = async (metal: string) => {
       const line = lines.find((l) => l.metal === metal);
       const hedging = await hedgingLinesFor(tenant, line?.id ?? '');
@@ -96,7 +96,7 @@ describe('exposure and valuation by quantity basis', () => {
 
   it('AC1 the stored quantity names the basis in its provenance', async () => {
     const id = await make({ quantity: '1000', quantityBasis: 'dry_product' });
-    const [ni] = await listMetalPricingLines(tenant, { contractId: id });
+    const [ni] = await listMetalPricingLines(tenant, { contractId: id, kind: 'final' });
     const provenance = await getProvenance(tenant, 'pricing_line', ni?.id ?? '', 'quantityKg');
     expect(provenance?.latest.formula).toBe('DMT × metal% × payable%');
   });

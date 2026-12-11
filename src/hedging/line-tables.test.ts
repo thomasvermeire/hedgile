@@ -75,7 +75,11 @@ describe('pricing and hedging line tables', () => {
     const overview = (await (
       await get(`/api/contracts/${contractId}/overview`)
     ).json()) as ContractOverview;
-    expect(overview.metalPricingLines.map((l) => [l.metal, l.hedgingLineCount])).toEqual([
+    expect(
+      overview.metalPricingLines
+        .filter((l) => l.kind === 'final')
+        .map((l) => [l.metal, l.hedgingLineCount])
+    ).toEqual([
       ['Nickel', 22],
       ['Cobalt', 7],
     ]);
@@ -105,7 +109,8 @@ describe('pricing and hedging line tables', () => {
     ).json()) as {
       pricingLines: { id: string }[];
     };
-    expect(body.pricingLines).toHaveLength(2);
+    // a provisional and a final line per metal
+    expect(body.pricingLines).toHaveLength(4);
     const id = body.pricingLines[0]?.id ?? '';
     const one = (await (await get(`/api/hedging/pricing-lines/${id}`)).json()) as {
       lines: unknown[];
@@ -157,7 +162,7 @@ describe('pricing and hedging line tables', () => {
   });
 
   it('AC2 a reversal line is grouped right after the line it reverses, with its replacement next', async () => {
-    const [ni] = await listMetalPricingLines(tenant, { contractId });
+    const [ni] = await listMetalPricingLines(tenant, { contractId, kind: 'final' });
     const original = (await hedgingLinesFor(tenant, ni?.id ?? ''))[3];
     const { reversalId, newLineId } = await changeHedgingLine(
       tenant,

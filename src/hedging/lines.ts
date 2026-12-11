@@ -41,6 +41,10 @@ export interface MetalPricingLine {
   /** buy: purchase contract; sell: sales contract. */
   side: 'buy' | 'sell';
   lineKind: 'physical' | 'paper';
+  /** `final` settles the contract and has hedging lines; `provisional` prices the provisional invoice and has none. */
+  kind: 'final' | 'provisional';
+  /** The QP follows an event whose date is not confirmed: it was resolved from the best estimate. */
+  qpEstimated: boolean;
   metal: string;
   referenceId: string;
   market: string;
