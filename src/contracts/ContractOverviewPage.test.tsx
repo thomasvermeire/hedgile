@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ContractOverviewPage } from './ContractOverviewPage';
-import { formTabs } from './form-view';
+import { reviewTabs } from '../laimon/ContractLayout';
 import { overviewFigures, overviewTabs, type ContractOverview } from './overview';
 
 afterEach(cleanup);
@@ -336,18 +336,18 @@ function openFromMore(label: string) {
 }
 
 describe('ContractOverviewPage', () => {
-  it('AC1 shows the edit tabs beside the overview tabs and switches between their panels', () => {
+  it('AC1 shows the shared tabs beside the overview tabs and switches between their panels', () => {
     renderPage();
     const tabs = screen.getAllByRole('tab').map((t) => t.textContent);
     // the edit tabs, Overview and the pinned sections; the others sit in the More menu
     expect(tabs).toEqual([
-      ...formTabs.map((t) => t.label),
+      ...reviewTabs.map((t) => t.label),
       'Overview',
       'Deliveries and lots',
       'Invoices',
     ]);
     expect(overviewTabs).toHaveLength(8);
-    expect(screen.getByRole('tabpanel', { name: 'Details' })).toBeTruthy();
+    expect(screen.getByRole('tabpanel', { name: 'Header' })).toBeTruthy();
     expect(screen.queryByRole('tabpanel', { name: 'Invoices' })).toBeNull(); // hidden until selected
     fireEvent.click(screen.getByRole('tab', { name: 'Invoices' }));
     expect(screen.getByRole('tabpanel', { name: 'Invoices' }).textContent).toContain('PI000001');

@@ -1,19 +1,14 @@
 import { useState, type ReactNode } from 'react';
-import { chargeBasisText } from './charges';
-import { Form, Link } from 'react-router';
-import { hedgingTotals } from '../hedging/lines';
-import { HedgingLinesTable, PricingLinesTable } from '../hedging/LineTables';
-import { hedgingUrl } from '../hedging/views';
-import { certificateKindLabels } from '../quality/analysis';
-import { invoiceKindLabels } from '../invoices/invoices';
-import { ReceiptChecks } from '../checks/ReceiptChecks';
-import { SpecCheck } from '../checks/SpecCheck';
-import { ThreeWayMatch } from '../checks/ThreeWayMatch';
-import { useContractChecks, WithChecks, type ChecksState } from '../checks/useContractChecks';
-import { PostingDates } from '../ui/PostingDates';
-import { DocumentViewer } from '../ui/DocumentViewer';
-import { ProvenanceValue } from '../ui/ProvenanceValue';
-import { WaterfallTab } from '../snapshots/WaterfallTab';
+import { Form } from 'react-router';
+import { useContractChecks } from '../checks/useContractChecks';
+import { useTestMode } from '../deliveries/ProcessPages';
+import { contractSummary } from '../laimon/contract-summary';
+import {
+  ContractLayout,
+  firstErrorTab as firstSharedErrorTab,
+  useLiveValues,
+} from '../laimon/ContractLayout';
+import type { ReviewEnv } from '../laimon/ReviewLine';
 import { StatusChip } from '../ui/DataTable';
 import { formatNumber } from '../ui/format';
 import { RecordPage } from '../ui/RecordPage';
@@ -22,425 +17,17 @@ import { useContractForm, type ContractPickers } from './ContractForm';
 import { ContractTabBar } from './ContractTabBar';
 import { formTabs, tabsWithErrors } from './form-view';
 import { overviewTabs, type ContractOverview, type OverviewTabId } from './overview';
-
-/** A figure that opens "Why this value" (see overviewFigures for the full list). */
-function Fig({
-  type,
-  id,
-  field,
-  children,
-}: {
-  type: string;
-  id: string;
-  field: string;
-  children: ReactNode;
-}) {
-  return (
-    <ProvenanceValue objectType={type} objectId={id} field={field}>
-      {children}
-    </ProvenanceValue>
-  );
-}
-
-function Totals({
-  type,
-  id,
-  nwwKg,
-  ndwKg,
-  elements,
-  lots,
-}: {
-  type: string;
-  id: string;
-  nwwKg: string;
-  ndwKg: string;
-  elements: { element: string; kg: string }[];
-  lots: number;
-}) {
-  if (lots === 0) return <p className="muted">No lots yet.</p>;
-  return (
-    <p>
-      NWW{' '}
-      <Fig type={type} id={id} field="nwwKg">
-        {nwwKg} kg
-      </Fig>
-      , NDW{' '}
-      <Fig type={type} id={id} field="ndwKg">
-        {ndwKg} kg
-      </Fig>
-      {elements.map((e) => (
-        <span key={e.element}>
-          , {e.element}{' '}
-          <Fig type={type} id={id} field={`kg:${e.element}`}>
-            {e.kg} kg
-          </Fig>
-        </span>
-      ))}
-    </p>
-  );
-}
-
-function OverviewTab({ o }: { o: ContractOverview }) {
-  const c = o.contract;
-  return (
-    <>
-      <dl>
-        <dt>Partner</dt>
-        <dd>
-          {c.partnerNumber} · {c.partnerName}
-        </dd>
-        <dt>Period</dt>
-        <dd>
-          {c.startDate} to {c.endDate}
-          {c.deliveryDate ? `, delivery ${c.deliveryDate}` : ''}
-        </dd>
-        <dt>Currency</dt>
-        <dd>{c.currency}</dd>
-        <dt>Spot exchange rate</dt>
-        <dd>
-          <Fig type="contract" id={c.id} field="spotExchangeRate">
-            {c.spotExchangeRate}
-          </Fig>
-        </dd>
-        <dt>Provisional %</dt>
-        <dd>
-          <Fig type="contract" id={c.id} field="provisionalPct">
-            {c.provisionalPct}%
-          </Fig>
-        </dd>
-        {c.fixedCosts && (
-          <>
-            <dt>Fixed costs</dt>
-            <dd>
-              <Fig type="contract" id={c.id} field="fixedCosts">
-                {c.fixedCosts}
-              </Fig>
-            </dd>
-          </>
-        )}
-        {c.freightReimbursement && (
-          <>
-            <dt>Freight reimbursement</dt>
-            <dd>
-              <Fig type="contract" id={c.id} field="freightReimbursement">
-                {c.freightReimbursement}
-              </Fig>
-            </dd>
-          </>
-        )}
-        <dt>Dates</dt>
-        <dd>
-          <PostingDates systemDate={c.systemDate} postingDate={c.postingDate} />
-        </dd>
-      </dl>
-      <h3>Charges</h3>
-      <ul>
-        {c.charges.map((x) => (
-          <li key={x.code}>
-            {x.code} {x.direction === 'add' ? '+' : '−'}
-            <Fig type="contract" id={c.id} field={`charge:${x.code}`}>
-              {x.amountPerWmt}
-            </Fig>{' '}
-            {x.currency} {chargeBasisText(x)}
-            {x.description ? ` (${x.description})` : ''}
-          </li>
-        ))}
-      </ul>
-      <h3>Delivery maximum per container type (WMT)</h3>
-      <ul>
-        {c.containerLimits.map((x) => (
-          <li key={x.containerType}>
-            {x.containerType}{' '}
-            <Fig type="contract" id={c.id} field={`limit:${x.containerType}`}>
-              {x.maxWmt}
-            </Fig>
-          </li>
-        ))}
-      </ul>
-      <h3>Items</h3>
-      <table className="process-table">
-        <thead>
-          <tr>
-            <th>#</th>
-            <th>Material</th>
-            <th>Quantity</th>
-            <th>Tolerance ±</th>
-            <th>Quality</th>
-          </tr>
-        </thead>
-        <tbody>
-          {c.items.map((i) => (
-            <tr key={i.id}>
-              <td>{i.lineNo}</td>
-              <td>
-                {i.materialCode} · {i.materialName}
-              </td>
-              <td>
-                <Fig type="contract_item" id={i.id} field="quantity">
-                  {i.quantity} {i.unit}
-                </Fig>
-              </td>
-              <td>
-                <Fig type="contract_item" id={i.id} field="tolerancePct">
-                  {i.tolerancePct}%
-                </Fig>
-              </td>
-              <td>
-                {i.qualitySpec ?? ''}{' '}
-                {i.quality.map((q) => `${q.element} ${q.percentage}%`).join(', ')}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </>
-  );
-}
-
-function DeliveriesTab({ o, checks }: { o: ContractOverview; checks: ChecksState }) {
-  return (
-    <>
-      <h3>Goods receipts against the contract</h3>
-      <WithChecks state={checks}>{(c) => <ReceiptChecks checks={c.receipts} />}</WithChecks>
-      <h3>Contract total</h3>
-      <Totals type="contract" id={o.contract.id} {...o.totals} />
-      <h3>Call-offs</h3>
-      <table className="process-table">
-        <tbody>
-          {o.callOffs.map((c) => (
-            <tr key={c.id}>
-              <td>{c.number}</td>
-              <td>
-                <Fig type="call_off" id={c.id} field="quantity">
-                  {c.quantity} {c.unit}
-                </Fig>
-              </td>
-              <td>{c.callOffDate}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {o.deliveries.map((d) => {
-        const totals = o.deliveryTotals.find((t) => t.deliveryId === d.id)?.totals;
-        return (
-          <section key={d.id}>
-            <h3>
-              Delivery {d.number} ({d.deliveryDate})
-            </h3>
-            {totals && <Totals type="delivery" id={d.id} {...totals} />}
-            <table className="process-table">
-              <thead>
-                <tr>
-                  <th>Lot</th>
-                  <th>NWW</th>
-                  <th>H2O %</th>
-                  <th>NDW</th>
-                  <th>Metal content</th>
-                </tr>
-              </thead>
-              <tbody>
-                {o.lots
-                  .filter((l) => l.deliveryId === d.id)
-                  .map((l) => (
-                    <tr key={l.id}>
-                      <td>{l.number}</td>
-                      <td>
-                        <Fig type="lot" id={l.id} field="nwwKg">
-                          {l.nwwKg} kg
-                        </Fig>
-                      </td>
-                      <td>
-                        <Fig type="lot" id={l.id} field="h2oPct">
-                          {l.h2oPct}%
-                        </Fig>
-                      </td>
-                      <td>
-                        <Fig type="lot" id={l.id} field="ndwKg">
-                          {l.ndwKg} kg
-                        </Fig>
-                      </td>
-                      <td>
-                        {l.elements.map((e) => (
-                          <span key={e.element}>
-                            {e.element}{' '}
-                            <Fig type="lot" id={l.id} field={`pct:${e.element}`}>
-                              {e.percentage}%
-                            </Fig>{' '}
-                            ={' '}
-                            <Fig type="lot" id={l.id} field={`kg:${e.element}`}>
-                              {e.kg} kg
-                            </Fig>{' '}
-                          </span>
-                        ))}
-                      </td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-          </section>
-        );
-      })}
-    </>
-  );
-}
-
-function QualityTab({ o, checks }: { o: ContractOverview; checks: ChecksState }) {
-  return (
-    <>
-      <h3>Analyses against the contract quality</h3>
-      <WithChecks state={checks}>{(c) => <SpecCheck check={c.spec} />}</WithChecks>
-      <h3>Active quality per lot</h3>
-      <ul>
-        {o.activeQuality.map(({ lotId, quality }) => (
-          <li key={lotId}>
-            {o.lots.find((l) => l.id === lotId)?.number}:{' '}
-            {quality.stage ? `${quality.stage.code} · ${quality.stage.name}` : 'no quality yet'}
-          </li>
-        ))}
-      </ul>
-      <h3>Inspection lots</h3>
-      <ul>
-        {o.inspectionLots.map((i) => (
-          <li key={i.id}>
-            {i.number} · {i.deliveryNumber} · {i.inspector} · {i.inspectionDate}
-          </li>
-        ))}
-      </ul>
-      <h3>Analyses</h3>
-      <table className="process-table">
-        <tbody>
-          {o.analyses.map((a) => (
-            <tr key={a.id}>
-              <td>{a.lotNumber}</td>
-              <td>{a.stageCode}</td>
-              <td>
-                {a.elements.map((e) => (
-                  <span key={e.element}>
-                    {e.element}{' '}
-                    <Fig type="analysis" id={a.id} field={`pct:${e.element}`}>
-                      {e.percentage}% {e.basis}
-                    </Fig>{' '}
-                  </span>
-                ))}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <h3>Certificates</h3>
-      <ul>
-        {o.certificates.map((c) => (
-          <li key={c.id}>
-            {c.number} · {certificateKindLabels[c.kind]} · {c.inspectionLotNumber} · {c.lotNumber} ·{' '}
-            {c.issuer}
-          </li>
-        ))}
-      </ul>
-    </>
-  );
-}
-
-function InvoicesTab({ o, checks }: { o: ContractOverview; checks: ChecksState }) {
-  if (o.invoices.length === 0) return <p className="muted">No invoices yet.</p>;
-  return (
-    <>
-      {o.invoices.map((inv) => (
-        <section key={inv.id}>
-          <h3>
-            {inv.number} · {invoiceKindLabels[inv.kind]} · {inv.invoiceDate}
-            {inv.deliveryNumber ? ` · ${inv.deliveryNumber}` : ''}
-          </h3>
-          <p>
-            NWW{' '}
-            <Fig type="invoice" id={inv.id} field="nwwKg">
-              {inv.nwwKg} kg
-            </Fig>
-            , NDW{' '}
-            <Fig type="invoice" id={inv.id} field="ndwKg">
-              {inv.ndwKg} kg
-            </Fig>
-          </p>
-          <table className="process-table">
-            <thead>
-              <tr>
-                <th>Metal</th>
-                <th>Assay %</th>
-                <th>Payable %</th>
-                <th>Price per mt</th>
-                <th>Amount</th>
-              </tr>
-            </thead>
-            <tbody>
-              {inv.lines.map((l) => (
-                <tr key={l.element}>
-                  <td>{l.element}</td>
-                  <td>{l.assayPct}</td>
-                  <td>{l.payablePct}</td>
-                  <td>{l.metalPrice}</td>
-                  <td>
-                    <Fig type="invoice" id={inv.id} field={`amount:${l.element}`}>
-                      {l.amount}
-                    </Fig>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p>
-            Charges {inv.chargesTotal}. Total{' '}
-            <Fig type="invoice" id={inv.id} field="total">
-              {inv.total}
-            </Fig>{' '}
-            {inv.currency}, amount due{' '}
-            <Fig type="invoice" id={inv.id} field="amountDue">
-              {inv.amountDue}
-            </Fig>
-          </p>
-          <WithChecks state={checks}>
-            {(c) => {
-              const match = c.matches.find((m) => m.invoiceId === inv.id);
-              return match ? <ThreeWayMatch match={match} /> : null;
-            }}
-          </WithChecks>
-        </section>
-      ))}
-    </>
-  );
-}
-
-function PricingTab({ o }: { o: ContractOverview }) {
-  return (
-    <PricingLinesTable
-      lines={o.metalPricingLines}
-      itemLabel={(id) => String(o.contract.items.find((i) => i.id === id)?.lineNo ?? '')}
-    />
-  );
-}
-
-function HedgingTab({ o }: { o: ContractOverview }) {
-  return (
-    <>
-      <HedgingLinesTable lines={o.hedgingLines} totals={hedgingTotals(o.hedgingLines)} />
-      <p>
-        <Link to={hedgingUrl({ contractId: o.contract.id })}>Open in Hedging</Link>
-      </p>
-    </>
-  );
-}
-
-function DocumentsTab({ o }: { o: ContractOverview }) {
-  return (
-    <DocumentViewer documents={o.documents}>
-      <ul>
-        {o.documents.map((d) => (
-          <li key={d.id}>
-            {d.filename} <span className="muted">({d.objectType})</span>
-          </li>
-        ))}
-      </ul>
-    </DocumentViewer>
-  );
-}
+import {
+  DeliveriesTab,
+  DocumentsTab,
+  HedgingTab,
+  InvoicesTab,
+  OverviewTab,
+  PricingTab,
+  QualityTab,
+  WaterfallCard,
+} from './OverviewTabs';
+import { savedOptions, savedParts, savedPricingLines, savedStarts } from './saved-form';
 
 const FORM_ID = 'contract-form';
 
@@ -518,9 +105,23 @@ export function NewContractPage({
   );
 }
 
+/** The open tab of a saved contract; after a failed save it moves to the first tab that has an error. */
+function useSavedTab(errors: Errors) {
+  const [tab, setTab] = useState<string>(() => firstSharedErrorTab(errors) ?? 'details');
+  const [seen, setSeen] = useState(errors);
+  if (seen !== errors) {
+    setSeen(errors);
+    const first = firstSharedErrorTab(errors);
+    if (first) setTab(first);
+  }
+  return [tab, setTab] as const;
+}
+
 /**
- * One page per contract: the edit tabs (Details, Item and quality, Pricing conditions, Charges and
- * limits) beside the overview tabs that bring everything together.
+ * One page per contract, laid out like a draft contract in review mode (`ContractLayout`): header,
+ * summary card and the Header, Item and quality and Pricing conditions tabs as cards of read-only lines
+ * with a pencil, then the saved-only tabs (Overview, Deliveries and lots ...) in the same card style.
+ * It posts the same form fields the contract form always did (`contractBody`).
  */
 export function ContractOverviewPage({
   overview,
@@ -533,21 +134,38 @@ export function ContractOverviewPage({
   errors?: Errors | undefined;
   contractValue?: { total: string; currency: string } | null | undefined;
 }) {
-  const [tab, setTab] = useTabOnErrors(errors);
+  const [tab, setTab] = useSavedTab(errors);
+  const testMode = useTestMode();
   const c = overview.contract;
-  const form = useContractForm({
-    direction: c.direction,
-    contract: c,
-    pickers,
-    errors,
-    contractValue: contractValue
-      ? `${formatNumber(contractValue.total)} ${contractValue.currency}`
-      : 'Not valued yet',
-  });
+  const multiItem = c.items.length > 1;
+  const role = c.direction === 'purchase' ? 'Vendor' : 'Customer';
+  const starts = savedStarts(c);
+  const live = useLiveValues(starts);
+  const options = savedOptions(pickers, c);
   const checks = useContractChecks(
     c.id,
     tab === 'quality' || tab === 'deliveries' || tab === 'invoices'
   );
+  const env: ReviewEnv = {
+    errors,
+    error: (...keys) => keys.map((key) => errors[key]).find(Boolean),
+    onCommit: (_names, values) => live.record(values),
+  };
+  const now = live.values;
+  const summary = contractSummary({
+    role,
+    partnerName: pickers.partners.find((p) => p.id === now.partnerId)?.name ?? null,
+    startDate: now.startDate ?? '',
+    endDate: now.endDate ?? '',
+    materialName: pickers.materials.find((m) => m.id === now.materialId)?.name ?? null,
+    quantity: now.quantity ?? '',
+    unit: now.unit ?? '',
+    currency: now.currency || 'USD',
+    provisionalPct: now.provisionalPct ?? '',
+    value: contractValue
+      ? `${formatNumber(contractValue.total)} ${contractValue.currency}`
+      : 'Not valued yet',
+  });
   const panels: Record<OverviewTabId, ReactNode> = {
     overview: <OverviewTab o={overview} />,
     deliveries: <DeliveriesTab o={overview} checks={checks} />,
@@ -555,12 +173,20 @@ export function ContractOverviewPage({
     invoices: <InvoicesTab o={overview} checks={checks} />,
     pricing: <PricingTab o={overview} />,
     hedging: <HedgingTab o={overview} />,
-    waterfall: <WaterfallTab contractId={c.id} enabled={tab === 'waterfall'} />,
+    waterfall: <WaterfallCard contractId={c.id} enabled={tab === 'waterfall'} />,
     documents: <DocumentsTab o={overview} />,
   };
   return (
     <Form method="post" id={FORM_ID} className="contract-record" noValidate>
-      <RecordPage
+      <ContractLayout
+        env={env}
+        options={options}
+        starts={starts}
+        testMode={testMode}
+        role={role}
+        pricingLines={savedPricingLines(c)}
+        saved={savedParts(c)}
+        multiItem={multiItem}
         breadcrumb={breadcrumbOf(c.direction, c.number)}
         title={c.number}
         status={
@@ -569,16 +195,15 @@ export function ContractOverviewPage({
           </StatusChip>
         }
         listUrl={`/process/${directionLabels[c.direction].menu}/contracts`}
-        {...(form.editable ? { formId: FORM_ID } : {})}
+        {...(multiItem ? {} : { formId: FORM_ID })}
         backToList
         saveLabel="Save changes"
-        summary={form.summary}
-        tabs={[...form.tabs, ...overviewTabs.map((t) => ({ id: t.id, label: t.label }))]}
-        activeTab={tab}
+        summary={summary}
+        errors={errors}
+        tab={tab}
         onTabChange={setTab}
-        tabBar={<ContractTabBar formTabs={form.tabs} current={tab} onSelect={setTab} saved />}
-        hasErrors={form.hasErrors}
-        panel={(id) => form.panel(id) ?? panels[id as OverviewTabId]}
+        extraTabs={overviewTabs}
+        extraPanel={(id) => panels[id as OverviewTabId]}
       />
     </Form>
   );

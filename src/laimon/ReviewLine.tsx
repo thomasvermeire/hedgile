@@ -19,7 +19,7 @@ export interface ReviewEnv {
   /** The first error message among the keys. */
   error: (...keys: string[]) => string | undefined;
   /** A line was saved with other values: the screen is changed and its counts are worked out again. */
-  onCommit: (names: string[]) => void;
+  onCommit: (names: string[], values?: Record<string, string>) => void;
 }
 
 const Env = createContext<ReviewEnv | null>(null);
@@ -66,15 +66,18 @@ export function ReviewCard({
   title,
   subtitle,
   pill,
+  wide = false,
   children,
 }: {
   title: string;
   subtitle?: string;
   pill?: ReactNode;
+  /** Full width of the page (the saved contract's tables), instead of the form column. */
+  wide?: boolean;
   children: ReactNode;
 }) {
   return (
-    <section className="rv-card" aria-label={title}>
+    <section className={wide ? 'rv-card rv-card--wide' : 'rv-card'} aria-label={title}>
       <header className="rv-card__head">
         <div className="rv-card__titles">
           <h3>{title}</h3>
@@ -179,7 +182,10 @@ export function ReviewLine({
     setValues(next);
     setEditing(false);
     if (changed) {
-      env.onCommit(Object.values(names));
+      env.onCommit(
+        Object.values(names),
+        Object.fromEntries(Object.entries(names).map(([field, name]) => [name, next[field] ?? '']))
+      );
       onSaved?.(next);
     }
   }
@@ -209,6 +215,30 @@ export function ReviewLine({
       {Object.entries(names).map(([field, name]) => (
         <input key={name} type="hidden" name={name} value={values[field] ?? ''} />
       ))}
+    </div>
+  );
+}
+
+/**
+ * A line that is only shown (the saved contract page's overview and its posting date): the same label
+ * and value layout as a ReviewLine, without a pencil and without inputs.
+ */
+export function StaticLine({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="rv-line rv-line--static">
+      <span className="rv-line__label">{label}</span>
+      <span className="rv-line__value">
+        {children === '' || children == null ? <span className="muted">Not set</span> : children}
+        {hint && <span className="muted"> · {hint}</span>}
+      </span>
     </div>
   );
 }

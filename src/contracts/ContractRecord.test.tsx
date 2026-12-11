@@ -167,6 +167,15 @@ function renderSaved(contract: ContractDetail = saved, errors?: Record<string, s
   return { sent, ...render(<RouterProvider router={router} />) };
 }
 
+/** The read-only line of a card of the shared layout, found by its label. */
+function lineOf(panel: HTMLElement, label: string): HTMLElement {
+  const found = Array.from(panel.querySelectorAll<HTMLElement>('.rv-line__label')).find(
+    (el) => el.textContent === label
+  );
+  if (!found?.parentElement) throw new Error(`No line ${label}`);
+  return found.parentElement;
+}
+
 const tab = (name: string) => screen.getByRole('tab', { name: new RegExp(`^${name}`) });
 const openTab = (name: string) => userEvent.click(tab(name));
 const pricingRows = () =>
@@ -240,14 +249,13 @@ describe('Contract record page', () => {
     expect(screen.getByText(`${overviewTabs.length} more after saving`)).toBeInTheDocument();
   });
 
-  it('AC3: on a saved contract the edit tabs come first, then Overview and the pinned sections', () => {
+  it('AC3: on a saved contract the shared tabs come first, then Overview and the pinned sections', () => {
     renderSaved();
     const names = screen.getAllByRole('tab').map((t) => t.textContent);
     expect(names).toEqual([
-      'Details',
+      'Header',
       'Item and quality',
       'Pricing conditions',
-      'Charges and limits',
       'Overview',
       'Deliveries and lots',
       'Invoices',
@@ -257,29 +265,21 @@ describe('Contract record page', () => {
     expect(screen.queryByText(/more after saving/)).toBeNull();
   });
 
-  it('AC3: the Item and quality tab has the Item card and the quality table with its hint', async () => {
+  it('AC3: the Item and quality tab has the Item card and the quality table', async () => {
     renderSaved();
     await openTab('Item and quality');
     const panel = screen.getByRole('tabpanel', { name: 'Item and quality' });
-    for (const label of [
-      'Material',
-      'Quantity',
-      'Unit',
-      'Tolerance ± %',
-      'Quality specification',
-    ]) {
-      expect(within(panel).getByLabelText(label)).toBeInTheDocument();
-    }
-    const table = within(panel).getByRole('table');
+    expect(lineOf(panel, 'Material')).toHaveTextContent('M-0001 · Nickel intermediate');
+    expect(lineOf(panel, 'Quantity')).toHaveTextContent('5000 mt');
+    expect(lineOf(panel, 'Tolerance')).toHaveTextContent('± 10%');
+    expect(lineOf(panel, 'Quality spec')).toHaveTextContent('Not set');
+    const table = within(panel).getAllByRole('table')[0]!;
     expect(
       within(table)
         .getAllByRole('columnheader')
         .map((h) => h.textContent)
-    ).toEqual(['Element', 'Basis', 'Typical %', 'Min %', 'Max %']);
-    expect(within(table).getByLabelText('Ni min %')).toHaveValue('38');
-    expect(
-      within(panel).getByText(/It starts as the material's typical analysis/)
-    ).toBeInTheDocument();
+    ).toEqual(['Element', 'Basis', 'Typical %', 'Min %', 'Max %', '']);
+    expect(within(table).getAllByRole('row')[1]).toHaveTextContent('NiNDW4038—');
   });
 
   it('AC2: the Contractual analysis is entered by hand: min and max per element, a moisture row included, sent with the contract', async () => {
@@ -287,12 +287,18 @@ describe('Contract record page', () => {
     await openTab('Item and quality');
     const panel = screen.getByRole('tabpanel', { name: 'Item and quality' });
     expect(
-      within(panel).getByRole('heading', { name: 'Contractual analysis' })
+      within(panel).getByRole('region', { name: 'Quality · contractual analysis' })
     ).toBeInTheDocument();
-    // the saved item has no moisture line: the form offers one
-    await userEvent.type(within(panel).getByLabelText('H2O typical %'), '46');
-    await userEvent.type(within(panel).getByLabelText('H2O max %'), '50');
-    await userEvent.type(within(panel).getByLabelText('Ni max %'), '42');
+    // the saved item has no moisture line: the card offers one
+    await userEvent.click(within(panel).getByRole('button', { name: '+ Add moisture (H2O)' }));
+    const row = within(panel).getByLabelText('Typical %').closest('td') as HTMLElement;
+    await userEvent.type(within(row).getByLabelText('Typical %'), '46');
+    await userEvent.type(within(row).getByLabelText('Maximum %'), '50');
+    await userEvent.click(within(row).getByRole('button', { name: 'Save' }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Edit Ni' }));
+    const ni = within(panel).getAllByLabelText('Maximum %')[0]!.closest('td') as HTMLElement;
+    await userEvent.type(within(ni).getByLabelText('Maximum %'), '42');
+    await userEvent.click(within(ni).getByRole('button', { name: 'Save' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     const body = sent[0] as { items: { quality: Record<string, string>[] }[] };
     expect(body.items[0]?.quality).toEqual([
@@ -372,30 +378,37 @@ describe('Contract record page', () => {
     expect(body.containerLimits).toEqual([]);
   });
 
-  it('AC4: each row shows its rule in words and disables the fields the rule does not use', async () => {
+  it('AC4: each saved pricing row shows its rule in words, and its QP inputs are only those the rule uses', async () => {
     renderSaved();
     await openTab('Pricing conditions');
-    const row = pricingRows()[0]!;
-    expect(row).toHaveTextContent('First 10 business days of M+1');
-    expect(within(row).getByLabelText('Fixed month')).toBeDisabled();
-    expect(within(row).getByLabelText('Business days')).toBeEnabled();
-    await userEvent.selectOptions(within(row).getByLabelText('QP rule'), 'fixed_month');
-    expect(within(row).getByLabelText('Business days')).toBeDisabled();
-    expect(within(row).getByLabelText('Month offset (M+n)')).toBeDisabled();
-    await userEvent.type(within(row).getByLabelText('Fixed month'), '2019-03');
-    expect(row).toHaveTextContent('Fixed month 2019-03');
-    await userEvent.selectOptions(within(row).getByLabelText('QP rule'), 'spot');
-    expect(row).toHaveTextContent('Spot');
+    const card = screen.getByRole('region', { name: 'Nickel · LME Nickel Cash' });
+    const row = within(card).getAllByRole('row')[1]!;
+    expect(row).toHaveTextContent(
+      'Average of the first 10 business days of the month after the delivery month (M+1)'
+    );
+    await userEvent.click(within(row).getByRole('button', { name: /^Edit / }));
+    const editing = within(card).getByLabelText('Quotational period').closest('td') as HTMLElement;
+    expect(within(editing).getByLabelText('Days (n)')).toBeEnabled();
+    expect(within(editing).queryByLabelText('Month (YYYY-MM)')).toBeNull();
+    await userEvent.selectOptions(
+      within(editing).getByLabelText('Quotational period'),
+      'fixed_month'
+    );
+    expect(within(editing).queryByLabelText('Days (n)')).toBeNull();
+    expect(within(editing).queryByLabelText('Months after (M+)')).toBeNull();
+    await userEvent.type(within(editing).getByLabelText('Month (YYYY-MM)'), '2019-03');
+    expect(editing).toHaveTextContent('Average of March 2019 (fixed month)');
+    await userEvent.selectOptions(within(editing).getByLabelText('Quotational period'), 'spot');
+    expect(editing).toHaveTextContent('Spot price');
   });
 
-  it('AC5: a row is named after its metal and reference, or asks to choose one, never Metal 1', async () => {
+  it('AC5: a saved metal card is named after its metal and reference, a new one asks to choose one, never Metal 1', async () => {
     renderSaved();
     await openTab('Pricing conditions');
-    expect(screen.getByRole('group', { name: 'Nickel · LME Nickel Cash' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Nickel · LME Nickel Cash' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: '+ Add metal' }));
-    const fresh = screen.getByRole('group', { name: 'Choose a reference' });
-    await userEvent.selectOptions(within(fresh).getByLabelText('Reference'), 'ref_co');
-    expect(screen.getByRole('group', { name: 'Cobalt · MB Cobalt Standard' })).toBeInTheDocument();
+    const fresh = screen.getByRole('region', { name: 'Choose a reference' });
+    expect(within(fresh).getByLabelText('Metal reference')).toBeInTheDocument();
     expect(screen.queryByText(/Metal \d/)).toBeNull();
   });
 
@@ -466,24 +479,29 @@ describe('Contract record page', () => {
     ]);
   });
 
-  it('AC2: a saved contract opens with each charge on its own choice', async () => {
-    renderSaved({
+  it('AC2: a saved contract opens with each charge on its own effect, and the choice is sent with the cost', async () => {
+    const { sent } = renderSaved({
       ...saved,
       charges: [
         { ...saved.charges[0]!, code: 'TC' },
         { ...saved.charges[0]!, code: 'PREM', amountPerWmt: '10', direction: 'add' },
       ],
     });
-    await openTab('Charges and limits');
-    const panel = screen.getByRole('tabpanel', { name: 'Charges and limits' });
-    const choices = within(panel).getAllByLabelText('Deduct or add');
-    expect(choices[0]).toHaveValue('deduct');
-    expect(choices[1]).toHaveValue('add');
+    await openTab('Pricing conditions');
+    const rows = within(screen.getByRole('region', { name: 'Charges' })).getAllByRole('row');
+    expect(rows[1]).toHaveTextContent('TC− Deduct35USDper WMT');
+    expect(rows[2]).toHaveTextContent('PREM+ Add10USDper WMT');
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    const body = sent[0] as { charges: { code: string; direction: string }[] };
+    expect(body.charges.map((c) => [c.code, c.direction])).toEqual([
+      ['TC', 'deduct'],
+      ['PREM', 'add'],
+    ]);
   });
 
-  it('AC6: a blank charge row is not sent, and the error of the next one lands on its own row', async () => {
+  it('AC6: a server error on a charge opens that charge row on the Pricing conditions tab', async () => {
     renderSaved(saved, { 'charges.0.amountPerWmt': 'Enter a number of 0 or more' });
-    await openTab('Charges and limits');
+    expect(tab('Pricing conditions')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('Enter a number of 0 or more')).toBeInTheDocument();
   });
 
@@ -494,19 +512,14 @@ describe('Contract record page', () => {
       endDate: 'The end date is before the start',
       'charges.0.code': 'Enter a code',
     });
-    for (const name of [
-      'Details',
-      'Item and quality',
-      'Pricing conditions',
-      'Charges and limits',
-    ]) {
+    for (const name of ['Header', 'Item and quality', 'Pricing conditions']) {
       expect(within(tab(name)).getByRole('img', { name: 'has errors' })).toBeInTheDocument();
     }
     expect(
       within(tab('Deliveries and lots')).queryByRole('img', { name: 'has errors' })
     ).toBeNull();
     expect(screen.getByRole('alert')).toHaveTextContent('Not saved');
-    expect(tab('Details')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('Header')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('The end date is before the start')).toBeInTheDocument();
   });
 
@@ -515,7 +528,7 @@ describe('Contract record page', () => {
     expect(
       within(tab('Pricing conditions')).getByRole('img', { name: 'has errors' })
     ).toBeInTheDocument();
-    expect(within(tab('Details')).queryByRole('img', { name: 'has errors' })).toBeNull();
+    expect(within(tab('Header')).queryByRole('img', { name: 'has errors' })).toBeNull();
     expect(within(tab('Item and quality')).queryByRole('img', { name: 'has errors' })).toBeNull();
     expect(tab('Pricing conditions')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('Choose a metal reference')).toBeInTheDocument();

@@ -35,6 +35,17 @@ function typicalOf(options: ConfirmOptions, materialId: string, element: string)
 }
 
 const MOISTURE = 'H2O';
+const MOISTURE_BASIS = 'NWW';
+
+/** What a saved contract adds to the item tab: its stored quality lines, container limits and spec. */
+export interface SavedItem {
+  qualitySpec: string;
+  /** Rows of the contract's quality (element, basis, percentage = typical, minPct, maxPct). */
+  quality: Values[];
+  containers: Values[];
+}
+
+const QUALITY_FIELDS = ['element', 'basis', 'percentage', 'minPct', 'maxPct'] as const;
 
 function Head({ children }: { children: ReactNode }) {
   return <th scope="col">{children}</th>;
@@ -49,9 +60,10 @@ export function ItemTab({
   options,
   starts,
   flagged,
-  analysis,
-  analysisFlagged,
+  analysis = [],
+  analysisFlagged = false,
   pills,
+  saved,
 }: {
   env: ReviewEnv;
   options: ConfirmOptions;
@@ -59,9 +71,11 @@ export function ItemTab({
   starts: Record<string, string>;
   /** Is any of these form fields to check? */
   flagged: (names: readonly string[]) => boolean;
-  analysis: readonly AnalysisDraftLine[];
-  analysisFlagged: boolean;
-  pills: { item: ReactNode; quality: ReactNode };
+  analysis?: readonly AnalysisDraftLine[];
+  analysisFlagged?: boolean;
+  pills?: { item?: ReactNode; quality?: ReactNode };
+  /** A saved contract: its quality lines are the contract's own and its container limits are posted as `limit.N.*`. */
+  saved?: SavedItem;
 }) {
   const start = (name: string) => starts[name] ?? '';
   const [materialId, setMaterialId] = useState(start('materialId'));
@@ -82,16 +96,32 @@ export function ItemTab({
     return m ? `${m.code} · ${m.name}` : '';
   };
 
-  const quality = useKeyedRows<Values>(analysis.map((l) => ({ ...l })));
-  const containers = useKeyedRows<Values>([]);
+  const quality = useKeyedRows<Values>(
+    saved ? saved.quality.map((l) => ({ ...l })) : analysis.map((l) => ({ ...l }))
+  );
+  const containers = useKeyedRows<Values>(saved ? saved.containers.map((l) => ({ ...l })) : []);
   const hasMoisture = quality.rows.some((r) => r.line.element?.toUpperCase() === MOISTURE);
+  const qualityFields = saved ? QUALITY_FIELDS : (['element', 'min', 'max'] as const);
+  const minOf = (v: Values) => (saved ? v.minPct : v.min);
+  const maxOf = (v: Values) => (saved ? v.maxPct : v.max);
+  const containerPrefix = saved ? 'limit' : 'container';
+  const blankQuality = (element: string): Values =>
+    saved
+      ? {
+          element,
+          basis: element.toUpperCase() === MOISTURE ? MOISTURE_BASIS : 'NDW',
+          percentage: '',
+          minPct: '',
+          maxPct: '',
+        }
+      : { element, min: '', max: '' };
 
   return (
     <>
       <ReviewCard
         title="Item"
         subtitle="The material bought and the agreed quantity."
-        pill={pills.item}
+        pill={pills?.item}
       >
         <ReviewLine
           label="Material"
@@ -195,18 +225,37 @@ export function ItemTab({
             </>
           )}
         />
+        {saved && (
+          <ReviewLine
+            label="Quality spec"
+            names={same('qualitySpec')}
+            initial={{ qualitySpec: saved.qualitySpec }}
+            openAtStart={false}
+            errorKeys={['qualitySpec', 'items.0.qualitySpec']}
+            display={(v) => v.qualitySpec ?? ''}
+            edit={(v) => (
+              <Field
+                label="Quality specification"
+                name="qualitySpec"
+                defaultValue={v.qualitySpec}
+                error={env.error('qualitySpec', 'items.0.qualitySpec')}
+              />
+            )}
+          />
+        )}
       </ReviewCard>
 
       <ReviewCard
         title="Quality · contractual analysis"
         subtitle="Limits per element, in %, laid over the material's typical analysis. Moisture is H2O."
-        pill={pills.quality}
+        pill={pills?.quality}
       >
         {quality.rows.length > 0 && (
           <table className="rv-table">
             <thead>
               <tr>
                 <Head>Element</Head>
+                {saved && <Head>Basis</Head>}
                 <Head>Typical %</Head>
                 <Head>Min %</Head>
                 <Head>Max %</Head>
@@ -219,25 +268,30 @@ export function ItemTab({
                 return (
                   <ReviewRow
                     key={key}
-                    prefix="analysis"
+                    prefix={saved ? 'quality' : 'analysis'}
                     index={n}
-                    fields={['element', 'min', 'max']}
+                    fields={qualityFields}
                     initial={line}
                     fresh={fresh}
-                    openAtStart={analysisFlagged || allEmpty(line)}
+                    openAtStart={(!saved && analysisFlagged) || allEmpty(line)}
                     errorKeys={[
                       `analysis.${n}.element`,
                       `analysis.${n}.min`,
                       `analysis.${n}.max`,
                       `items.0.quality.${n}`,
+                      `items.0.quality.${n}.minPct`,
+                      `items.0.quality.${n}.maxPct`,
+                      `items.0.quality.${n}.percentage`,
                     ]}
                     label={label}
-                    columns={5}
+                    columns={saved ? 6 : 5}
                     cells={(v) => [
                       v.element,
-                      typicalOf(options, materialId, v.element ?? '') || '—',
-                      limitText(v.min),
-                      limitText(v.max),
+                      ...(saved ? [v.basis || '—'] : []),
+                      (saved ? v.percentage : typicalOf(options, materialId, v.element ?? '')) ||
+                        '—',
+                      limitText(minOf(v)),
+                      limitText(maxOf(v)),
                     ]}
                     edit={(v, nameOf) => (
                       <>
@@ -247,17 +301,33 @@ export function ItemTab({
                           defaultValue={v.element}
                           error={env.error(`analysis.${n}.element`)}
                         />
+                        {saved && (
+                          <>
+                            <Select
+                              label="Basis"
+                              name={nameOf('basis')}
+                              defaultValue={v.basis ?? 'NDW'}
+                              options={['NDW', 'NWW'].map((b) => ({ value: b, label: b }))}
+                            />
+                            <Field
+                              label="Typical %"
+                              name={nameOf('percentage')}
+                              defaultValue={v.percentage}
+                              error={env.error(`items.0.quality.${n}.percentage`)}
+                            />
+                          </>
+                        )}
                         <Field
                           label="Minimum %"
-                          name={nameOf('min')}
-                          defaultValue={v.min}
-                          error={env.error(`analysis.${n}.min`)}
+                          name={nameOf(saved ? 'minPct' : 'min')}
+                          defaultValue={minOf(v)}
+                          error={env.error(`analysis.${n}.min`, `items.0.quality.${n}.minPct`)}
                         />
                         <Field
                           label="Maximum %"
-                          name={nameOf('max')}
-                          defaultValue={v.max}
-                          error={env.error(`analysis.${n}.max`)}
+                          name={nameOf(saved ? 'maxPct' : 'max')}
+                          defaultValue={maxOf(v)}
+                          error={env.error(`analysis.${n}.max`, `items.0.quality.${n}.maxPct`)}
                         />
                       </>
                     )}
@@ -270,18 +340,14 @@ export function ItemTab({
         )}
         {quality.rows.length === 0 && <p className="muted rv-empty">No limits per element.</p>}
         <div className="rv-card__add">
-          <button
-            type="button"
-            className="button"
-            onClick={() => quality.add({ element: '', min: '', max: '' })}
-          >
+          <button type="button" className="button" onClick={() => quality.add(blankQuality(''))}>
             + Add element
           </button>
           {!hasMoisture && (
             <button
               type="button"
               className="button"
-              onClick={() => quality.add({ element: MOISTURE, min: '', max: '' })}
+              onClick={() => quality.add(blankQuality(MOISTURE))}
             >
               + Add moisture (H2O)
             </button>
@@ -311,7 +377,7 @@ export function ItemTab({
               {containers.rows.map(({ key, line, fresh }, n) => (
                 <ReviewRow
                   key={key}
-                  prefix="container"
+                  prefix={containerPrefix}
                   index={n}
                   fields={['containerType', 'maxWmt']}
                   initial={line}

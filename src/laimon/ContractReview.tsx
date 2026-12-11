@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Form, useBlocker } from 'react-router';
-import { ContractTabBar } from '../contracts/ContractTabBar';
 import { useTestMode } from '../deliveries/ProcessPages';
 import { StatusChip } from '../ui/DataTable';
-import { RecordPage, type RecordTab } from '../ui/RecordPage';
 import { pickByName, prefillFor } from './confirm-form';
 import { placed, type ConfirmOptions } from './ConfirmDocumentFields';
-import { ContractFields, type ContractParts } from './ContractDraftFields';
+import { ContractFields } from './ContractDraftFields';
 import { parseAnalysisLines, parseChargeLines, parsePricingLines } from './contract-draft';
 import { DraftFileDrop } from './DraftFileDrop';
 import type { DraftFields, ExtractedField } from './kinds';
@@ -28,10 +26,9 @@ import {
   type CardSummary,
   type SourceStatus,
 } from './review-mode';
-import { NonMetalSection } from './ReviewCostsTab';
-import { HeaderTab } from './ReviewHeaderTab';
-import { ItemTab } from './ReviewItemTab';
-import { MetalPricingSection, pricingLineOf } from './ReviewPricingTab';
+import { contractSummary } from './contract-summary';
+import { ContractLayout, firstErrorTab, useLiveValues } from './ContractLayout';
+import { pricingLineOf } from './ReviewPricingTab';
 import { ReviewEnvProvider, SourcePill, type ReviewEnv } from './ReviewLine';
 
 type Errors = Partial<Record<string, string>>;
@@ -44,44 +41,12 @@ export interface ReviewDraft {
   hasFile: boolean;
 }
 
-/**
- * The tabs of the review screen. The contract screen's own list (`formTabs`) has a fourth, Charges
- * and limits; here charges and costs belong to Pricing conditions and the limits to Item and quality.
- */
-const reviewTabs = [
-  { id: 'details', label: 'Header' },
-  { id: 'item', label: 'Item and quality' },
-  { id: 'pricing-conditions', label: 'Pricing conditions' },
-] as const;
-
 /** The block a repeated row (`charge.0.name`) belongs to, for the source chips. */
 const rowBlocks: Record<string, string> = {
   charge: 'charges',
   pricing: 'pricing',
   analysis: 'analysis',
 };
-
-/** The tab that holds the field a server error is about. */
-function tabOfError(key: string): string {
-  if (key.startsWith('containerLimits')) return 'item';
-  if (
-    key.startsWith('charges') ||
-    ['fixedCosts', 'freightReimbursement', 'freightReimbursementCap'].includes(key)
-  )
-    return 'pricing-conditions';
-  if (key === 'pricing' || key.startsWith('items.0.pricing')) return 'pricing-conditions';
-  if (key.startsWith('analysis') || key.startsWith('items.0.quality')) return 'item';
-  if (key === 'items' || key.startsWith('items.')) return 'item';
-  if (['materialId', 'quantity', 'unit', 'tolerancePct'].includes(key)) return 'item';
-  return 'details';
-}
-
-function firstErrorTab(errors: Errors): string | null {
-  const tabs = Object.entries(errors)
-    .filter(([, message]) => Boolean(message))
-    .map(([key]) => tabOfError(key));
-  return reviewTabs.find((t) => tabs.includes(t.id))?.id ?? null;
-}
 
 interface ReviewProps {
   draft: ReviewDraft;
@@ -152,15 +117,30 @@ export function ContractReview({
     return () => document.removeEventListener('keydown', close);
   }, [selected]);
 
+  // What each form field starts with, and how sure Laimon is about it
+  const first = prefillFor('purchase_contract', draft.fields);
+  const match = options.vendorMatch;
+  const material = pickByName(options.materials, draft.fields.material?.value, (m) => m.name);
+  const starts: Record<string, string> = {
+    partnerId: match?.status === 'matched' ? match.partner.id : '',
+    materialId: material?.id ?? '',
+    ...Object.fromEntries(Object.entries(first).map(([k, v]) => [k, v ?? ''])),
+  };
   const recompute = useCallback(() => {
     if (formRef.current) setToFill(emptyRequired(new FormData(formRef.current)));
   }, []);
   useEffect(recompute, [recompute, commits]);
-  const onCommit = useCallback((names: string[]) => {
-    setDirty(true);
-    setEdited((prev) => new Set([...prev, ...names]));
-    setCommits((n) => n + 1);
-  }, []);
+  const live = useLiveValues(starts);
+  const record = live.record;
+  const onCommit = useCallback(
+    (names: string[], values?: Record<string, string>) => {
+      record(values);
+      setDirty(true);
+      setEdited((prev) => new Set([...prev, ...names]));
+      setCommits((n) => n + 1);
+    },
+    [record]
+  );
   // Opening another tab collapses the Source panel
   const changeTab = (id: string) => {
     setTab(id);
@@ -200,15 +180,6 @@ export function ContractReview({
     return () => window.removeEventListener('beforeunload', warn);
   }, [guard]);
 
-  // What each form field starts with, and how sure Laimon is about it
-  const first = prefillFor('purchase_contract', draft.fields);
-  const match = options.vendorMatch;
-  const material = pickByName(options.materials, draft.fields.material?.value, (m) => m.name);
-  const starts: Record<string, string> = {
-    partnerId: match?.status === 'matched' ? match.partner.id : '',
-    materialId: material?.id ?? '',
-    ...Object.fromEntries(Object.entries(first).map(([k, v]) => [k, v ?? ''])),
-  };
   // Lines that could not be read, so the block needs a look whatever the confidence
   const unreadable: Record<string, boolean> = {
     charges: parseChargeLines(draft.fields.charges?.value).unreadable.length > 0,
@@ -268,72 +239,25 @@ export function ContractReview({
     onCommit,
   };
 
-  const tabs: RecordTab[] = reviewTabs.map((t) => ({
-    id: t.id,
-    label: t.label,
-    hasError: Object.entries(errors).some(([key, message]) => message && tabOfError(key) === t.id),
-  }));
+  const now = live.values;
+  const summary = contractSummary({
+    role: 'Vendor',
+    partnerName: options.vendors.find((v) => v.id === now.partnerId)?.name ?? null,
+    startDate: now.startDate ?? '',
+    endDate: now.endDate ?? '',
+    materialName: options.materials.find((m) => m.id === now.materialId)?.name ?? null,
+    quantity: now.quantity ?? '',
+    unit: now.unit ?? '',
+    currency: now.currency || 'USD',
+    provisionalPct: now.provisionalPct ?? '',
+    value: 'After save',
+  });
   const unplaced = Object.entries(errors).filter(
     ([key, message]) =>
       message && !placed.purchase_contract.test(key) && key !== 'form' && key !== 'file'
   );
   const error = (...keys: string[]): string | undefined =>
     keys.map((key) => errors[key]).find(Boolean);
-
-  function panels(parts: ContractParts, id: string): ReactNode {
-    switch (id) {
-      case 'details':
-        return (
-          <HeaderTab
-            env={env}
-            options={options}
-            starts={starts}
-            flagged={flagged}
-            vendorName={String(draft.fields.vendor?.value ?? '')}
-            testMode={testMode}
-            notices={parts.notices}
-            pills={{
-              parties: cardPill('card:parties'),
-              dates: cardPill('card:dates'),
-              terms: cardPill('card:terms'),
-            }}
-          />
-        );
-      case 'item':
-        return (
-          <ItemTab
-            env={env}
-            options={options}
-            starts={starts}
-            flagged={flagged}
-            analysis={parseAnalysisLines(draft.fields.contractualAnalysis?.value).lines}
-            analysisFlagged={statuses.analysis === 'check'}
-            pills={{ item: cardPill('card:item'), quality: cardPill('card:quality') }}
-          />
-        );
-      case 'pricing-conditions':
-        return (
-          <>
-            <MetalPricingSection
-              env={env}
-              options={options}
-              lines={pricingLines}
-              pillFor={(metal) => cardPill(`card:pricing:${metal}`)}
-            />
-            <NonMetalSection
-              env={env}
-              charges={parseChargeLines(draft.fields.charges?.value).lines}
-              currency={starts.currency ?? ''}
-              starts={starts}
-              chargesPill={cardPill('card:charges')}
-              costsPill={cardPill('card:costs')}
-            />
-          </>
-        );
-      default:
-        return null;
-    }
-  }
 
   return (
     <div className="rv">
@@ -422,7 +346,28 @@ export function ContractReview({
                 options={options}
                 error={error}
                 render={(parts) => (
-                  <RecordPage
+                  <ContractLayout
+                    env={env}
+                    options={options}
+                    starts={starts}
+                    flagged={flagged}
+                    vendorName={String(draft.fields.vendor?.value ?? '')}
+                    testMode={testMode}
+                    notices={parts.notices}
+                    pricingLines={pricingLines}
+                    analysis={parseAnalysisLines(draft.fields.contractualAnalysis?.value).lines}
+                    analysisFlagged={statuses.analysis === 'check'}
+                    charges={parseChargeLines(draft.fields.charges?.value).lines}
+                    pills={{
+                      parties: cardPill('card:parties'),
+                      dates: cardPill('card:dates'),
+                      terms: cardPill('card:terms'),
+                      item: cardPill('card:item'),
+                      quality: cardPill('card:quality'),
+                      charges: cardPill('card:charges'),
+                      costs: cardPill('card:costs'),
+                      pricing: (metal) => cardPill(`card:pricing:${metal}`),
+                    }}
                     breadcrumb={[
                       { label: 'Process' },
                       { label: 'Purchasing' },
@@ -432,19 +377,10 @@ export function ContractReview({
                     title="New purchase contract"
                     status={<StatusChip>Draft</StatusChip>}
                     listUrl="/process/purchasing/contracts"
-                    tabs={tabs}
-                    activeTab={tab}
+                    summary={summary}
+                    errors={errors}
+                    tab={tab}
                     onTabChange={changeTab}
-                    tabBar={
-                      <ContractTabBar
-                        formTabs={tabs}
-                        current={tab}
-                        onSelect={changeTab}
-                        saved={false}
-                      />
-                    }
-                    hasErrors={tabs.some((t) => t.hasError)}
-                    panel={(id) => panels(parts, id)}
                   />
                 )}
               />
