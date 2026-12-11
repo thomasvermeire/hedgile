@@ -147,9 +147,6 @@ function renderPage(contract: ContractDetail | null) {
   return { sent, ...render(<RouterProvider router={router} />) };
 }
 
-const details = () => screen.getByRole('tabpanel', { name: 'Details' });
-const field = (label: string) => within(details()).getByLabelText(label) as HTMLInputElement;
-
 /** The read-only line of a card of the shared layout, found by its label. */
 function lineOf(panel: HTMLElement, label: string): HTMLElement {
   const found = Array.from(panel.querySelectorAll<HTMLElement>('.rv-line__label')).find(
@@ -167,28 +164,31 @@ async function editLine(label: string, edit: (box: HTMLElement) => Promise<void>
   await userEvent.click(within(box).getByRole('button', { name: 'Save' }));
 }
 
-/** Every new field of the contract model, by its label on the Details tab. */
-const NEW_FIELDS = [
-  'Our contract number',
-  'Expected delivery month',
-  'Expected shipment month',
-  'Holding title certificate date',
-  'Quantity basis',
-  'Contained metal element',
-  'Tolerance option holder',
-  'Days to pay the provisional invoice',
-  'Days to pay the final invoice',
-  'Freight reimbursement cap',
-];
-
 describe('Details tab of the contract record page: contract terms', () => {
-  it('AC2 a new contract shows every new field empty, never 0 or NaN', () => {
+  it('AC2 a new contract shows every new field empty, never 0 or NaN', async () => {
     renderPage(null);
-    for (const label of NEW_FIELDS) {
-      const input = field(label);
-      expect(input.value, label).toBe('');
+    const header = screen.getByRole('tabpanel', { name: 'Header' });
+    for (const label of [
+      'Our contract number',
+      'Delivery',
+      'Shipment',
+      'Holding title date',
+      'Payment',
+    ]) {
+      expect(lineOf(header, label), label).toHaveTextContent('Not set');
     }
-    expect(details().textContent).not.toMatch(/NaN|undefined|null/);
+    expect(header.textContent).not.toMatch(/NaN|undefined|null/);
+    await userEvent.click(screen.getByRole('tab', { name: 'Item and quality' }));
+    const item = screen.getByRole('tabpanel', { name: 'Item and quality' });
+    // the quantity line is open on a new contract: its basis and element start empty
+    for (const label of ['Quantity', 'Quantity basis', 'Element of the contained metal']) {
+      expect((within(item).getByLabelText(label) as HTMLInputElement).value, label).toBe('');
+    }
+    expect(item.textContent).not.toMatch(/NaN|undefined|null/);
+    await userEvent.click(screen.getByRole('tab', { name: 'Pricing conditions' }));
+    const pricing = screen.getByRole('tabpanel', { name: 'Pricing conditions' });
+    expect(lineOf(pricing, 'Freight reimbursement cap')).toHaveTextContent('Not set');
+    expect(pricing.textContent).not.toMatch(/NaN|undefined|null/);
   });
 
   it('AC2 a saved contract without the new fields shows them as Not set', () => {

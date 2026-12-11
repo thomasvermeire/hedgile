@@ -75,6 +75,34 @@ export function savedParts(c: ContractDetail): SavedParts {
   };
 }
 
+/** What a new contract (`contracts/new`) starts with: the contract form's defaults, nothing else. */
+export function newStarts(postingDate: string): Record<string, string> {
+  return {
+    postingDate,
+    currency: 'USD',
+    spotExchangeRate: '1',
+    provisionalPct: '90',
+    unit: 'mt',
+    tolerancePct: '0',
+  };
+}
+
+/** A new contract has no charges, quality lines or container limits of its own yet. */
+export function newParts(): SavedParts {
+  return { contractId: null, item: { qualitySpec: '', quality: [], containers: [] }, charges: [] };
+}
+
+/** The pickers as the shared tabs' selects take them. */
+export function pickerOptions(pickers: ContractPickers): ConfirmOptions {
+  return {
+    vendors: pickers.partners,
+    vendorMatch: null,
+    materials: pickers.materials,
+    references: pickers.references,
+    stages: [],
+  };
+}
+
 /** The pricing lines of the first item as the pricing cards keep them. */
 export function savedPricingLines(c: ContractDetail): ScreenPricingLine[] {
   return (c.items[0]?.pricing ?? []).map((p) => ({

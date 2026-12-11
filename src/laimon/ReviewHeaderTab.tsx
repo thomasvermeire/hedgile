@@ -35,6 +35,7 @@ export function HeaderTab({
   pills,
   role = 'Vendor',
   saved = false,
+  isNew = false,
 }: {
   env: ReviewEnv;
   options: ConfirmOptions;
@@ -55,6 +56,12 @@ export function HeaderTab({
    * does not carry (holding title date, spot exchange rate) get their lines.
    */
   saved?: boolean;
+  /**
+   * With `saved`: the contract form of a contract that is not created yet. The posting date is typed
+   * (it is fixed only once saved) and their document reference, which the contract form does not post,
+   * has no line.
+   */
+  isNew?: boolean;
 }) {
   const start = (name: string) => starts[name] ?? '';
   const values = (...names: string[]): Values =>
@@ -157,7 +164,7 @@ export function HeaderTab({
             />
           )}
         />
-        {saved ? (
+        {saved && isNew ? null : saved ? (
           <StaticLine
             label="Their document reference"
             hint="only if their invoices carry another number"
@@ -281,7 +288,7 @@ export function HeaderTab({
             )}
           />
         )}
-        {saved ? (
+        {saved && !isNew ? (
           <StaticLine label="Posting date">
             {posting.postingDate ? formatDate(posting.postingDate) : ''}
           </StaticLine>

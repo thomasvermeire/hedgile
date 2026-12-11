@@ -52,6 +52,11 @@ export const releases: Release[] = [
         title: 'A saved contract and all its tabs look like a contract draft in review mode',
         laimonadeId: '6b1c1e067686a105062fa3ea',
       },
+      {
+        type: 'improvement',
+        title: 'A new contract uses the same layout as a saved contract and a draft in review mode',
+        laimonadeId: null,
+      },
     ],
   },
   {

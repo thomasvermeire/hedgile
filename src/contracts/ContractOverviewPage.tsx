@@ -11,11 +11,9 @@ import {
 import type { ReviewEnv } from '../laimon/ReviewLine';
 import { StatusChip } from '../ui/DataTable';
 import { formatNumber } from '../ui/format';
-import { RecordPage } from '../ui/RecordPage';
+import { localToday } from '../posting/dates';
 import { directionLabels } from './contracts';
-import { useContractForm, type ContractPickers } from './ContractForm';
-import { ContractTabBar } from './ContractTabBar';
-import { formTabs, tabsWithErrors } from './form-view';
+import type { ContractPickers } from './ContractForm';
 import { overviewTabs, type ContractOverview, type OverviewTabId } from './overview';
 import {
   ChangesCard,
@@ -28,11 +26,21 @@ import {
   QualityTab,
   WaterfallCard,
 } from './OverviewTabs';
-import { savedOptions, savedParts, savedPricingLines, savedStarts } from './saved-form';
+import {
+  newParts,
+  newStarts,
+  pickerOptions,
+  savedOptions,
+  savedParts,
+  savedPricingLines,
+  savedStarts,
+} from './saved-form';
 
 const FORM_ID = 'contract-form';
 
 type Errors = Partial<Record<string, string>>;
+
+const NO_ERRORS: Errors = {};
 
 function breadcrumbOf(direction: 'purchase' | 'sales', last: string) {
   const labels = directionLabels[direction];
@@ -44,27 +52,11 @@ function breadcrumbOf(direction: 'purchase' | 'sales', last: string) {
   ];
 }
 
-/** The tab to open when a save failed: the first edit tab that has an error. */
-function firstErrorTab(errors: Errors): string | null {
-  const withErrors = tabsWithErrors(errors);
-  return formTabs.find((t) => withErrors.has(t.id))?.id ?? null;
-}
-
-const NO_ERRORS: Errors = {};
-
-/** The open tab; after a failed save it moves to the first tab that has an error. */
-function useTabOnErrors(errors: Errors) {
-  const [tab, setTab] = useState<string>(() => firstErrorTab(errors) ?? 'details');
-  const [seen, setSeen] = useState(errors);
-  if (seen !== errors) {
-    setSeen(errors);
-    const first = firstErrorTab(errors);
-    if (first) setTab(first);
-  }
-  return [tab, setTab] as const;
-}
-
-/** `contracts/new`: the contract form on a full-width page; the overview tabs wait until it is saved. */
+/**
+ * `contracts/new`: the same layout as a saved contract (`ContractLayout`): header, summary card and the
+ * Header, Item and quality and Pricing conditions tabs, every empty line open to type in. The saved-only
+ * tabs wait until it is created. It posts the contract form's fields (`contractBody`).
+ */
 export function NewContractPage({
   direction,
   pickers,
@@ -74,37 +66,58 @@ export function NewContractPage({
   pickers: ContractPickers;
   errors?: Errors | undefined;
 }) {
-  const form = useContractForm({
-    direction,
-    contract: null,
-    pickers,
+  const [tab, setTab] = useSavedTab(errors);
+  const testMode = useTestMode();
+  const role = direction === 'purchase' ? 'Vendor' : 'Customer';
+  const [starts] = useState(() => newStarts(localToday()));
+  const [parts] = useState(newParts);
+  const live = useLiveValues(starts);
+  const env: ReviewEnv = {
     errors,
-    contractValue: 'After save',
+    error: (...keys) => keys.map((key) => errors[key]).find(Boolean),
+    onCommit: (_names, values) => live.record(values),
+  };
+  const now = live.values;
+  const title = direction === 'purchase' ? 'New purchase contract' : 'New sales contract';
+  const summary = contractSummary({
+    role,
+    partnerName: pickers.partners.find((p) => p.id === now.partnerId)?.name ?? null,
+    startDate: now.startDate ?? '',
+    endDate: now.endDate ?? '',
+    materialName: pickers.materials.find((m) => m.id === now.materialId)?.name ?? null,
+    quantity: now.quantity ?? '',
+    unit: now.unit ?? '',
+    currency: now.currency || 'USD',
+    provisionalPct: now.provisionalPct ?? '',
+    value: 'After save',
   });
-  const [tab, setTab] = useTabOnErrors(errors);
   return (
     <Form method="post" id={FORM_ID} className="contract-record" noValidate>
-      <RecordPage
-        breadcrumb={breadcrumbOf(direction, form.title)}
-        title={form.title}
+      <ContractLayout
+        env={env}
+        options={pickerOptions(pickers)}
+        starts={starts}
+        testMode={testMode}
+        role={role}
+        pricingLines={NO_LINES}
+        saved={parts}
+        breadcrumb={breadcrumbOf(direction, title)}
+        title={title}
         status={<StatusChip>Draft</StatusChip>}
         listUrl={`/process/${directionLabels[direction].menu}/contracts`}
         formId={FORM_ID}
         backToList
         saveLabel="Create contract"
-        summary={form.summary}
-        tabs={form.tabs}
-        activeTab={tab}
+        summary={summary}
+        errors={errors}
+        tab={tab}
         onTabChange={setTab}
-        tabBar={
-          <ContractTabBar formTabs={form.tabs} current={tab} onSelect={setTab} saved={false} />
-        }
-        hasErrors={form.hasErrors}
-        panel={(id) => form.panel(id)}
       />
     </Form>
   );
 }
+
+const NO_LINES: never[] = [];
 
 /** The open tab of a saved contract; after a failed save it moves to the first tab that has an error. */
 function useSavedTab(errors: Errors) {

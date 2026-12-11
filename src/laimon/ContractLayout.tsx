@@ -74,7 +74,8 @@ export interface LayoutPills {
 
 /** What only a saved contract has: its own charges, quality lines and container limits. */
 export interface SavedParts {
-  contractId: string;
+  /** Null on a contract that is not created yet (`contracts/new`). */
+  contractId: string | null;
   item: SavedItem;
   charges: readonly Record<string, string>[];
 }
@@ -125,6 +126,8 @@ const NO_FLAGS = () => false;
  */
 export function ContractLayout(props: ContractLayoutProps) {
   const { env, options, starts, saved, errors, extraTabs = [], tab, multiItem = false } = props;
+  // The contract form of a contract that is not created yet: contract names, no saved-only tabs.
+  const isNew = Boolean(saved) && !saved?.contractId;
   const flagged = props.flagged ?? NO_FLAGS;
   const pills = props.pills ?? {};
   const tabs: RecordTab[] = reviewTabs.map((t) => ({
@@ -146,7 +149,7 @@ export function ContractLayout(props: ContractLayoutProps) {
       case 'details':
         return (
           <>
-            {saved && <input type="hidden" name="id" value={saved.contractId} />}
+            {saved?.contractId && <input type="hidden" name="id" value={saved.contractId} />}
             <HeaderTab
               env={env}
               options={options}
@@ -157,6 +160,7 @@ export function ContractLayout(props: ContractLayoutProps) {
               notices={props.notices}
               role={props.role ?? 'Vendor'}
               saved={Boolean(saved)}
+              isNew={isNew}
               pills={{ parties: pills.parties, dates: pills.dates, terms: pills.terms }}
             />
           </>
@@ -217,7 +221,7 @@ export function ContractLayout(props: ContractLayoutProps) {
             formTabs={tabs}
             current={tab}
             onSelect={props.onTabChange}
-            saved={Boolean(saved)}
+            saved={Boolean(saved) && !isNew}
           />
         }
         hasErrors={tabs.some((t) => t.hasError)}

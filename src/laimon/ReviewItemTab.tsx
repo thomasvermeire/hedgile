@@ -154,7 +154,7 @@ export function ItemTab({
           }}
           initial={quantityValues}
           openAtStart={
-            allEmpty(quantityValues) ||
+            (quantityValues.quantity ?? '').trim() === '' ||
             flagged(['quantity', 'unit', 'quantityBasis', 'quantityBasisElement'])
           }
           errorKeys={[

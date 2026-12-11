@@ -5000,6 +5000,11 @@ rect.arch-source--feed {
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 12px;
 }
+/* Inputs of an open line on a contract page: as high as the contract form's (44 px) */
+.contract-record .rv-line__inputs input,
+.contract-record .rv-line__inputs select {
+  min-height: 44px;
+}
 .rv-line__actions {
   display: flex;
   justify-content: flex-end;

@@ -177,10 +177,16 @@ function lineOf(panel: HTMLElement, label: string): HTMLElement {
   return found.parentElement;
 }
 
+/** Saves the open line of that label (its own Save button). */
+const saveLine = (label: string) =>
+  userEvent.click(
+    within(screen.getByRole('group', { name: `Editing ${label}` })).getByRole('button', {
+      name: 'Save',
+    })
+  );
+
 const tab = (name: string) => screen.getByRole('tab', { name: new RegExp(`^${name}`) });
 const openTab = (name: string) => userEvent.click(tab(name));
-const pricingRows = () =>
-  screen.queryAllByRole('group', { name: /Nickel|Cobalt|Choose a reference/ });
 
 describe('Contract record page', () => {
   it('AC2: a new contract opens a full-width page with Cancel and Create contract, not a side panel', () => {
@@ -209,36 +215,33 @@ describe('Contract record page', () => {
     expect(screen.getByRole('link', { name: 'Cancel' })).toBeInTheDocument();
   });
 
-  it('AC3: the form is split over Details, Item and quality, Pricing conditions, Charges and limits', () => {
+  it('AC3: a new contract has the tabs of a saved contract: Header, Item and quality, Pricing conditions', () => {
     renderNew();
     const names = screen.getAllByRole('tab').map((t) => t.textContent);
-    expect(names.slice(0, 4)).toEqual([
-      'Details',
-      'Item and quality',
-      'Pricing conditions',
-      'Charges and limits',
-    ]);
-    const details = screen.getByRole('tabpanel', { name: 'Details' });
-    expect(
-      within(details).getByRole('heading', { name: 'Parties and period' })
-    ).toBeInTheDocument();
-    expect(within(details).getByRole('heading', { name: 'Commercial terms' })).toBeInTheDocument();
-    for (const label of [
-      'Vendor',
-      'Vendor contract number',
-      'Posting date',
-      'Start date',
-      'End date',
-      'Delivery date',
-      'Currency',
-      'Spot exchange rate',
-      'Provisional %',
-      'Fixed costs',
-      'Freight reimbursement',
-    ]) {
-      expect(within(details).getByLabelText(label)).toBeInTheDocument();
+    expect(names).toEqual(['Header', 'Item and quality', 'Pricing conditions']);
+    const header = screen.getByRole('tabpanel', { name: 'Header' });
+    for (const card of ['Parties and references', 'Dates', 'Commercial terms']) {
+      expect(within(header).getByRole('heading', { name: card })).toBeInTheDocument();
     }
-    expect(within(details).getByText('Share paid on the provisional invoice')).toBeInTheDocument();
+    for (const label of ['Vendor', 'Start date', 'End date']) {
+      expect(within(header).getByLabelText(label)).toBeInTheDocument();
+    }
+    for (const line of [
+      'Our contract number',
+      'Their contract number',
+      'Delivery',
+      'Shipment',
+      'Posting date',
+      'Holding title date',
+      'Spot exchange rate',
+      'Payment',
+    ]) {
+      expect(lineOf(header, line)).toBeInTheDocument();
+    }
+    expect(lineOf(header, 'Currency')).toHaveTextContent('USD');
+    expect(lineOf(header, 'Provisional invoice')).toHaveTextContent('90');
+    // their document reference is not part of the contract form, so a new contract has no line for it
+    expect(within(header).queryByText('Their document reference')).toBeNull();
   });
 
   it('AC3: on a new contract the activity sections are not shown, a note says how many open after saving', () => {
@@ -321,9 +324,12 @@ describe('Contract record page', () => {
     expect(strip).toHaveTextContent('Not chosen yet');
     expect(strip).toHaveTextContent('Contract valueAfter save');
     await userEvent.selectOptions(screen.getByLabelText('Vendor'), 'bp_glencore');
+    await saveLine('Vendor');
     await openTab('Item and quality');
     await userEvent.selectOptions(screen.getByLabelText('Material'), 'mat_1');
+    await saveLine('Material');
     await userEvent.type(screen.getByLabelText('Quantity'), '5000');
+    await saveLine('Quantity');
     expect(strip).toHaveTextContent('Glencore International AG');
     expect(strip).toHaveTextContent('Nickel intermediate · 5,000 mt');
     expect(strip).toHaveTextContent('USD · 90 %');
@@ -336,30 +342,37 @@ describe('Contract record page', () => {
     expect(strip).toHaveTextContent('Period01 Jan 2019 – 31 Dec 2019');
   });
 
-  it('AC4: pricing conditions are rows added with + Add metal and removed with their remove button', async () => {
+  it('AC4: pricing conditions are metal cards added with + Add metal; Cancel takes a new one away', async () => {
     const { sent } = renderNew();
     await openTab('Pricing conditions');
-    expect(pricingRows()).toHaveLength(0);
-    expect(
-      screen.getByText(/One line per payable metal. The quotational period \(QP\)/)
-    ).toBeInTheDocument();
+    expect(screen.getByText('No payable metals yet.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: '+ Add metal' }));
     await userEvent.click(screen.getByRole('button', { name: '+ Add metal' }));
-    expect(pricingRows()).toHaveLength(2);
-    await userEvent.click(screen.getAllByRole('button', { name: /^Remove / })[0]!);
-    expect(pricingRows()).toHaveLength(1);
-    const row = pricingRows()[0]!;
-    await userEvent.selectOptions(within(row).getByLabelText('Reference'), 'ref_ni');
-    await userEvent.type(within(row).getByLabelText('Payable %'), '75');
+    expect(screen.getAllByRole('region', { name: 'Choose a reference' })).toHaveLength(2);
+    const [first] = screen.getAllByRole('region', { name: 'Choose a reference' });
+    // the new card's final line is open; Cancel on it takes the card away
+    const cancels = within(first!).getAllByRole('button', { name: 'Cancel' });
+    await userEvent.click(cancels[cancels.length - 1]!);
+    expect(screen.getAllByRole('region', { name: 'Choose a reference' })).toHaveLength(1);
+    const card = screen.getByRole('region', { name: 'Choose a reference' });
+    await userEvent.selectOptions(within(card).getByLabelText('Metal reference'), 'ref_ni');
+    await userEvent.click(within(card).getAllByRole('button', { name: 'Save' })[0]!);
+    const named = screen.getByRole('region', { name: 'Nickel · LME Nickel Cash' });
+    await userEvent.type(within(named).getByLabelText('Payable %'), '75');
+    await userEvent.type(within(named).getByLabelText('Days (n)'), '10');
+    await userEvent.click(within(named).getByRole('button', { name: 'Save' }));
+    expect(within(named).getAllByRole('row')[1]).toHaveTextContent('Final75%');
     await userEvent.click(screen.getByRole('button', { name: 'Create contract' }));
     const body = sent[0] as { items: { pricing: unknown[] }[] };
     // one row sent: no fixed slots, no empty ones
     expect(body.items[0]?.pricing).toEqual([
       {
         metalReferenceId: 'ref_ni',
+        kind: undefined,
+        qpEvent: undefined,
         payablePct: '75',
-        qpRule: 'spot',
-        qpN: undefined,
+        qpRule: 'first_n_business_days',
+        qpN: 10,
         qpOffset: undefined,
         qpMonth: undefined,
       },
@@ -415,23 +428,23 @@ describe('Contract record page', () => {
 
   it('AC6: charges and container limits are added and removed, with no fixed empty slots', async () => {
     const { sent } = renderNew();
-    await openTab('Charges and limits');
-    const panel = screen.getByRole('tabpanel', { name: 'Charges and limits' });
-    expect(within(panel).getByRole('heading', { name: 'Charges' })).toBeInTheDocument();
-    expect(
-      within(panel).getByRole('heading', { name: 'Delivery maximum per container type' })
-    ).toBeInTheDocument();
-    expect(within(panel).queryAllByLabelText('Code')).toHaveLength(0);
-    await userEvent.click(screen.getByRole('button', { name: '+ Add charge' }));
-    await userEvent.click(screen.getByRole('button', { name: '+ Add charge' }));
-    expect(within(panel).getAllByLabelText('Code')).toHaveLength(2);
-    await userEvent.type(within(panel).getAllByLabelText('Code')[1]!, 'TC');
-    await userEvent.type(within(panel).getAllByLabelText('Unit cost')[1]!, '35');
-    await userEvent.click(screen.getByRole('button', { name: 'Remove charge 1' }));
-    expect(within(panel).getAllByLabelText('Code')).toHaveLength(1);
-    await userEvent.click(screen.getByRole('button', { name: '+ Add container type' }));
-    await userEvent.type(within(panel).getByLabelText('Container type'), 'Half height');
-    await userEvent.type(within(panel).getByLabelText('Max WMT'), '90');
+    await openTab('Pricing conditions');
+    const charges = screen.getByRole('region', { name: 'Charges' });
+    expect(within(charges).queryAllByLabelText('Charge')).toHaveLength(0);
+    await userEvent.click(within(charges).getByRole('button', { name: '+ Add charge' }));
+    await userEvent.click(within(charges).getByRole('button', { name: '+ Add charge' }));
+    expect(within(charges).getAllByLabelText('Charge')).toHaveLength(2);
+    await userEvent.type(within(charges).getAllByLabelText('Charge')[1]!, 'TC');
+    await userEvent.type(within(charges).getAllByLabelText('Unit cost')[1]!, '35');
+    // Cancel on a charge that was just added takes it away
+    await userEvent.click(within(charges).getAllByRole('button', { name: 'Cancel' })[0]!);
+    expect(within(charges).getAllByLabelText('Charge')).toHaveLength(1);
+    await userEvent.click(within(charges).getByRole('button', { name: 'Save' }));
+    await openTab('Item and quality');
+    const item = screen.getByRole('tabpanel', { name: 'Item and quality' });
+    await userEvent.click(within(item).getByRole('button', { name: '+ Add container type' }));
+    await userEvent.type(within(item).getByLabelText('Container type'), 'Half height');
+    await userEvent.type(within(item).getByLabelText('Max WMT'), '90');
     await userEvent.click(screen.getByRole('button', { name: 'Create contract' }));
     const body = sent[0] as { charges: unknown[]; containerLimits: unknown[] };
     expect(body.charges).toEqual([
@@ -445,31 +458,28 @@ describe('Contract record page', () => {
       },
     ]);
     expect(body.containerLimits).toEqual([{ containerType: 'Half height', maxWmt: '90' }]);
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Remove container type Half height' })
-    );
-    expect(within(panel).queryAllByLabelText('Container type')).toHaveLength(0);
   });
 
   it('AC2: each charge row has a Deduct / Add choice, Deduct first, and the choice is sent with the cost', async () => {
     const { sent } = renderNew();
-    await openTab('Charges and limits');
-    const panel = screen.getByRole('tabpanel', { name: 'Charges and limits' });
-    await userEvent.click(screen.getByRole('button', { name: '+ Add charge' }));
-    await userEvent.click(screen.getByRole('button', { name: '+ Add charge' }));
-    const choices = within(panel).getAllByLabelText('Deduct or add');
+    await openTab('Pricing conditions');
+    const charges = screen.getByRole('region', { name: 'Charges' });
+    await userEvent.click(within(charges).getByRole('button', { name: '+ Add charge' }));
+    await userEvent.click(within(charges).getByRole('button', { name: '+ Add charge' }));
+    const choices = within(charges).getAllByLabelText('Deduct or add');
     expect(choices).toHaveLength(2);
     for (const c of choices) expect(c).toHaveValue('deduct');
     expect(
       within(choices[0]!)
-        .getAllByRole('option')
+        .getAllByRole<HTMLOptionElement>('option')
+        .filter((o) => o.value !== '')
         .map((o) => o.textContent)
     ).toEqual(['Deduct', 'Add']);
-    await userEvent.type(within(panel).getAllByLabelText('Code')[0]!, 'TC');
-    await userEvent.type(within(panel).getAllByLabelText('Unit cost')[0]!, '35');
-    await userEvent.type(within(panel).getAllByLabelText('Code')[1]!, 'PREM');
+    await userEvent.type(within(charges).getAllByLabelText('Charge')[0]!, 'TC');
+    await userEvent.type(within(charges).getAllByLabelText('Unit cost')[0]!, '35');
+    await userEvent.type(within(charges).getAllByLabelText('Charge')[1]!, 'PREM');
     await userEvent.selectOptions(choices[1]!, 'add');
-    await userEvent.type(within(panel).getAllByLabelText('Unit cost')[1]!, '10');
+    await userEvent.type(within(charges).getAllByLabelText('Unit cost')[1]!, '10');
     await userEvent.click(screen.getByRole('button', { name: 'Create contract' }));
     const body = sent[0] as {
       charges: { code: string; direction: string; amountPerWmt: string }[];
