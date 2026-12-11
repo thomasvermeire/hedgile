@@ -69,6 +69,44 @@ describe('/api/parameters', () => {
         unit: 'decimals',
         history: [],
       }),
+      expect.objectContaining({
+        key: 'quantity_display_decimals',
+        value: '3',
+        unit: 'decimals',
+        history: [],
+      }),
+    ]);
+  });
+
+  it('AC1 lists Quantity decimals on Pricing and Hedging lines (default 3); an admin changes it with old and new value audited, a member cannot', async () => {
+    const QTY = 'quantity_display_decimals';
+    const row = (body: Listing) => body.parameters.find((p) => p.key === QTY);
+    const listed = (await list(user)).parameters.find((p) => p.key === QTY) as
+      (Listing['parameters'][number] & { label?: string; default?: string }) | undefined;
+    expect(listed).toMatchObject({
+      label: 'Quantity decimals on Pricing and Hedging lines',
+      value: '3',
+      default: '3',
+      unit: 'decimals',
+    });
+
+    expect((await put(user, QTY, '2')).status).toBe(403);
+    expect(row(await list(admin))?.value).toBe('3');
+
+    expect((await put(admin, QTY, '9')).status).toBe(400);
+    expect((await put(admin, QTY, '2')).status).toBe(200);
+    const after = row(await list(admin));
+    expect(after?.value).toBe('2');
+    expect(after?.history[0]).toMatchObject({ oldValue: 3, newValue: 2, userEmail: 'a@x.test' });
+    const audit = await t.db.query<{ action: string; details: Record<string, unknown> }>(
+      "SELECT action, details FROM audit_log WHERE object_type = 'parameter' AND object_id = $1",
+      [QTY]
+    );
+    expect(audit).toEqual([
+      {
+        action: 'parameter.changed',
+        details: expect.objectContaining({ key: QTY, oldValue: 3, newValue: 2 }),
+      },
     ]);
   });
 

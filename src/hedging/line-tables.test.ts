@@ -10,6 +10,8 @@ import { createTestDb, type TestDb } from '../test/db';
 import { changeHedgingLine } from './change.server';
 import { WORKBOOK } from './fixtures/quote-table';
 import { hedgingLinesFor, listMetalPricingLines } from './hedging.server';
+import { displayQuantities, displayQuantity } from './display-quantity';
+import { hedgingTotals } from './lines';
 import { listHedgingLineRows } from './overview.server';
 import { COBALT_REF, NICKEL_REF, hedgileWithQuoteTable } from './test-support';
 import { groupReversals, hedgingUrl, type HedgingOverview } from './views';
@@ -114,6 +116,74 @@ describe('pricing and hedging line tables', () => {
     expect(overview.priceDecimals).toBe(3);
     // Calculations are untouched: the stored price keeps its precision.
     expect(overview.metalPricingLines[0]?.price).toMatch(/\d+\.\d{6,}/);
+  });
+
+  it('AC2 PC000001 carries the quantity decimals (default 3): 355,000.000 kg Ni, 35,500.000 kg Co, hedging lines that add up', async () => {
+    const overview = (await (
+      await get(`/api/contracts/${contractId}/overview`)
+    ).json()) as ContractOverview;
+    expect(overview.contract.number).toBe('PC000001');
+    expect(overview.quantityDecimals).toBe(3);
+    const finals = overview.metalPricingLines.filter((l) => l.kind === 'final');
+    expect(
+      finals.map((l) => [
+        l.metal,
+        displayQuantity(l.quantityKg ?? '0', overview.quantityDecimals ?? 0),
+      ])
+    ).toEqual([
+      ['Nickel', '355,000.000'],
+      ['Cobalt', '35,500.000'],
+    ]);
+    const shown = displayQuantities(
+      overview.hedgingLines.map((l) => ({ quantityKg: l.quantityKg, group: l.pricingLineId })),
+      3
+    );
+    const ni = overview.hedgingLines
+      .map((l, i) => ({ l, q: shown.lines[i] }))
+      .filter(({ l }) => l.metal === 'Nickel' && l.qpMonth === '2019-01')
+      .map(({ q }) => q);
+    expect(ni.slice(0, 21)).toEqual(Array<string>(21).fill('16136.364'));
+    expect(ni[21]).toBe('16136.356');
+    expect(shown.total).toBe('390500.000');
+
+    await db.execute(
+      "INSERT INTO organisation_parameters (organisation_id, key, value) VALUES ('org_hedgile', 'quantity_display_decimals', '1')"
+    );
+    expect(
+      ((await (await get(`/api/contracts/${contractId}/overview`)).json()) as ContractOverview)
+        .quantityDecimals
+    ).toBe(1);
+  });
+
+  it('AC3 the quantity display decimals change no stored value or calculation (quantityDecimals 5, half up)', async () => {
+    const read = async () =>
+      (await (await get(`/api/contracts/${contractId}/overview`)).json()) as ContractOverview;
+    const figures = (o: ContractOverview) => ({
+      pricing: o.metalPricingLines.map((l) => [l.id, l.quantityKg, l.price]),
+      hedging: o.hedgingLines.map((l) => [l.id, l.quantityKg, l.price]),
+    });
+    const before = await read();
+    expect(before.metalPricingLines.find((l) => l.kind === 'final')?.quantityKg).toBe(
+      '355000.00000'
+    );
+    expect(before.hedgingLines.every((l) => /^-?\d+\.\d{5}$/.test(l.quantityKg))).toBe(true);
+    expect(hedgingTotals(before.hedgingLines).quantityKg).toBe('390500.00000');
+    await db.execute(
+      "INSERT INTO organisation_parameters (organisation_id, key, value) VALUES ('org_hedgile', 'quantity_display_decimals', '0')"
+    );
+    // a contract saved with the parameter set still stores 5 decimals; this one's figures do not move
+    const second = await createContract(tenant, deal(), WORKBOOK.contractDate);
+    expect(
+      (await listMetalPricingLines(tenant, { contractId: second, kind: 'final' })).map(
+        (l) => l.quantityKg
+      )
+    ).toEqual(['355000.00000', '35500.00000']);
+    const after = await read();
+    expect(after.quantityDecimals).toBe(0);
+    expect(figures(after)).toEqual(figures(before));
+    expect(
+      (await listMetalPricingLines(tenant, { contractId, kind: 'final' })).map((l) => l.quantityKg)
+    ).toEqual(['355000.00000', '35500.00000']);
   });
 
   it('AC1 the pricing lines have their own read, by contract, and a 404 for an unknown line', async () => {

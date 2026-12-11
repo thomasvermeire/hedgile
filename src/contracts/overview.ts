@@ -40,6 +40,8 @@ export interface ContractOverview {
   metalPricingLines: MetalPricingLine[];
   /** Decimals of the prices on the Pricing lines screen (display only; default 5). */
   priceDecimals?: number;
+  /** Decimals of the kg quantities on the Pricing and Hedging lines tabs (display only; default 3). */
+  quantityDecimals?: number;
   /** The contract's hedging lines: originals, reversals and replacements. */
   hedgingLines: HedgingLineRow[];
   /** The contract's change history: QP and hedging line changes caused by event dates, newest first. */

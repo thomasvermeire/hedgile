@@ -361,7 +361,7 @@ describe('ContractOverviewPage', () => {
     expect(hedging.textContent).toContain('2019-01-03');
     expect(hedging.textContent).toContain('KNOWN');
     expect(hedging.textContent).toContain('LAST KNOWN');
-    expect(hedging.textContent).toContain('Total 10800.00000 kg');
+    expect(hedging.textContent).toContain('Total 10,800.000 kg');
     openFromMore('Pricing lines');
     const pricing = screen.getByRole('tabpanel', { name: 'Pricing lines' });
     expect(pricing.textContent).toContain('LME Nickel Cash');

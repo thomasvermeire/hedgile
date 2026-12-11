@@ -5,6 +5,7 @@ import { SpecCheck } from '../checks/SpecCheck';
 import { ThreeWayMatch } from '../checks/ThreeWayMatch';
 import { WithChecks, type ChecksState } from '../checks/useContractChecks';
 import { hedgingTotals } from '../hedging/lines';
+import { DEFAULT_QUANTITY_DECIMALS } from '../hedging/display-quantity';
 import { HedgingLinesTable, PricingLinesTable } from '../hedging/LineTables';
 import { hedgingUrl } from '../hedging/views';
 import { invoiceKindLabels } from '../invoices/invoices';
@@ -444,6 +445,7 @@ export function PricingTab({ o }: { o: ContractOverview }) {
       <PricingLinesTable
         lines={o.metalPricingLines}
         priceDecimals={o.priceDecimals}
+        quantityDecimals={o.quantityDecimals}
         itemLabel={(id) => String(o.contract.items.find((i) => i.id === id)?.lineNo ?? '')}
       />
     </ReviewCard>
@@ -453,7 +455,11 @@ export function PricingTab({ o }: { o: ContractOverview }) {
 export function HedgingTab({ o }: { o: ContractOverview }) {
   return (
     <ReviewCard title="Hedging lines" wide>
-      <HedgingLinesTable lines={o.hedgingLines} totals={hedgingTotals(o.hedgingLines)} />
+      <HedgingLinesTable
+        lines={o.hedgingLines}
+        totals={hedgingTotals(o.hedgingLines)}
+        quantityDecimals={o.quantityDecimals ?? DEFAULT_QUANTITY_DECIMALS}
+      />
       <p>
         <Link to={hedgingUrl({ contractId: o.contract.id })}>Open in Hedging</Link>
       </p>

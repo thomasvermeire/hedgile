@@ -1,9 +1,11 @@
 import { Link } from 'react-router';
 import { amount, roundTo, toDecimalString } from '../units/decimal';
 import { KnownBadge } from '../ui/KnownBadge';
+import { formatNumber } from '../ui/format';
 import { PostingDates } from '../ui/PostingDates';
 import { ProvenanceValue } from '../ui/ProvenanceValue';
 import { lineRowClassName } from './backtrading';
+import { DEFAULT_QUANTITY_DECIMALS, displayQuantities, displayQuantity } from './display-quantity';
 import type { HedgingTotals, MetalPricingLine } from './lines';
 import type { PriceStatus } from './quote-price';
 import { hedgingUrl, type HedgingLineRow } from './views';
@@ -38,12 +40,15 @@ export function PricingLinesTable({
   lines,
   itemLabel,
   priceDecimals = DEFAULT_PRICE_DECIMALS,
+  quantityDecimals = DEFAULT_QUANTITY_DECIMALS,
 }: {
   lines: readonly MetalPricingLine[];
   /** The contract item's line number or name; the contract page knows it. */
   itemLabel?: (itemId: string) => string;
   /** Decimals of the prices (display only; the organisation's price_display_decimals parameter). */
   priceDecimals?: number;
+  /** Decimals of the kg quantities (display only; the organisation's quantity_display_decimals parameter). */
+  quantityDecimals?: number;
 }) {
   if (lines.length === 0) {
     return <p className="muted">No pricing lines: the contract has no pricing conditions yet.</p>;
@@ -97,7 +102,7 @@ export function PricingLinesTable({
                 <span className="muted">not set yet</span>
               ) : (
                 <ProvenanceValue objectType="pricing_line" objectId={l.id} field="quantityKg">
-                  {l.quantityKg} kg
+                  {displayQuantity(l.quantityKg, quantityDecimals)} kg
                 </ProvenanceValue>
               )}
             </td>
@@ -148,15 +153,29 @@ export function HedgingLinesTable({
   lines,
   totals,
   showContext = false,
+  quantityDecimals,
 }: {
   lines: readonly HedgingLineRow[];
   totals: HedgingTotals;
   /** Contract, metal and reference columns, for lists that span contracts. */
   showContext?: boolean;
+  /**
+   * Decimals of the kg quantities (display only; the organisation's quantity_display_decimals
+   * parameter). When given, each pricing line's shown lines add up to its shown total (the last line
+   * takes the remainder) and the total is their sum; without it the stored quantities are shown.
+   */
+  quantityDecimals?: number;
 }) {
   if (lines.length === 0) {
     return <p className="muted">No hedging lines.</p>;
   }
+  const shown =
+    quantityDecimals === undefined
+      ? null
+      : displayQuantities(
+          lines.map((l) => ({ quantityKg: l.quantityKg, group: l.pricingLineId })),
+          quantityDecimals
+        );
   return (
     <>
       <table className="process-table" aria-label="Hedging lines">
@@ -184,7 +203,7 @@ export function HedgingLinesTable({
           </tr>
         </thead>
         <tbody>
-          {lines.map((l) => (
+          {lines.map((l, i) => (
             <tr
               key={l.id}
               className={`${lineRowClassName(l)}${l.isReversal ? ' row--reversal' : ''}`}
@@ -207,7 +226,7 @@ export function HedgingLinesTable({
               <td>{l.lotId ?? ''}</td>
               <td>
                 <ProvenanceValue objectType="metal_hedging_line" objectId={l.id} field="quantity">
-                  {l.quantityKg}
+                  {shown ? formatNumber(shown.lines[i]) : l.quantityKg}
                 </ProvenanceValue>
               </td>
               <td>{l.currency}</td>
@@ -236,7 +255,8 @@ export function HedgingLinesTable({
         </tbody>
       </table>
       <p className="hedging-totals">
-        Total {totals.quantityKg} kg, value {totals.valueUsd} USD
+        Total {shown ? formatNumber(shown.total) : totals.quantityKg} kg, value {totals.valueUsd}{' '}
+        USD
         {totals.unpricedCount > 0 ? `, ${totals.unpricedCount} lines without a price` : ''}
       </p>
     </>
