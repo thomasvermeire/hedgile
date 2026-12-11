@@ -101,6 +101,7 @@ import {
   claimDraft,
   DraftClosedError,
   getDraft,
+  getDocumentStatus,
   discardDraft,
   readDraftFile,
 } from '../laimon/drafts.server';
@@ -420,6 +421,8 @@ describe('AC6 organisation isolation', () => {
     expect((await getComparison(hedgile, 'drf_h'))?.changes).toHaveLength(1);
     expect(await listReadings(other, 'drf_h')).toEqual([]);
     expect(await getComparison(other, 'drf_h')).toBeNull();
+    expect((await getDocumentStatus(hedgile, 'drf_h'))?.readingVersion).toBe(2);
+    expect(await getDocumentStatus(other, 'drf_h')).toBeNull();
     await expect(acceptReadingFields(other, 'drf_h', 'all')).rejects.toBeInstanceOf(ReadingError);
     await expect(editDraftFields(other, 'drf_h', { name: 'X' })).rejects.toBeInstanceOf(
       ReadingError

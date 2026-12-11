@@ -1,7 +1,14 @@
 import { Check, Upload } from 'lucide-react';
-import { useId, useRef, useState, type DragEvent } from 'react';
-import { useLoaderData, useRevalidator } from 'react-router';
+import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
+import { Link, useLoaderData, useRevalidator } from 'react-router';
 import { fileProblem } from '../laimon/DraftFileDrop';
+import {
+  documentAction,
+  isSettled,
+  POLL_MS,
+  readLine,
+  type DocumentStatus,
+} from '../laimon/document-state';
 import { NewDocumentArt } from '../laimon/NewDocumentArt';
 import { api } from '../web/api';
 
@@ -75,6 +82,34 @@ export default function NewDocument() {
   const [error, setError] = useState<string | null>(null);
   const [uploaded, setUploaded] = useState<Uploaded | null>(null);
   const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [status, setStatus] = useState<DocumentStatus | null>(null);
+
+  // While the page shows an uploaded document, ask where it stands, so the button follows the draft
+  // (read by Claude, read again, confirmed) without a reload. A closed draft stops the asking.
+  const watching = mode === 'done' ? uploaded?.id : undefined;
+  const settled = status !== null && isSettled(status.state);
+  useEffect(() => {
+    if (!watching || settled) return;
+    let stopped = false;
+    const ask = async () => {
+      try {
+        const res = await fetch(`/api/laimon/documents/${encodeURIComponent(watching)}`, {
+          credentials: 'same-origin',
+        });
+        if (!res.ok || stopped) return;
+        const next = (await res.json()) as DocumentStatus;
+        if (!stopped && next.id === watching) setStatus(next);
+      } catch {
+        // Offline for a moment: the next tick asks again.
+      }
+    };
+    void ask();
+    const timer = setInterval(() => void ask(), POLL_MS);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [watching, settled]);
 
   async function upload(file: File | undefined) {
     if (!file || mode === 'uploading') return;
@@ -109,6 +144,7 @@ export default function NewDocument() {
         return;
       }
       setUploaded({ id: body.id, filename: body.filename ?? file.name, size: file.size });
+      setStatus(null);
       setCopy('idle');
       setMode('done');
       void revalidator.revalidate();
@@ -162,6 +198,14 @@ export default function NewDocument() {
   }
 
   const hungry = mode === 'over';
+  const action = uploaded
+    ? documentAction(
+        status && status.id === uploaded.id
+          ? status
+          : { id: uploaded.id, kind: 'document', state: 'unread', objectId: null }
+      )
+    : null;
+  const readAt = status && status.id === uploaded?.id ? readLine(status) : null;
   return (
     <div className="newdoc">
       <p className="breadcrumb">
@@ -264,19 +308,36 @@ export default function NewDocument() {
             </button>
           </div>
           <div className="newdoc__say">
-            <span className="newdoc__label">Say this to Claude</span>
-            <div className="newdoc__sentence">
-              <span>{documentSentence(uploaded.id)}</span>
-              <button
-                type="button"
-                className="button button--primary"
-                onClick={() => void copySentence()}
-              >
-                {copy === 'copied' ? 'Copied' : 'Copy'}
-              </button>
-            </div>
+            {action?.type === 'copy' ? (
+              <>
+                <span className="newdoc__label">Say this to Claude</span>
+                <div className="newdoc__sentence">
+                  <span>{documentSentence(uploaded.id)}</span>
+                  <button
+                    type="button"
+                    className="button button--primary"
+                    onClick={() => void copySentence()}
+                  >
+                    {copy === 'copied' ? 'Copied' : action.label}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="newdoc__next">
+                {action?.type === 'link' ? (
+                  <Link className="button button--primary" to={action.href}>
+                    {action.label}
+                  </Link>
+                ) : (
+                  <span className="newdoc__state">{action?.label}</span>
+                )}
+              </div>
+            )}
             <p role="status" className="newdoc__fine">
-              {copy === 'failed' && 'Copying did not work here. Select the sentence and copy it.'}
+              {action?.type === 'copy' &&
+                copy === 'failed' &&
+                'Copying did not work here. Select the sentence and copy it.'}
+              {readAt}
             </p>
           </div>
           <ol className="newdoc__steps">

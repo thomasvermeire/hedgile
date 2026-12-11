@@ -3007,6 +3007,15 @@ rect.arch-source--feed {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+.newdoc__next {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.newdoc__state {
+  font-weight: 600;
+  color: var(--muted);
+}
 .newdoc__steps {
   margin: 0;
   padding: 0;

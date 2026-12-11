@@ -8,6 +8,7 @@ import NewDocument, {
   whenText,
   type WaitingDocument,
 } from './laimon.documents-new';
+import type { DocumentStatus } from '../laimon/document-state';
 
 afterEach(() => {
   cleanup();
@@ -48,11 +49,36 @@ const pick = (el: HTMLInputElement, file: File) =>
   fireEvent.change(el, { target: { files: [file] } });
 const pdf = (name = 'P118317.pdf') => new File(['%PDF-1.7\nx'], name, { type: 'application/pdf' });
 
-function stubUpload(status = 201, body: unknown = { id: 'drf_new', filename: 'P118317.pdf' }) {
-  const fetchMock = vi.fn(async () => new Response(JSON.stringify(body), { status }));
+const unread = (id = 'drf_new'): DocumentStatus => ({
+  id,
+  filename: 'P118317.pdf',
+  kind: 'document',
+  state: 'unread',
+  readingVersion: null,
+  readAt: null,
+  readSource: null,
+  objectId: null,
+});
+
+/**
+ * The upload answers `body`; the page's status polls (GET /api/laimon/documents/<id>) answer what
+ * `states()` returns at that moment (unread by default), so a test can move the draft along.
+ */
+function stubUpload(
+  status = 201,
+  body: unknown = { id: 'drf_new', filename: 'P118317.pdf' },
+  states: () => DocumentStatus = () => unread()
+) {
+  const fetchMock = vi.fn(async (_url: string, init?: RequestInit) =>
+    init?.method === 'POST'
+      ? new Response(JSON.stringify(body), { status })
+      : new Response(JSON.stringify(states()), { status: 200 })
+  );
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
 }
+const uploads = (fetchMock: ReturnType<typeof stubUpload>) =>
+  fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
 
 describe('the New document page', () => {
   it('idle: shows the heading, the labelled PDF input, the kinds and the fine print', async () => {
@@ -94,13 +120,12 @@ describe('the New document page', () => {
     const z = await zone();
     fireEvent.drop(z, { dataTransfer: { files: [pdf()] } });
     expect(await screen.findByText('Got it. Over to Claude.')).toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url] = fetchMock.mock.calls[0] as unknown as [string];
-    expect(url).toBe('/api/laimon/documents');
+    expect(uploads(fetchMock)).toHaveLength(1);
+    expect(uploads(fetchMock)[0]?.[0]).toBe('/api/laimon/documents');
     expect(screen.getByText('Read document drf_new in Hedgile and draft it.')).toBeTruthy();
     expect(screen.getByText('Check and confirm')).toBeTruthy();
     expect(screen.getByText(/The PDF is already attached/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy instruction for Claude' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy());
     expect(writeText).toHaveBeenCalledWith(documentSentence('drf_new'));
     // Add another returns to the drop zone
@@ -129,7 +154,7 @@ describe('the New document page', () => {
       dataTransfer: { files: [], items: [{ kind: 'file', getAsFile: () => file }] },
     });
     expect(await screen.findByText('Got it. Over to Claude.')).toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(uploads(fetchMock)).toHaveLength(1);
   });
 
   it('AC3: Safari-style enter/leave pairs without relatedTarget keep the highlight until the drag really leaves', async () => {
@@ -158,7 +183,7 @@ describe('the New document page', () => {
     });
     renderPage();
     pick(await input(), pdf());
-    fireEvent.click(await screen.findByRole('button', { name: 'Copy' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy instruction for Claude' }));
     expect(await screen.findByText(/Copying did not work here/)).toBeTruthy();
   });
 
@@ -213,6 +238,70 @@ describe('the New document page', () => {
     cleanup();
     renderPage([]);
     expect(await screen.findByText(/Nothing is waiting/)).toBeTruthy();
+  });
+
+  it('AC2: the open page switches to "Review contract" by itself within 5 seconds of Claude saving the draft', async () => {
+    let now: DocumentStatus = unread();
+    const fetchMock = stubUpload(201, undefined, () => now);
+    renderPage();
+    pick(await input(), pdf());
+    expect(await screen.findByRole('button', { name: 'Copy instruction for Claude' })).toBeTruthy();
+    const asked = () =>
+      fetchMock.mock.calls.filter(([url]) => url === '/api/laimon/documents/drf_new');
+    await waitFor(() => expect(asked().length).toBeGreaterThan(0));
+    const before = asked().length;
+    // Claude saves the draft: the next poll (every 3 s, so within 5 s) brings the new state
+    now = {
+      ...unread(),
+      kind: 'purchase_contract',
+      state: 'read',
+      readingVersion: 1,
+      readAt: '2026-12-11T14:05:00.000Z',
+      readSource: 'claude',
+    };
+    // AC3: the button opens the review of that document's draft
+    const link = await screen.findByRole('link', { name: 'Review contract' }, { timeout: 5000 });
+    expect(asked().length).toBeGreaterThan(before);
+    expect(link.getAttribute('href')).toBe('/laimon/drafts/drf_new');
+    expect(screen.queryByRole('button', { name: 'Copy instruction for Claude' })).toBeNull();
+    // AC7: when Claude read it, under the button
+    expect(screen.getByText(/^Read by Claude · \d\d:\d\d$/)).toBeTruthy();
+  }, 10000);
+
+  it('AC4: once confirmed the page shows "Open contract" and stops asking', async () => {
+    const confirmed: DocumentStatus = {
+      ...unread(),
+      kind: 'purchase_contract',
+      state: 'confirmed',
+      readingVersion: 1,
+      readAt: '2026-12-11T14:05:00.000Z',
+      readSource: 'claude',
+      objectId: 'con_1',
+    };
+    const fetchMock = stubUpload(201, undefined, () => confirmed);
+    renderPage();
+    pick(await input(), pdf());
+    const link = await screen.findByRole('link', { name: 'Open contract' });
+    expect(link.getAttribute('href')).toBe('/process/purchasing/contracts/con_1');
+    const asked = fetchMock.mock.calls.length;
+    await new Promise((r) => setTimeout(r, 3500));
+    expect(fetchMock.mock.calls.length).toBe(asked);
+  }, 10000);
+
+  it('AC6: a discarded draft shows a label and no action button', async () => {
+    stubUpload(201, undefined, () => ({
+      ...unread(),
+      kind: 'purchase_contract',
+      state: 'discarded',
+      readingVersion: 1,
+      readAt: '2026-12-11T14:05:00.000Z',
+      readSource: 'claude',
+    }));
+    renderPage();
+    pick(await input(), pdf());
+    expect(await screen.findByText('Draft discarded')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Review|Open/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Copy/ })).toBeNull();
   });
 
   it('formats sizes and times', () => {
