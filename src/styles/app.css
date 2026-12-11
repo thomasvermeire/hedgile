@@ -4929,6 +4929,21 @@ rect.arch-source--feed {
   border-radius: var(--radius);
   box-shadow: var(--shadow-card);
 }
+.rv-card--wide {
+  max-width: none;
+}
+.rv-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rv-list li {
+  padding: 8px 0;
+  border-bottom: 1px solid #eef0f3;
+}
+.rv-list li:last-child {
+  border-bottom: 0;
+}
 .rv-card__head {
   display: flex;
   align-items: flex-start;
@@ -4984,6 +4999,11 @@ rect.arch-source--feed {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 12px;
+}
+/* Inputs of an open line on a contract page: as high as the contract form's (44 px) */
+.contract-record .rv-line__inputs input,
+.contract-record .rv-line__inputs select {
+  min-height: 44px;
 }
 .rv-line__actions {
   display: flex;

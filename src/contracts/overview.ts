@@ -4,6 +4,7 @@ import type { Invoice } from '../invoices/invoices.js';
 import type { ActiveQuality, Analysis, Certificate, InspectionLot } from '../quality/analysis.js';
 import type { MetalPricingLine } from '../hedging/lines.js';
 import type { HedgingLineRow } from '../hedging/views.js';
+import type { ContractChange } from './changes.js';
 import type { ContractDetail, PricingLine } from './contracts.js';
 import type { DocumentInfo } from './documents.js';
 
@@ -37,8 +38,12 @@ export interface ContractOverview {
   pricingLines: PricingLine[];
   /** The pricing lines as the hedging engine completes them (QP dates, contained metal, price). */
   metalPricingLines: MetalPricingLine[];
+  /** Decimals of the prices on the Pricing lines screen (display only; default 5). */
+  priceDecimals?: number;
   /** The contract's hedging lines: originals, reversals and replacements. */
   hedgingLines: HedgingLineRow[];
+  /** The contract's change history: QP and hedging line changes caused by event dates, newest first. */
+  changes: ContractChange[];
   /** Documents on the contract and on its deliveries, analyses and invoices. */
   documents: DocumentInfo[];
 }
@@ -95,9 +100,9 @@ export function overviewFigures(o: ContractOverview): Figure[] {
     on('invoice', inv.id, 'total', 'amountDue');
   }
   for (const line of o.metalPricingLines) {
-    on('pricing_line', line.id, 'payablePct');
     if (line.quantityKg !== null) on('pricing_line', line.id, 'quantityKg');
-    if (line.price !== null) on('pricing_line', line.id, 'price');
+    // A provisional line's price is read from its own QP, not stored: no provenance to show.
+    if (line.price !== null && line.kind === 'final') on('pricing_line', line.id, 'price');
   }
   for (const line of o.hedgingLines) {
     on('metal_hedging_line', line.id, 'quantity');

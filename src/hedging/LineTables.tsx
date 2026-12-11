@@ -1,4 +1,5 @@
 import { Link } from 'react-router';
+import { amount, roundTo, toDecimalString } from '../units/decimal';
 import { KnownBadge } from '../ui/KnownBadge';
 import { PostingDates } from '../ui/PostingDates';
 import { ProvenanceValue } from '../ui/ProvenanceValue';
@@ -24,14 +25,25 @@ export function PriceStatusBadge({ status }: { status: PriceStatus }) {
   return <KnownBadge status={status === 'KNOWN' ? 'known' : 'last_known'} />;
 }
 
+/** Prices on the Pricing lines screen show this many decimals unless the organisation sets another. */
+export const DEFAULT_PRICE_DECIMALS = 5;
+
+/** A USD/kg price for display: rounded half up to `decimals`; the stored price is never changed. */
+export function displayPrice(price: string, decimals: number): string {
+  return toDecimalString(roundTo(amount(price), decimals), decimals);
+}
+
 /** The pricing lines of a contract (or any list of them): what each item prices, and at what price. */
 export function PricingLinesTable({
   lines,
   itemLabel,
+  priceDecimals = DEFAULT_PRICE_DECIMALS,
 }: {
   lines: readonly MetalPricingLine[];
   /** The contract item's line number or name; the contract page knows it. */
   itemLabel?: (itemId: string) => string;
+  /** Decimals of the prices (display only; the organisation's price_display_decimals parameter). */
+  priceDecimals?: number;
 }) {
   if (lines.length === 0) {
     return <p className="muted">No pricing lines: the contract has no pricing conditions yet.</p>;
@@ -52,7 +64,6 @@ export function PricingLinesTable({
           <th>End</th>
           <th>Contained metal</th>
           <th>Currency</th>
-          <th>Payable %</th>
           <th>Price (USD/kg)</th>
           <th>Dates</th>
           <th>Hedging lines</th>
@@ -67,7 +78,17 @@ export function PricingLinesTable({
             <td>{KIND_LABELS[l.lineKind]}</td>
             <td>{l.market}</td>
             <td>{l.referenceName}</td>
-            <td title={QP_RULE_LABELS[l.qpRule]}>{TYPE_LABELS[l.qpType]}</td>
+            <td title={QP_RULE_LABELS[l.qpRule]}>
+              {TYPE_LABELS[l.qpType]} <span className="muted">{l.kind}</span>
+              {l.qpEstimated && (
+                <span
+                  className="badge"
+                  title="The event date is not confirmed: the QP uses the best estimate"
+                >
+                  Estimated
+                </span>
+              )}
+            </td>
             <td>{l.qpMonth ?? ''}</td>
             <td>{l.qpStart ?? ''}</td>
             <td>{l.qpEnd ?? ''}</td>
@@ -82,19 +103,23 @@ export function PricingLinesTable({
             </td>
             <td>{l.currency}</td>
             <td>
-              <ProvenanceValue objectType="pricing_line" objectId={l.id} field="payablePct">
-                {l.payablePct}%
-              </ProvenanceValue>
-            </td>
-            <td>
               {l.price === null ? (
-                <PriceStatusBadge status={l.priceStatus} />
+                l.kind === 'final' ? (
+                  <PriceStatusBadge status={l.priceStatus} />
+                ) : (
+                  <span className="muted">no price yet</span>
+                )
               ) : (
                 <>
-                  <ProvenanceValue objectType="pricing_line" objectId={l.id} field="price">
-                    {l.price}
-                  </ProvenanceValue>{' '}
-                  <PriceStatusBadge status={l.priceStatus} />
+                  {l.kind === 'final' ? (
+                    <ProvenanceValue objectType="pricing_line" objectId={l.id} field="price">
+                      {displayPrice(l.price, priceDecimals)}
+                    </ProvenanceValue>
+                  ) : (
+                    displayPrice(l.price, priceDecimals)
+                  )}{' '}
+                  {/* Fixed / Not Yet Fixed belongs to hedging lines; a provisional line has none. */}
+                  {l.kind === 'final' && <PriceStatusBadge status={l.priceStatus} />}
                 </>
               )}
             </td>
@@ -103,9 +128,13 @@ export function PricingLinesTable({
               {l.backtrading && <span className="badge badge--backtrading">Backtrading</span>}
             </td>
             <td>
-              <Link to={hedgingUrl({ pricingLineId: l.id })}>
-                {l.hedgingLineCount} {l.hedgingLineCount === 1 ? 'line' : 'lines'}
-              </Link>
+              {l.kind === 'provisional' ? (
+                <span className="muted">none</span>
+              ) : (
+                <Link to={hedgingUrl({ pricingLineId: l.id })}>
+                  {l.hedgingLineCount} {l.hedgingLineCount === 1 ? 'line' : 'lines'}
+                </Link>
+              )}
             </td>
           </tr>
         ))}

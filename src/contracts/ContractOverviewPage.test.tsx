@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ContractOverviewPage } from './ContractOverviewPage';
-import { formTabs } from './form-view';
+import { reviewTabs } from '../laimon/ContractLayout';
 import { overviewFigures, overviewTabs, type ContractOverview } from './overview';
 
 afterEach(cleanup);
@@ -212,6 +212,8 @@ const overview: ContractOverview = {
       qpMonth: null,
       quantity: '5000',
       unit: 'mt',
+      kind: 'final',
+      qpEstimated: false,
       status: 'open',
       postingDate: '2019-01-01',
     },
@@ -223,6 +225,8 @@ const overview: ContractOverview = {
       itemId: 'ci_1',
       side: 'buy',
       lineKind: 'physical',
+      kind: 'final',
+      qpEstimated: false,
       metal: 'Ni',
       referenceId: 'ref',
       market: 'LME',
@@ -243,6 +247,7 @@ const overview: ContractOverview = {
       hedgingLineCount: 2,
     },
   ],
+  changes: [],
   hedgingLines: [
     {
       id: 'mhl_1',
@@ -317,9 +322,9 @@ const overview: ContractOverview = {
 
 const pickers = { partners: [], materials: [], references: [] };
 
-function renderPage() {
+function renderPage(shown: ContractOverview = overview) {
   const router = createMemoryRouter(
-    [{ path: '/', element: <ContractOverviewPage overview={overview} pickers={pickers} /> }],
+    [{ path: '/', element: <ContractOverviewPage overview={shown} pickers={pickers} /> }],
     { initialEntries: ['/'] }
   );
   return render(<RouterProvider router={router} />);
@@ -336,18 +341,18 @@ function openFromMore(label: string) {
 }
 
 describe('ContractOverviewPage', () => {
-  it('AC1 shows the edit tabs beside the overview tabs and switches between their panels', () => {
+  it('AC1 shows the shared tabs beside the overview tabs and switches between their panels', () => {
     renderPage();
     const tabs = screen.getAllByRole('tab').map((t) => t.textContent);
     // the edit tabs, Overview and the pinned sections; the others sit in the More menu
     expect(tabs).toEqual([
-      ...formTabs.map((t) => t.label),
+      ...reviewTabs.map((t) => t.label),
       'Overview',
       'Deliveries and lots',
       'Invoices',
     ]);
     expect(overviewTabs).toHaveLength(8);
-    expect(screen.getByRole('tabpanel', { name: 'Details' })).toBeTruthy();
+    expect(screen.getByRole('tabpanel', { name: 'Header' })).toBeTruthy();
     expect(screen.queryByRole('tabpanel', { name: 'Invoices' })).toBeNull(); // hidden until selected
     fireEvent.click(screen.getByRole('tab', { name: 'Invoices' }));
     expect(screen.getByRole('tabpanel', { name: 'Invoices' }).textContent).toContain('PI000001');
@@ -365,12 +370,58 @@ describe('ContractOverviewPage', () => {
     expect(screen.getByTitle('bl.pdf').getAttribute('src')).toBe('/attachments/att_1');
   });
 
+  it('AC3: the hedging tab lists the contract changes with old and new QP and the quantity per month', () => {
+    renderPage({
+      ...overview,
+      changes: [
+        {
+          id: 'aud_1',
+          at: '2018-12-10T10:00:00Z',
+          who: 'Ann',
+          metal: 'Nickel',
+          kind: 'final',
+          oldQp: { start: '2019-01-01', end: '2019-01-31', estimated: true },
+          newQp: { start: '2019-02-01', end: '2019-02-28', estimated: false },
+          linesKept: 0,
+          linesRemoved: 22,
+          linesAdded: 20,
+          quantityBefore: { '2019-01': '355000.00000' },
+          quantityAfter: { '2019-02': '355000.00000' },
+          onHedgingReport: false,
+          reportedBecause: 'no published prices: logged only',
+        },
+      ],
+    });
+    openFromMore('Hedging lines');
+    const card = screen.getByTestId('hedging-changes');
+    expect(card.textContent).toContain('Nickel final');
+    expect(card.textContent).toContain('2019-01 (2019-01-01 to 2019-01-31), estimated');
+    expect(card.textContent).toContain('2019-02 (2019-02-01 to 2019-02-28)');
+    expect(card.textContent).toContain('2019-01: 355000.00000 kg');
+    expect(card.textContent).toContain('2019-02: 355000.00000 kg');
+    expect(card.textContent).toContain('Logged only, not on the hedging report');
+  });
+
+  it('AC3: with no change the card says so', () => {
+    renderPage();
+    openFromMore('Hedging lines');
+    expect(screen.getByTestId('hedging-changes').textContent).toContain('No QP or hedging line');
+  });
+
   it('AC2: the overview shows each charge with its sign, minus when deducted and plus when added', () => {
     renderPage();
     fireEvent.click(screen.getByRole('tab', { name: 'Overview' }));
     const items = screen.getAllByRole('listitem').map((li) => li.textContent ?? '');
     expect(items).toContain('TC −35 USD per WMT');
     expect(items).toContain('PREM +10 USD per DMT (Premium)');
+  });
+
+  it('the overview shows its dates as 01 Jan 2019, never as ISO', () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('tab', { name: 'Overview' }));
+    const panel = screen.getByRole('tabpanel', { name: 'Overview' });
+    expect(panel.textContent).toContain('01 Jan 2019 to 31 Dec 2019');
+    expect(panel.textContent).not.toContain('2019-01-01 to');
   });
 
   it('AC2 every figure is a button that opens its provenance', () => {

@@ -75,7 +75,11 @@ describe('pricing and hedging line tables', () => {
     const overview = (await (
       await get(`/api/contracts/${contractId}/overview`)
     ).json()) as ContractOverview;
-    expect(overview.metalPricingLines.map((l) => [l.metal, l.hedgingLineCount])).toEqual([
+    expect(
+      overview.metalPricingLines
+        .filter((l) => l.kind === 'final')
+        .map((l) => [l.metal, l.hedgingLineCount])
+    ).toEqual([
       ['Nickel', 22],
       ['Cobalt', 7],
     ]);
@@ -99,13 +103,27 @@ describe('pricing and hedging line tables', () => {
     expect(missing).toEqual([]);
   });
 
+  it('S-AC5: the overview carries the price display decimals (default 5), a new parameter apart from the rounding rules', async () => {
+    const read = async () =>
+      (await (await get(`/api/contracts/${contractId}/overview`)).json()) as ContractOverview;
+    expect((await read()).priceDecimals).toBe(5);
+    await db.execute(
+      "INSERT INTO organisation_parameters (organisation_id, key, value) VALUES ('org_hedgile', 'price_display_decimals', '3')"
+    );
+    const overview = await read();
+    expect(overview.priceDecimals).toBe(3);
+    // Calculations are untouched: the stored price keeps its precision.
+    expect(overview.metalPricingLines[0]?.price).toMatch(/\d+\.\d{6,}/);
+  });
+
   it('AC1 the pricing lines have their own read, by contract, and a 404 for an unknown line', async () => {
     const body = (await (
       await get(`/api/hedging/pricing-lines?contract=${contractId}`)
     ).json()) as {
       pricingLines: { id: string }[];
     };
-    expect(body.pricingLines).toHaveLength(2);
+    // a provisional and a final line per metal
+    expect(body.pricingLines).toHaveLength(4);
     const id = body.pricingLines[0]?.id ?? '';
     const one = (await (await get(`/api/hedging/pricing-lines/${id}`)).json()) as {
       lines: unknown[];
@@ -157,7 +175,7 @@ describe('pricing and hedging line tables', () => {
   });
 
   it('AC2 a reversal line is grouped right after the line it reverses, with its replacement next', async () => {
-    const [ni] = await listMetalPricingLines(tenant, { contractId });
+    const [ni] = await listMetalPricingLines(tenant, { contractId, kind: 'final' });
     const original = (await hedgingLinesFor(tenant, ni?.id ?? ''))[3];
     const { reversalId, newLineId } = await changeHedgingLine(
       tenant,

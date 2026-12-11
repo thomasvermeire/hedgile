@@ -46,67 +46,69 @@ function rulesFor(selector: string): string {
   return bodies;
 }
 
-const details = () => screen.getByRole('tabpanel', { name: 'Details' });
+const header = () => screen.getByRole('tabpanel', { name: 'Header' });
 
-describe('Details tab', () => {
-  it('AC1 shows three fields per row', () => {
+describe('New contract: Header tab', () => {
+  it('AC1 shows the contract terms as the cards of a saved contract, one line per value', () => {
     renderNew();
-    for (const title of ['Parties and period', 'Commercial terms']) {
-      const section = within(details()).getByRole('region', { name: title });
-      expect(section.querySelector('.form-section__grid--3')).not.toBeNull();
+    for (const title of ['Parties and references', 'Dates', 'Commercial terms']) {
+      expect(within(header()).getByRole('region', { name: title })).toHaveClass('rv-card');
     }
-    // six fields make two rows of three, five make a row of three and one of two
-    const parties = within(details()).getByRole('region', { name: 'Parties and period' });
-    expect(parties.querySelectorAll('.form-field')).toHaveLength(6);
-    expect(rulesFor('.form-section__grid--3')).toMatch(/repeat\(3,/);
+    // what a new contract has no value for yet is a line open to type in
+    expect(within(header()).getByRole('group', { name: 'Editing Vendor' })).toBeInTheDocument();
+    expect(within(header()).getByRole('group', { name: 'Editing Period' })).toBeInTheDocument();
+    // what it starts with (posting date today) is a read-only line with a pencil
+    expect(within(header()).getByRole('button', { name: 'Edit Posting date' })).toBeInTheDocument();
   });
 
-  it('AC2 gives each section a subtitle under its heading', () => {
+  it('AC2 gives each card a subtitle under its heading', () => {
     renderNew();
-    const parties = within(details()).getByRole('region', { name: 'Parties and period' });
-    expect(within(parties).getByText('Who the contract is with and when it runs.')).toHaveClass(
-      'form-section__subtitle'
-    );
-    const terms = within(details()).getByRole('region', { name: 'Commercial terms' });
+    const parties = within(header()).getByRole('region', { name: 'Parties and references' });
     expect(
-      within(terms).getByText(
-        'Settlement currency, provisional invoicing and costs outside the per-WMT charges.'
-      )
+      within(parties).getByText('Who the contract is with and the numbers it carries.')
     ).toBeInTheDocument();
-    // the subtitle sits right under the heading, in the same block
+    const terms = within(header()).getByRole('region', { name: 'Commercial terms' });
     const heading = within(terms).getByRole('heading', { name: 'Commercial terms' });
-    expect(heading.nextElementSibling).toHaveClass('form-section__subtitle');
+    expect(heading.nextElementSibling).toHaveTextContent(
+      'Settlement currency, provisional invoicing and payment.'
+    );
   });
 
   it('AC3 makes selects and inputs 44 px high', () => {
     const { container } = renderNew();
     expect(container.querySelector('form.contract-record')).not.toBeNull();
     for (const selector of [
-      '.contract-record .form-field input',
-      '.contract-record .form-field select',
+      '.contract-record .rv-line__inputs input',
+      '.contract-record .rv-line__inputs select',
     ]) {
       expect(rulesFor(selector)).toMatch(/min-height:\s*44px/);
     }
-    expect(within(details()).getByLabelText('Vendor').closest('.form-field')).not.toBeNull();
-    expect(within(details()).getByLabelText('Currency').closest('.form-field')).not.toBeNull();
+    expect(within(header()).getByLabelText('Vendor').closest('.rv-line__inputs')).not.toBeNull();
+    expect(
+      within(header()).getByLabelText('Start date').closest('.rv-line__inputs')
+    ).not.toBeNull();
   });
 
   it('AC4 shows dates as DD Mon YYYY', async () => {
-    renderNew();
-    const start = within(details()).getByLabelText('Start date');
+    const { container } = renderNew();
+    const start = within(header()).getByLabelText('Start date');
     await userEvent.type(start, '2027-01-01');
     await userEvent.tab();
     expect(start).toHaveValue('01 Jan 2027');
-    const end = within(details()).getByLabelText('End date');
+    const end = within(header()).getByLabelText('End date');
     await userEvent.type(end, '31 Dec 2027');
     await userEvent.tab();
     expect(end).toHaveValue('31 Dec 2027');
+    const period = within(header()).getByRole('group', { name: 'Editing Period' });
+    await userEvent.click(within(period).getByRole('button', { name: 'Save' }));
     expect(screen.getByRole('region', { name: 'Summary' })).toHaveTextContent(
       'Period01 Jan 2027 – 31 Dec 2027'
     );
-    expect((within(details()).getByLabelText('Posting date') as HTMLInputElement).value).toMatch(
-      /^\d{2} [A-Z][a-z]{2} \d{4}$/
+    expect(container.querySelector('input[type="hidden"][name="startDate"]')).toHaveValue(
+      '2027-01-01'
     );
+    const dates = within(header()).getByRole('region', { name: 'Dates' });
+    expect(dates.textContent).toMatch(/Posting date\d{2} [A-Z][a-z]{2} \d{4}/);
   });
 
   it('AC4 defaults the posting date to today in local time, not UTC', () => {
@@ -119,19 +121,21 @@ describe('Details tab', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(evening);
     const { container } = renderNew();
-    expect(within(details()).getByLabelText('Posting date')).toHaveValue('09 Dec 2026');
+    expect(within(header()).getByRole('region', { name: 'Dates' })).toHaveTextContent(
+      'Posting date09 Dec 2026'
+    );
     expect(container.querySelector('input[type="hidden"][name="postingDate"]')).toHaveValue(
       '2026-12-09'
     );
   });
 
-  it('AC5 shows 0.00 as the placeholder of the number fields', () => {
+  it('AC5 shows fixed costs and freight as lines that read Not set, never 0', async () => {
     renderNew();
-    expect(within(details()).getByLabelText('Fixed costs')).toHaveAttribute('placeholder', '0.00');
-    expect(within(details()).getByLabelText('Freight reimbursement')).toHaveAttribute(
-      'placeholder',
-      '0.00'
-    );
+    await userEvent.click(screen.getByRole('tab', { name: 'Pricing conditions' }));
+    const costs = screen.getByRole('region', { name: 'Fixed costs and freight' });
+    expect(costs).toHaveTextContent('Fixed costsNot set');
+    expect(costs).toHaveTextContent('Freight reimbursementNot set');
+    expect(costs.textContent).not.toMatch(/NaN|\b0\.00\b/);
   });
 
   it('AC6 has a Back to list link next to Cancel and Create contract', () => {
@@ -171,7 +175,17 @@ describe('Details tab', () => {
     expect(strip).toHaveTextContent('Contract valueAfter save');
     await userEvent.click(screen.getByRole('tab', { name: 'Item and quality' }));
     await userEvent.selectOptions(screen.getByLabelText('Material'), 'mat_1');
+    await userEvent.click(
+      within(screen.getByRole('group', { name: 'Editing Material' })).getByRole('button', {
+        name: 'Save',
+      })
+    );
     await userEvent.type(screen.getByLabelText('Quantity'), '1000');
+    await userEvent.click(
+      within(screen.getByRole('group', { name: 'Editing Quantity' })).getByRole('button', {
+        name: 'Save',
+      })
+    );
     expect(strip).toHaveTextContent('Material · quantityNi-Co hydroxide · 1,000 mt');
   });
 });

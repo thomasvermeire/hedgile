@@ -15,7 +15,7 @@ import {
   provisionalText,
   shipmentText,
 } from './review-lines';
-import { ReviewCard, ReviewLine, type ReviewEnv, type Values } from './ReviewLine';
+import { ReviewCard, ReviewLine, StaticLine, type ReviewEnv, type Values } from './ReviewLine';
 
 const same = (...names: string[]) => Object.fromEntries(names.map((n) => [n, n]));
 
@@ -33,6 +33,9 @@ export function HeaderTab({
   testMode,
   notices,
   pills,
+  role = 'Vendor',
+  saved = false,
+  isNew = false,
 }: {
   env: ReviewEnv;
   options: ConfirmOptions;
@@ -45,7 +48,20 @@ export function HeaderTab({
   testMode: boolean;
   /** Lines of the draft that could not be read. */
   notices: ReactNode;
-  pills: { parties: ReactNode; dates: ReactNode; terms: ReactNode };
+  pills?: { parties?: ReactNode; dates?: ReactNode; terms?: ReactNode };
+  /** Vendor on a purchase, Customer on a sale. */
+  role?: 'Vendor' | 'Customer';
+  /**
+   * The contract is saved: the posting date is fixed (shown, not edited) and the two terms the draft
+   * does not carry (holding title date, spot exchange rate) get their lines.
+   */
+  saved?: boolean;
+  /**
+   * With `saved`: the contract form of a contract that is not created yet. The posting date is typed
+   * (it is fixed only once saved) and their document reference, which the contract form does not post,
+   * has no line.
+   */
+  isNew?: boolean;
 }) {
   const start = (name: string) => starts[name] ?? '';
   const values = (...names: string[]): Values =>
@@ -63,6 +79,8 @@ export function HeaderTab({
   const provisional = values('provisionalPct');
   const payment = values('paymentDaysProvisional', 'paymentDaysFinal');
   const posting: Values = { postingDate: start('postingDate') || today() };
+  const holding = values('holdingTitleDate');
+  const spot = values('spotExchangeRate');
 
   return (
     <>
@@ -70,10 +88,10 @@ export function HeaderTab({
       <ReviewCard
         title="Parties and references"
         subtitle="Who the contract is with and the numbers it carries."
-        pill={pills.parties}
+        pill={pills?.parties}
       >
         <ReviewLine
-          label="Vendor"
+          label={role}
           names={same('partnerId')}
           initial={partnerId}
           openAtStart={allEmpty(partnerId) || flagged(['partnerId'])}
@@ -82,7 +100,7 @@ export function HeaderTab({
           edit={(v) => (
             <>
               <Select
-                label="Vendor"
+                label={role}
                 name="partnerId"
                 defaultValue={v.partnerId ?? ''}
                 error={env.error('partnerId')}
@@ -146,29 +164,38 @@ export function HeaderTab({
             />
           )}
         />
-        <ReviewLine
-          label="Their document reference"
-          hint="only if their invoices carry another number"
-          names={same('counterpartyReference')}
-          initial={values('counterpartyReference')}
-          openAtStart={false}
-          errorKeys={['counterpartyReference']}
-          display={(v) => v.counterpartyReference ?? ''}
-          edit={(v) => (
-            <Field
-              label="Their document reference"
-              name="counterpartyReference"
-              defaultValue={v.counterpartyReference}
-              error={env.error('counterpartyReference')}
-            />
-          )}
-        />
+        {saved && isNew ? null : saved ? (
+          <StaticLine
+            label="Their document reference"
+            hint="only if their invoices carry another number"
+          >
+            {start('counterpartyReference')}
+          </StaticLine>
+        ) : (
+          <ReviewLine
+            label="Their document reference"
+            hint="only if their invoices carry another number"
+            names={same('counterpartyReference')}
+            initial={values('counterpartyReference')}
+            openAtStart={false}
+            errorKeys={['counterpartyReference']}
+            display={(v) => v.counterpartyReference ?? ''}
+            edit={(v) => (
+              <Field
+                label="Their document reference"
+                name="counterpartyReference"
+                defaultValue={v.counterpartyReference}
+                error={env.error('counterpartyReference')}
+              />
+            )}
+          />
+        )}
       </ReviewCard>
 
       <ReviewCard
         title="Dates"
         subtitle="When the contract runs and when the goods are expected."
-        pill={pills.dates}
+        pill={pills?.dates}
       >
         <ReviewLine
           label="Period"
@@ -241,27 +268,53 @@ export function HeaderTab({
             />
           )}
         />
-        <ReviewLine
-          label="Posting date"
-          names={same('postingDate')}
-          initial={posting}
-          openAtStart={false}
-          errorKeys={['postingDate']}
-          display={(v) => formatDate(v.postingDate)}
-          edit={(v) => (
-            <PostingDateField
-              testMode={testMode}
-              defaultValue={v.postingDate}
-              error={env.error('postingDate')}
-            />
-          )}
-        />
+        {saved && (
+          <ReviewLine
+            label="Holding title date"
+            hint="holding title certificate"
+            names={same('holdingTitleDate')}
+            initial={holding}
+            openAtStart={false}
+            errorKeys={['holdingTitleDate']}
+            display={(v) => (v.holdingTitleDate ? formatDate(v.holdingTitleDate) : '')}
+            edit={(v) => (
+              <Field
+                label="Holding title certificate date"
+                name="holdingTitleDate"
+                type="date"
+                defaultValue={v.holdingTitleDate}
+                error={env.error('holdingTitleDate')}
+              />
+            )}
+          />
+        )}
+        {saved && !isNew ? (
+          <StaticLine label="Posting date">
+            {posting.postingDate ? formatDate(posting.postingDate) : ''}
+          </StaticLine>
+        ) : (
+          <ReviewLine
+            label="Posting date"
+            names={same('postingDate')}
+            initial={posting}
+            openAtStart={false}
+            errorKeys={['postingDate']}
+            display={(v) => formatDate(v.postingDate)}
+            edit={(v) => (
+              <PostingDateField
+                testMode={testMode}
+                defaultValue={v.postingDate}
+                error={env.error('postingDate')}
+              />
+            )}
+          />
+        )}
       </ReviewCard>
 
       <ReviewCard
         title="Commercial terms"
         subtitle="Settlement currency, provisional invoicing and payment."
-        pill={pills.terms}
+        pill={pills?.terms}
       >
         <ReviewLine
           label="Currency"
@@ -280,6 +333,24 @@ export function HeaderTab({
             />
           )}
         />
+        {saved && (
+          <ReviewLine
+            label="Spot exchange rate"
+            names={same('spotExchangeRate')}
+            initial={spot}
+            openAtStart={false}
+            errorKeys={['spotExchangeRate']}
+            display={(v) => v.spotExchangeRate ?? ''}
+            edit={(v) => (
+              <Field
+                label="Spot exchange rate"
+                name="spotExchangeRate"
+                defaultValue={v.spotExchangeRate}
+                error={env.error('spotExchangeRate')}
+              />
+            )}
+          />
+        )}
         <ReviewLine
           label="Provisional invoice"
           names={same('provisionalPct')}

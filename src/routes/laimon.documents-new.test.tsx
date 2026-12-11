@@ -374,7 +374,9 @@ describe('the New document page', () => {
       expect(calls).toBe(1);
       fireEvent.focus(window);
       await waitFor(() => expect(calls).toBe(2));
-      await vi.advanceTimersByTimeAsync(POLL_MS);
+      // A poll that fires while the focus reload is still in flight is skipped by the router, so
+      // advance poll by poll (never more than a few) until the third load has happened.
+      for (let i = 0; i < 5 && calls < 3; i += 1) await vi.advanceTimersByTimeAsync(POLL_MS);
       await waitFor(() => expect(calls).toBe(3));
       expect(await screen.findByRole('link', { name: /Open draft/ })).toBeTruthy();
       await vi.advanceTimersByTimeAsync(POLL_MS * 3);

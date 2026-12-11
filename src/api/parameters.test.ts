@@ -63,6 +63,12 @@ describe('/api/parameters', () => {
         unit: '%',
         history: [],
       }),
+      expect.objectContaining({
+        key: 'price_display_decimals',
+        value: '5',
+        unit: 'decimals',
+        history: [],
+      }),
     ]);
   });
 
