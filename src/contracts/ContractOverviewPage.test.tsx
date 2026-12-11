@@ -377,6 +377,14 @@ describe('ContractOverviewPage', () => {
     expect(items).toContain('PREM +10 USD per DMT (Premium)');
   });
 
+  it('the overview shows its dates as 01 Jan 2019, never as ISO', () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('tab', { name: 'Overview' }));
+    const panel = screen.getByRole('tabpanel', { name: 'Overview' });
+    expect(panel.textContent).toContain('01 Jan 2019 to 31 Dec 2019');
+    expect(panel.textContent).not.toContain('2019-01-01 to');
+  });
+
   it('AC2 every figure is a button that opens its provenance', () => {
     const { container } = renderPage();
     const buttons = container.querySelectorAll('button.provenance__figure');

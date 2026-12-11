@@ -16,6 +16,7 @@ import { PostingDates } from '../ui/PostingDates';
 import { ProvenanceValue } from '../ui/ProvenanceValue';
 import { chargeBasisText } from './charges';
 import type { ContractOverview } from './overview';
+import { formatDate } from '../ui/format';
 
 /**
  * The tabs only a saved contract has (Overview, Deliveries and lots, Quality, Invoices, Pricing lines,
@@ -94,8 +95,8 @@ export function OverviewTab({ o }: { o: ContractOverview }) {
           {c.partnerNumber} · {c.partnerName}
         </StaticLine>
         <StaticLine label="Period">
-          {c.startDate} to {c.endDate}
-          {c.deliveryDate ? `, delivery ${c.deliveryDate}` : ''}
+          {formatDate(c.startDate)} to {formatDate(c.endDate)}
+          {c.deliveryDate ? `, delivery ${formatDate(c.deliveryDate)}` : ''}
         </StaticLine>
         <StaticLine label="Currency">{c.currency}</StaticLine>
         <StaticLine label="Spot exchange rate">
@@ -218,7 +219,7 @@ export function DeliveriesTab({ o, checks }: { o: ContractOverview; checks: Chec
                       {c.quantity} {c.unit}
                     </Fig>
                   </td>
-                  <td>{c.callOffDate}</td>
+                  <td>{formatDate(c.callOffDate)}</td>
                 </tr>
               ))}
             </tbody>
@@ -228,7 +229,11 @@ export function DeliveriesTab({ o, checks }: { o: ContractOverview; checks: Chec
       {o.deliveries.map((d) => {
         const totals = o.deliveryTotals.find((t) => t.deliveryId === d.id)?.totals;
         return (
-          <ReviewCard key={d.id} title={`Delivery ${d.number} (${d.deliveryDate})`} wide>
+          <ReviewCard
+            key={d.id}
+            title={`Delivery ${d.number} (${formatDate(d.deliveryDate)})`}
+            wide
+          >
             {totals && <Totals type="delivery" id={d.id} {...totals} />}
             <table className="rv-table">
               <thead>
@@ -307,7 +312,7 @@ export function QualityTab({ o, checks }: { o: ContractOverview; checks: ChecksS
         <ul className="rv-list">
           {o.inspectionLots.map((i) => (
             <li key={i.id}>
-              {i.number} · {i.deliveryNumber} · {i.inspector} · {i.inspectionDate}
+              {i.number} · {i.deliveryNumber} · {i.inspector} · {formatDate(i.inspectionDate)}
             </li>
           ))}
         </ul>
@@ -367,7 +372,7 @@ export function InvoicesTab({ o, checks }: { o: ContractOverview; checks: Checks
       {o.invoices.map((inv) => (
         <ReviewCard
           key={inv.id}
-          title={`${inv.number} · ${invoiceKindLabels[inv.kind]} · ${inv.invoiceDate}${
+          title={`${inv.number} · ${invoiceKindLabels[inv.kind]} · ${formatDate(inv.invoiceDate)}${
             inv.deliveryNumber ? ` · ${inv.deliveryNumber}` : ''
           }`}
           wide
