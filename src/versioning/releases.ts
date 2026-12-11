@@ -20,7 +20,7 @@ export type Release = {
 
 export const releases: Release[] = [
   {
-    version: '0.3.13',
+    version: '0.3.14',
     date: '2026-12-11',
     changes: [
       {
@@ -34,6 +34,18 @@ export const releases: Release[] = [
         title:
           'Settings > Parameters: quantity decimals on Pricing and Hedging lines (default 3, to the gram)',
         laimonadeId: '6b1c540d5e5afaafde3811a5',
+      },
+    ],
+  },
+  {
+    version: '0.3.13',
+    date: '2026-12-11',
+    changes: [
+      {
+        type: 'improvement',
+        title:
+          'New and saved contract pages ask before you leave with unsaved changes (Stay / Leave without saving), and the browser warns before closing the tab',
+        laimonadeId: null,
       },
     ],
   },
