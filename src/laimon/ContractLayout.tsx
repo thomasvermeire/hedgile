@@ -29,6 +29,7 @@ export function tabOfError(key: string): string {
   if (key.startsWith('containerLimits')) return 'item';
   if (
     key.startsWith('charges') ||
+    key.startsWith('otherConditions') ||
     ['fixedCosts', 'freightReimbursement', 'freightReimbursementCap'].includes(key)
   )
     return 'pricing-conditions';
@@ -78,6 +79,8 @@ export interface SavedParts {
   contractId: string | null;
   item: SavedItem;
   charges: readonly Record<string, string>[];
+  /** Other pricing conditions (lump sums): description, direction, amount, currency and lineNo. */
+  otherConditions?: readonly Record<string, string>[];
 }
 
 export interface ContractLayoutProps {
@@ -200,7 +203,15 @@ export function ContractLayout(props: ContractLayoutProps) {
               starts={starts}
               chargesPill={pills.charges}
               costsPill={pills.costs}
-              {...(saved ? { saved: { charges: saved.charges } } : {})}
+              {...(saved
+                ? {
+                    saved: {
+                      charges: saved.charges,
+                      otherConditions: saved.otherConditions ?? [],
+                      contractId: saved.contractId,
+                    },
+                  }
+                : {})}
             />
           </>
         );

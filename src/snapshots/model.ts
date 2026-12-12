@@ -25,6 +25,7 @@ import {
   type ChargeBasis,
   type ChargeDirection,
 } from '../contracts/charges';
+import { otherConditionsDeducted, type OtherConditionTerms } from '../contracts/other-conditions';
 
 export const snapshotEvents = [
   'contracting',
@@ -89,6 +90,11 @@ export interface SnapshotInputs {
   charges: ChargeInput[];
   fixedCosts: string;
   freightReimbursement: string;
+  /**
+   * Other pricing conditions: lump sums for the whole contract, deducted or added like fixed costs and
+   * freight. Snapshots stored before they existed have none.
+   */
+  otherConditions?: OtherConditionTerms[] | undefined;
   /** Where the figures come from, in words (e.g. "lots", "FA analysis", "invoice PI000001"). */
   sources: { quantity: string; quality: string; price: string };
 }
@@ -135,7 +141,8 @@ interface Exact {
  * The exact (unrounded) metal and non-metal value of a set of inputs.
  *   NDW        = NWW × (1 − moisture % / 100)
  *   metal      = Σ NDW × assay % × payable % × price per kg
- *   non-metal  = − Σ charges (unit cost × NWW or NDW in tons, or payable lb, per basis) − fixed costs + freight − penalties
+ *   non-metal  = − Σ charges (unit cost × NWW or NDW in tons, or payable lb, per basis) − fixed costs
+ *                ∓ other pricing conditions (deducted −, added +) + freight − penalties
  */
 export function exactValue(inputs: SnapshotInputs): Exact {
   const nww = amount(inputs.nwwKg);
@@ -160,6 +167,7 @@ export function exactValue(inputs: SnapshotInputs): Exact {
     nonMetal = sub(nonMetal, value ?? ZERO);
   }
   nonMetal = sub(nonMetal, amount(inputs.fixedCosts));
+  nonMetal = sub(nonMetal, otherConditionsDeducted(inputs.otherConditions));
   nonMetal = add(nonMetal, amount(inputs.freightReimbursement));
   nonMetal = sub(nonMetal, amount(inputs.penalties));
   return { metal, nonMetal };
@@ -194,7 +202,7 @@ export const driverDescriptions: Record<Driver, string> = {
   quantity: 'Wet weight (NWW); charges follow the weight, or the payable metal',
   quality: 'Moisture, metal % (assay) and penalties',
   market: 'Metal prices (USD per kg)',
-  conditions: 'Payable %, charges, fixed costs and freight reimbursement',
+  conditions: 'Payable %, charges, fixed costs, other pricing conditions and freight reimbursement',
 };
 
 export interface BarInput {
@@ -268,8 +276,29 @@ function mix(from: SnapshotInputs, to: SnapshotInputs, step: number): SnapshotIn
     charges,
     fixedCosts: pick(3, from.fixedCosts, to.fixedCosts),
     freightReimbursement: pick(3, from.freightReimbursement, to.freightReimbursement),
+    otherConditions: pick(3, from.otherConditions ?? [], to.otherConditions ?? []),
     sources: to.sources,
   };
+}
+
+/** An other pricing condition as it acts on the value: "−500" deducted, "+200" added. */
+const signedOther = (c: OtherConditionTerms): string =>
+  `${c.direction === 'add' ? '+' : '−'}${c.amount}`;
+
+/** The other pricing conditions of the two events, matched by description. */
+function otherConditionBarInputs(
+  from: OtherConditionTerms[],
+  to: OtherConditionTerms[]
+): BarInput[] {
+  const names = [
+    ...to.map((c) => c.description),
+    ...from.map((c) => c.description).filter((d) => !to.some((c) => c.description === d)),
+  ];
+  return names.map((name) => {
+    const a = from.find((c) => c.description === name);
+    const b = to.find((c) => c.description === name);
+    return { name, from: a ? signedOther(a) : '–', to: b ? signedOther(b) : '–' };
+  });
 }
 
 function barInputs(driver: Driver, from: SnapshotInputs, to: SnapshotInputs): BarInput[] {
@@ -315,6 +344,7 @@ function barInputs(driver: Driver, from: SnapshotInputs, to: SnapshotInputs): Ba
           from: from.freightReimbursement,
           to: to.freightReimbursement,
         },
+        ...otherConditionBarInputs(from.otherConditions ?? [], to.otherConditions ?? []),
       ];
     }
   }
