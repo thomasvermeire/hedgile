@@ -20,6 +20,40 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.16',
+    date: '2026-12-12',
+    changes: [
+      {
+        type: 'story',
+        title: 'Contract Documents tab: + Attach PDF',
+        laimonadeId: '6b1d01aea7205b203ecfc60f',
+      },
+      {
+        type: 'story',
+        title:
+          'Other pricing conditions: lump sums added to or deducted from the contract (+ Add pricing condition)',
+        laimonadeId: '6b1d0130a7205b203ecfc288',
+      },
+      {
+        type: 'story',
+        title: 'Settings > Calendars: count publication days for a chosen price source',
+        laimonadeId: '6b1d03d7a7205b203ecfd7cc',
+      },
+      {
+        type: 'improvement',
+        title:
+          'Contract tab bar: Pricing lines and Hedging lines next to Pricing conditions; More menu in a fixed order',
+        laimonadeId: '6b1d012da7205b203ecfc25e',
+      },
+      {
+        type: 'improvement',
+        title:
+          'Contract page: no Overview tab; its dates and provenance are the last card of the Header tab',
+        laimonadeId: '6b1d01a0a7205b203ecfc5e8',
+      },
+    ],
+  },
+  {
     version: '0.3.15',
     date: '2026-12-12',
     changes: [

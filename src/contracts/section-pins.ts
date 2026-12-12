@@ -1,6 +1,6 @@
 /**
- * The activity sections of a contract (everything but the Overview) and which of them the person
- * keeps in the tab bar. Browser-safe and pure apart from the storage handed in; the pins are saved
+ * The activity sections of a contract (the saved-only tabs outside the terms group) and which of
+ * them the person keeps in the tab bar. Browser-safe and pure apart from the storage handed in; the pins are saved
  * per user in the browser (localStorage), not in the database, because they are a convenience.
  */
 import { overviewTabs, type OverviewTabId } from './overview';
@@ -19,7 +19,7 @@ export const termSections: { id: TermSectionId; label: string }[] = termSectionO
   label: overviewTabs.find((t) => t.id === id)?.label ?? id,
 }));
 
-export type SectionId = Exclude<OverviewTabId, 'overview' | TermSectionId>;
+export type SectionId = Exclude<OverviewTabId, TermSectionId>;
 
 /** The sections in the order of the "More" menu and of the pinned tabs (owner's order, 12/12). */
 export const sectionOrder: readonly SectionId[] = [

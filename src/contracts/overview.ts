@@ -1,4 +1,5 @@
 /** The contract overview as the browser needs it (data access: overview.server.ts). */
+import { otherConditionField } from './other-conditions';
 import type { CallOff, Delivery, Lot, Totals } from '../deliveries/deliveries.js';
 import type { Invoice } from '../invoices/invoices.js';
 import type { ActiveQuality, Analysis, Certificate, InspectionLot } from '../quality/analysis.js';
@@ -8,9 +9,11 @@ import type { ContractChange } from './changes.js';
 import type { ContractDetail, PricingLine } from './contracts.js';
 import type { DocumentInfo } from './documents.js';
 
-/** The tabs of the overview, in order. */
+/**
+ * The tabs only a saved contract has, in order. There is no Overview tab any more: its dates and
+ * provenance are the "Dates and provenance" card at the end of the Header tab.
+ */
 export const overviewTabs = [
-  { id: 'overview', label: 'Overview' },
   { id: 'deliveries', label: 'Deliveries and lots' },
   { id: 'quality', label: 'Quality' },
   { id: 'invoices', label: 'Invoices' },
@@ -79,6 +82,7 @@ export function overviewFigures(o: ContractOverview): Figure[] {
   if (c.fixedCosts) on('contract', c.id, 'fixedCosts');
   if (c.freightReimbursement) on('contract', c.id, 'freightReimbursement');
   on('contract', c.id, ...c.charges.map((x) => `charge:${x.code}`));
+  on('contract', c.id, ...(c.otherConditions ?? []).map((x) => otherConditionField(x.lineNo)));
   on('contract', c.id, ...c.containerLimits.map((x) => `limit:${x.containerType}`));
   for (const item of c.items) on('contract_item', item.id, 'quantity', 'tolerancePct');
   for (const callOff of o.callOffs) on('call_off', callOff.id, 'quantity');

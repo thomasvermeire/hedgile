@@ -1,3 +1,4 @@
+import { otherConditionsDeducted } from '../contracts/other-conditions.js';
 import { getContract } from '../contracts/contracts.server.js';
 import type { PricingCondition, QualityLine } from '../contracts/contracts.js';
 import { pricingLineFor, qpRuleText } from '../contracts/contracts.js';
@@ -472,8 +473,12 @@ export async function threeWayMatch(
       return raw === null ? null : roundValue(raw);
     })
   );
+  // The contract's other pricing conditions (lump sums) act on the total like fixed costs.
+  const contractOther = roundValue(otherConditionsDeducted(contract.otherConditions));
   const total =
-    metalsTotal && chargesTotal ? sub(sub(metalsTotal, chargesTotal), contractFixed) : null;
+    metalsTotal && chargesTotal
+      ? sub(sub(sub(metalsTotal, chargesTotal), contractFixed), contractOther)
+      : null;
   const totalWithFreight = total ? roundValue(add(total, contractFreight)) : null;
   let due: Amount | null = null;
   if (totalWithFreight) {

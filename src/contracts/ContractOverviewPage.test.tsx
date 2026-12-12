@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ContractOverviewPage } from './ContractOverviewPage';
 import { reviewTabs } from '../laimon/ContractLayout';
 import { overviewFigures, overviewTabs, type ContractOverview } from './overview';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const totals = {
   deliveries: 1,
@@ -345,16 +348,15 @@ describe('ContractOverviewPage', () => {
   it('AC1 shows the shared tabs beside the overview tabs and switches between their panels', () => {
     renderPage();
     const tabs = screen.getAllByRole('tab').map((t) => t.textContent);
-    // the edit tabs, Overview and the pinned sections; the others sit in the More menu
+    // the edit tabs, then the pinned sections; the others sit in the More menu
     expect(tabs).toEqual([
       ...reviewTabs.map((t) => t.label),
       'Pricing lines',
       'Hedging lines',
-      'Overview',
       'Deliveries and lots',
       'Invoices',
     ]);
-    expect(overviewTabs).toHaveLength(8);
+    expect(overviewTabs).toHaveLength(7);
     expect(screen.getByRole('tabpanel', { name: 'Header' })).toBeTruthy();
     expect(screen.queryByRole('tabpanel', { name: 'Invoices' })).toBeNull(); // hidden until selected
     fireEvent.click(screen.getByRole('tab', { name: 'Invoices' }));
@@ -447,20 +449,126 @@ describe('ContractOverviewPage', () => {
     expect(screen.getByTestId('hedging-changes').textContent).toContain('No QP or hedging line');
   });
 
-  it('AC2: the overview shows each charge with its sign, minus when deducted and plus when added', () => {
+  it('AC2 the Header tab ends with the Dates and provenance card: dates and every contract figure', () => {
     renderPage();
-    fireEvent.click(screen.getByRole('tab', { name: 'Overview' }));
-    const items = screen.getAllByRole('listitem').map((li) => li.textContent ?? '');
+    const header = screen.getByRole('tabpanel', { name: 'Header' });
+    const card = within(header).getByRole('region', { name: 'Dates and provenance' });
+    // the card is the last card of the Header tab
+    const cards = header.querySelectorAll('section.rv-card');
+    expect(cards[cards.length - 1]).toBe(card);
+    expect(card.textContent).toContain('System date');
+    expect(card.textContent).toContain('Posting date');
+    const figures = [...card.querySelectorAll('button.provenance__figure')].map(
+      (b) => b.textContent
+    );
+    expect(figures).toEqual(['90%', '1', '1500', '35', '10', '90', '5000 mt', '10%']);
+    // charges keep their sign: minus when deducted, plus when added
+    const items = within(card)
+      .getAllByRole('listitem')
+      .map((li) => li.textContent ?? '');
     expect(items).toContain('TC −35 USD per WMT');
     expect(items).toContain('PREM +10 USD per DMT (Premium)');
+    expect(items).toContain('Half height 90');
+    const table = within(card).getByRole('table', { name: 'Items' });
+    expect(table.textContent).toContain('M-0001 · Intermediate');
+    // the parties, period and currency lines are not repeated (they are lines of the Header tab)
+    expect(card.textContent).not.toContain('Glencore');
   });
 
-  it('the overview shows its dates as 01 Jan 2019, never as ISO', () => {
+  it('AC2 with no charges or container limits the card says so; freight shows when set', () => {
+    renderPage({
+      ...overview,
+      contract: {
+        ...overview.contract,
+        charges: [],
+        containerLimits: [],
+        fixedCosts: null,
+        freightReimbursement: '250',
+      },
+    });
+    const card = screen.getByRole('region', { name: 'Dates and provenance' });
+    expect(card.textContent).toContain('No charges');
+    expect(card.textContent).toContain('No container limits');
+    expect(card.textContent).not.toContain('Fixed costs');
+    expect(card.textContent).toContain('Freight reimbursement');
+    const figures = [...card.querySelectorAll('button.provenance__figure')].map(
+      (b) => b.textContent
+    );
+    expect(figures).toEqual(['90%', '1', '250', '5000 mt', '10%']);
+  });
+
+  it('AC2 a contract with several items shows the card under the read-only note, with every item', () => {
+    const item = overview.contract.items[0] as ContractOverview['contract']['items'][number];
+    renderPage({
+      ...overview,
+      contract: {
+        ...overview.contract,
+        items: [item, { ...item, id: 'ci_2', lineNo: 2, quantity: '700', tolerancePct: '5' }],
+      },
+    });
+    const header = screen.getByRole('tabpanel', { name: 'Header' });
+    expect(header.textContent).toContain('This contract has several items');
+    const table = within(screen.getByRole('region', { name: 'Dates and provenance' })).getByRole(
+      'table',
+      {
+        name: 'Items',
+      }
+    );
+    expect(within(table).getAllByRole('row')).toHaveLength(3);
+    expect(table.textContent).toContain('700 mt');
+    expect(table.textContent).toContain('5%');
+  });
+
+  it('AC4 every figure listed by overviewFigures opens Why this value somewhere on the page', () => {
+    const asked: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        asked.push(url);
+        return new Promise(() => undefined);
+      })
+    );
+    const item = overview.contract.items[0] as ContractOverview['contract']['items'][number];
+    const shown: ContractOverview = {
+      ...overview,
+      contract: {
+        ...overview.contract,
+        freightReimbursement: '250',
+        items: [item, { ...item, id: 'ci_2', lineNo: 2 }],
+      },
+    };
+    const { container } = renderPage(shown);
+    for (const button of container.querySelectorAll('button.provenance__figure')) {
+      fireEvent.click(button);
+    }
+    const opened = new Set(
+      asked.map((url) => {
+        const q = new URL(url, 'http://x').searchParams;
+        return `${q.get('objectType')}|${q.get('objectId')}|${q.get('field')}`;
+      })
+    );
+    const wanted = overviewFigures(shown).map((f) => `${f.objectType}|${f.objectId}|${f.field}`);
+    expect(wanted).toContain('contract|con_1|freightReimbursement');
+    expect(wanted).toContain('contract_item|ci_2|tolerancePct');
+    for (const figure of wanted) expect(opened.has(figure), figure).toBe(true);
+    expect(opened.size).toBe(new Set(wanted).size);
+  });
+
+  it('AC5 ?tab=overview opens the Header tab', () => {
+    renderPage(overview, '/?tab=overview');
+    expect(screen.getByRole('tabpanel', { name: 'Header' }).hidden).toBe(false);
+    expect(screen.queryByRole('tab', { name: 'Overview' })).toBeNull();
+    expect(screen.queryByRole('tabpanel', { name: 'Overview' })).toBeNull();
+  });
+
+  it('AC1 the saved contract page has no Overview tab, in the bar or in the More menu', () => {
     renderPage();
-    fireEvent.click(screen.getByRole('tab', { name: 'Overview' }));
-    const panel = screen.getByRole('tabpanel', { name: 'Overview' });
-    expect(panel.textContent).toContain('01 Jan 2019 to 31 Dec 2019');
-    expect(panel.textContent).not.toContain('2019-01-01 to');
+    expect(screen.queryByRole('tab', { name: 'Overview' })).toBeNull();
+    const more = screen.getByRole('button', { name: 'More' });
+    fireEvent.click(more);
+    const menu = screen.getByRole('group', { name: 'More sections' });
+    expect(within(menu).getByText('Documents')).toBeInTheDocument();
+    expect(within(menu).queryByText('Overview')).toBeNull();
   });
 
   it('AC2 every figure is a button that opens its provenance', () => {

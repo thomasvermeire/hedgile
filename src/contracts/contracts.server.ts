@@ -12,6 +12,8 @@ import { snapshotAfter } from '../snapshots/snapshots.server.js';
 import { pickPartner } from '../partners/partners.server.js';
 import { provenanceStatement } from '../provenance/provenance.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
+import { chargeDirectionLabels } from './charges.js';
+import { otherConditionField, type OtherCondition } from './other-conditions.js';
 import {
   contractInput,
   eventMonth,
@@ -209,6 +211,7 @@ export async function getContract(tenant: Tenant, id: string): Promise<ContractD
       WHERE organisation_id = $1 AND contract_id = $2 ORDER BY sort_order`,
     [tenant.organisationId, id]
   );
+  const otherConditions = await listOtherConditions(tenant, id);
   const containerLimits = await tenant.db.query<ContainerLimit>(
     `SELECT container_type AS "containerType", ${num('max_wmt', 'maxWmt')} FROM contract_container_limits
       WHERE organisation_id = $1 AND contract_id = $2 ORDER BY sort_order`,
@@ -228,9 +231,26 @@ export async function getContract(tenant: Tenant, id: string): Promise<ContractD
     paymentDaysFinal: header?.paymentDaysFinal ?? null,
     holdingTitleDate: header?.holdingTitleDate ?? null,
     charges,
+    otherConditions,
     containerLimits,
     items: await listContractItems(tenant, id),
   };
+}
+
+/**
+ * The other pricing conditions of a contract (lump sums, see other-conditions.ts) by line number.
+ * Empty for a contract that is not this organisation's, and for one saved before they existed.
+ */
+export async function listOtherConditions(
+  tenant: Tenant,
+  contractId: string
+): Promise<OtherCondition[]> {
+  return tenant.db.query<OtherCondition>(
+    `SELECT line_no AS "lineNo", description, direction, ${num('amount', 'amount')}, currency
+       FROM contract_other_conditions
+      WHERE organisation_id = $1 AND contract_id = $2 ORDER BY line_no`,
+    [tenant.organisationId, contractId]
+  );
 }
 
 interface ResolvedCondition {
@@ -400,6 +420,11 @@ function childStatements(
       org,
       contractId
     ),
+    sql(
+      'DELETE FROM contract_other_conditions WHERE organisation_id = $1 AND contract_id = $2',
+      org,
+      contractId
+    ),
     // Items that are no longer on the contract go, with their conditions and pricing lines.
     sql(
       'DELETE FROM contract_items WHERE organisation_id = $1 AND contract_id = $2 AND NOT (id = ANY($3::text[]))',
@@ -426,6 +451,38 @@ function childStatements(
         charge.currency ?? input.currency,
         charge.direction
       )
+    )
+  );
+  input.otherConditions.forEach((other, i) =>
+    out.push(
+      sql(
+        `INSERT INTO contract_other_conditions (id, organisation_id, contract_id, line_no, description, direction,
+                                                amount, currency, posting_date)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        newId('coc'),
+        org,
+        contractId,
+        i + 1,
+        other.description,
+        other.direction,
+        other.amount,
+        other.currency ?? input.currency,
+        postingDate
+      ),
+      provenanceStatement(tenant, {
+        objectType: 'contract',
+        objectId: contractId,
+        field: otherConditionField(i + 1),
+        value: other.amount,
+        trigger: 'pricing_conditions',
+        mode: 'manual',
+        formula: `lump sum for the whole contract, ${other.direction === 'add' ? 'added to' : 'deducted from'} the contract value`,
+        inputs: [
+          { name: 'description', value: other.description },
+          { name: 'effect', value: chargeDirectionLabels[other.direction] },
+          { name: 'currency', value: other.currency ?? input.currency },
+        ],
+      })
     )
   );
   input.containerLimits.forEach((limit, i) =>
@@ -651,6 +708,17 @@ function headerProvenance(
   ];
 }
 
+/** The other pricing conditions as saved, for the audit row of the save. */
+function otherConditionsAudit(input: ParsedContractInput) {
+  return input.otherConditions.map((o, i) => ({
+    lineNo: i + 1,
+    description: o.description,
+    direction: o.direction,
+    amount: o.amount,
+    currency: o.currency ?? input.currency,
+  }));
+}
+
 const numberPrefix: Record<Direction, string> = { purchase: 'PC', sales: 'SC' };
 
 /**
@@ -719,7 +787,11 @@ export async function createContract(
       action: 'contract.created',
       objectType: 'contract',
       objectId: id,
-      details: { direction: input.direction, items: items.length },
+      details: {
+        direction: input.direction,
+        items: items.length,
+        otherConditions: otherConditionsAudit(input),
+      },
     }),
   ]);
   await hedgeContract(tenant, id);
@@ -807,7 +879,7 @@ export async function updateContract(
       action: 'contract.updated',
       objectType: 'contract',
       objectId: id,
-      details: { items: items.length },
+      details: { items: items.length, otherConditions: otherConditionsAudit(input) },
     }),
   ]);
   await hedgeContract(tenant, id);
