@@ -28,6 +28,7 @@ const line: MetalPricingLine = {
   qpRule: 'fixed_month',
   kind: 'final',
   qpEstimated: false,
+  qpEvent: null,
   qpMonth: '2019-04',
   qpStart: '2019-04-01',
   qpEnd: '2019-04-30',

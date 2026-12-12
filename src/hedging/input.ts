@@ -49,7 +49,8 @@ export const pricingInput = z.object({
   eventDriven: z.boolean().default(false),
   /**
    * When the item has lots: each lot's own metal in kg; the rest of the quantity stays without a lot.
-   * `eventDate` is the (confirmed) date of the lot's delivery: with it the lot's share has its own QP.
+   * `eventDate` is the date of the lot's delivery: with it the lot's share has its own QP. It is confirmed
+   * unless `eventEstimated`: a delivery date only estimates a title transfer that is not recorded yet.
    */
   lots: z
     .array(
@@ -57,6 +58,7 @@ export const pricingInput = z.object({
         lotId: id,
         quantityKgMetal: positiveDecimal,
         eventDate: isoDate.optional(),
+        eventEstimated: z.boolean().optional(),
         deliveryId: id.optional(),
       })
     )

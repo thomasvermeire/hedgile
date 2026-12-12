@@ -34,14 +34,18 @@ export function priceSource(
 export type QpChip = 'Estimated QP' | 'QP fixed by contract' | 'QP confirmed';
 
 export function qpChip(
-  lines: readonly Pick<MetalPricingLine, 'qpEstimated' | 'qpRule' | 'kind'>[]
+  lines: readonly Pick<MetalPricingLine, 'qpEstimated' | 'qpRule' | 'kind' | 'qpStart'>[]
 ): QpChip {
   if (lines.some((l) => l.qpEstimated)) return 'Estimated QP';
   const final = lines.find((l) => l.kind === 'final') ?? lines[0];
-  // A contract-fixed month (or a spot price) never moves; another rule hangs on a date that is confirmed.
-  return final && (final.qpRule === 'fixed_month' || final.qpRule === 'spot')
-    ? 'QP fixed by contract'
-    : 'QP confirmed';
+  // A contract-fixed month (or a spot price) never moves.
+  if (final && (final.qpRule === 'fixed_month' || final.qpRule === 'spot'))
+    return 'QP fixed by contract';
+  // Another rule hangs on a date: confirmed only once every line's QP is resolved from it. A line the
+  // engine has not resolved yet (no QP start) is never shown as confirmed.
+  return lines.length > 0 && lines.every((l) => l.qpStart !== null)
+    ? 'QP confirmed'
+    : 'Estimated QP';
 }
 
 export interface PricingSection {

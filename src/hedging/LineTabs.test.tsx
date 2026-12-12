@@ -19,6 +19,7 @@ const pricing = (over: Partial<MetalPricingLine>): MetalPricingLine => ({
   lineKind: 'physical',
   kind: 'final',
   qpEstimated: true,
+  qpEvent: 'holding_title_certificate',
   metal: 'Nickel',
   referenceId: 'ref_ni',
   market: 'LME',
@@ -55,6 +56,7 @@ const niProvisional = pricing({
 const coFinal = pricing({
   id: 'pl_co',
   qpEstimated: false,
+  qpEvent: null,
   metal: 'Cobalt',
   referenceId: 'ref_co',
   market: 'MB',
@@ -74,6 +76,7 @@ const coProvisional = pricing({
   id: 'pl_co_p',
   kind: 'provisional',
   qpEstimated: true,
+  qpEvent: 'holding_title_certificate',
   qpRule: 'first_n_business_days',
   qpMonth: '2018-12',
   qpStart: '2018-12-03',

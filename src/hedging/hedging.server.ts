@@ -87,7 +87,7 @@ const pricingSelect = `SELECT l.id, l.contract_id AS "contractId", l.item_id AS 
     CASE c.direction WHEN 'purchase' THEN 'buy' ELSE 'sell' END AS side,
     l.line_kind AS "lineKind", l.metal, l.metal_reference_id AS "referenceId", r.source AS market,
     r.name AS "referenceName", CASE WHEN l.qp_rule = 'spot' THEN 'spot' ELSE 'avg' END AS "qpType",
-    l.kind, l.qp_estimated AS "qpEstimated",
+    l.kind, l.qp_estimated AS "qpEstimated", l.qp_event AS "qpEvent",
     l.qp_rule AS "qpRule", substr(l.qp_start, 1, 7) AS "qpMonth", l.qp_start AS "qpStart",
     l.qp_end AS "qpEnd", l.quantity_kg::text AS "quantityKg", trim_scale(l.payable_pct)::text AS "payablePct",
     c.currency, l.backtrading, l.system_date AS "systemDate", l.posting_date AS "postingDate"
@@ -241,6 +241,8 @@ interface Part {
   quantityKg: string;
   /** The date of the lot's delivery when its QP follows it; none for the rest and for fixed QPs. */
   eventDate?: string;
+  /** `eventDate` only estimates the event (a delivery date standing in for an unrecorded title transfer). */
+  eventEstimated?: boolean;
   deliveryId?: string;
 }
 
@@ -254,6 +256,7 @@ function partsOf(input: ParsedPricingInput): Part[] {
     lotId: l.lotId,
     quantityKg: toDecimalString(amount(l.quantityKgMetal), 5),
     ...(l.eventDate ? { eventDate: l.eventDate } : {}),
+    ...(l.eventDate && l.eventEstimated ? { eventEstimated: true } : {}),
     ...(l.deliveryId ? { deliveryId: l.deliveryId } : {}),
   }));
   const inLots = input.lots.reduce((sum, l) => add(sum, amount(l.quantityKgMetal)), amount('0'));
@@ -481,10 +484,12 @@ async function planFinalQp(
       r = { qp, days, raw: await priceQuoteDays(tenant, row.referenceId, days) };
       resolved.set(eventDate, r);
     }
-    // A lot's share follows its delivery's actual date: confirmed, so it can be Fixed. The rest follows
-    // the contract's date, confirmed or an estimate.
-    const confirmed = part.eventDate !== undefined || (input.eventDriven && !input.qpEstimated);
-    const estimated = part.eventDate !== undefined ? false : input.qpEstimated;
+    // A lot's share follows its delivery's actual date: confirmed, so it can be Fixed, unless that date
+    // only estimates the event (a title transfer not recorded yet). The rest follows the contract's date,
+    // confirmed or an estimate.
+    const ownDate = part.eventDate !== undefined;
+    const estimated = ownDate ? part.eventEstimated === true : input.qpEstimated;
+    const confirmed = ownDate ? !estimated : input.eventDriven && !input.qpEstimated;
     const prices = r.raw.map((p) => withEstimate(p, estimated));
     parts.push({
       part,
@@ -984,7 +989,14 @@ export async function refreshPrices(tenant: Tenant, pricingLineId: string): Prom
       line.referenceId,
       open.map((l) => l.quoteDay)
     )
-  ).map((p, i) => withEstimate(p, line.qpEstimated && (open[i] as HedgingLine).lotId === null));
+  ).map((p, i) =>
+    withEstimate(
+      p,
+      line.qpEstimated &&
+        // A lot's own delivery date confirms a delivery QP, never a title transfer.
+        ((open[i] as HedgingLine).lotId === null || line.qpEvent === 'holding_title_certificate')
+    )
+  );
   const statements: Statement[] = [];
   const next = new Map<string, QuotePrice>();
   open.forEach((l, i) => {

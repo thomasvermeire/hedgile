@@ -9,6 +9,7 @@
  */
 import { add, amount, mul, roundValue, toDecimalString, type Amount } from '../units/decimal';
 import { pricingLinePrice } from './plan';
+import type { QpEvent } from '../contracts/contracts';
 import type { QpRule } from './qp';
 import type { PriceStatus } from './quote-price';
 
@@ -45,6 +46,8 @@ export interface MetalPricingLine {
   kind: 'final' | 'provisional';
   /** The QP follows an event whose date is not confirmed: it was resolved from the best estimate. */
   qpEstimated: boolean;
+  /** The event the QP follows (title transfer or delivery); null for a QP that follows no event. */
+  qpEvent: QpEvent | null;
   metal: string;
   referenceId: string;
   market: string;
