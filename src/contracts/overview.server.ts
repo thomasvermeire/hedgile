@@ -97,6 +97,7 @@ export async function getContractOverview(
     pricingLines,
     metalPricingLines,
     priceDecimals: await getParameter(tenant, 'price_display_decimals'),
+    quantityDecimals: await getParameter(tenant, 'quantity_display_decimals'),
     hedgingLines: hedging.lines,
     changes,
     documents,

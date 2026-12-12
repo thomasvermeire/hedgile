@@ -322,10 +322,10 @@ const overview: ContractOverview = {
 
 const pickers = { partners: [], materials: [], references: [] };
 
-function renderPage(shown: ContractOverview = overview) {
+function renderPage(shown: ContractOverview = overview, entry = '/') {
   const router = createMemoryRouter(
     [{ path: '/', element: <ContractOverviewPage overview={shown} pickers={pickers} /> }],
-    { initialEntries: ['/'] }
+    { initialEntries: [entry] }
   );
   return render(<RouterProvider router={router} />);
 }
@@ -361,13 +361,49 @@ describe('ContractOverviewPage', () => {
     expect(hedging.textContent).toContain('2019-01-03');
     expect(hedging.textContent).toContain('KNOWN');
     expect(hedging.textContent).toContain('LAST KNOWN');
-    expect(hedging.textContent).toContain('Total 10800.00000 kg');
+    const total = within(hedging).getByRole('row', { name: /^Total/ });
+    expect(total.textContent).toContain('10,800.000');
     openFromMore('Pricing lines');
     const pricing = screen.getByRole('tabpanel', { name: 'Pricing lines' });
     expect(pricing.textContent).toContain('LME Nickel Cash');
     expect(pricing.textContent).toContain('2019-01-012019-01-31');
     openFromMore('Documents');
     expect(screen.getByTitle('bl.pdf').getAttribute('src')).toBe('/attachments/att_1');
+  });
+
+  it('AC3 a final pricing line links its hedging line count to the Hedging lines tab, and the hedging section links back', () => {
+    const final = overview.metalPricingLines[0] as ContractOverview['metalPricingLines'][number];
+    renderPage({
+      ...overview,
+      metalPricingLines: [
+        final,
+        { ...final, id: 'pl_p', kind: 'provisional', hedgingLineCount: 0, price: '11.2' },
+      ],
+    });
+    openFromMore('Pricing lines');
+    const pricing = screen.getByRole('tabpanel', { name: 'Pricing lines' });
+    const rows = within(pricing).getAllByRole('row').slice(1);
+    expect(rows.map((r) => r.querySelector('th')?.textContent)).toEqual(['Provisional', 'Final']);
+    expect(rows[0]?.querySelectorAll('td')[7]?.textContent).toBe('None');
+    const link = within(pricing).getByRole('link', { name: '2 lines' });
+    expect(link.getAttribute('href')).toBe('?tab=hedging#hedging-lines-pl_1');
+    fireEvent.click(link);
+    const hedging = screen.getByRole('tabpanel', { name: 'Hedging lines' });
+    expect(hedging.hidden).toBe(false);
+    expect(document.getElementById('panel-pricing')?.hidden).toBe(true);
+    expect(document.getElementById('hedging-lines-pl_1')).toBeTruthy();
+    fireEvent.click(within(hedging).getByRole('link', { name: /^Final · AVG final/ }));
+    expect(document.getElementById('panel-pricing')?.hidden).toBe(false);
+    expect(document.getElementById('panel-hedging')?.hidden).toBe(true);
+  });
+
+  it('AC3 ?tab= opens that tab of the contract page; an unknown tab opens the Header', () => {
+    renderPage(overview, '/?tab=hedging');
+    expect(screen.getByRole('tabpanel', { name: 'Hedging lines' }).hidden).toBe(false);
+    cleanup();
+    renderPage(overview, '/?tab=nope');
+    expect(screen.getByRole('tabpanel', { name: 'Header' }).hidden).toBe(false);
+    expect(screen.queryByRole('tabpanel', { name: 'Hedging lines' })).toBeNull();
   });
 
   it('AC3: the hedging tab lists the contract changes with old and new QP and the quantity per month', () => {

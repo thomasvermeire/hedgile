@@ -20,6 +20,24 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.14',
+    date: '2026-12-11',
+    changes: [
+      {
+        type: 'bug',
+        title:
+          'Contract Pricing lines tab has one section per metal (provisional then final); Hedging lines tab groups lines per metal under Fixed / Not yet fixed subtotals with a total',
+        laimonadeId: '6b1c50ff5e5afaafde37f9a4',
+      },
+      {
+        type: 'improvement',
+        title:
+          'Settings > Parameters: quantity decimals on Pricing and Hedging lines (default 3, to the gram)',
+        laimonadeId: '6b1c540d5e5afaafde3811a5',
+      },
+    ],
+  },
+  {
     version: '0.3.13',
     date: '2026-12-11',
     changes: [

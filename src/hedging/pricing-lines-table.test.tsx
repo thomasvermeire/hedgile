@@ -60,10 +60,14 @@ describe('pricing lines table', () => {
       { initialEntries: ['/'] }
     );
     render(<RouterProvider router={router} />);
+    // the provisional line comes first, the final line second
     const rows = screen.getAllByRole('row').slice(1);
-    expect(within(rows[0] as HTMLElement).getByText('LAST KNOWN')).toBeTruthy();
-    expect(within(rows[0] as HTMLElement).getByText('Estimated')).toBeTruthy();
-    const provisional = within(rows[1] as HTMLElement);
+    const final = within(rows[1] as HTMLElement);
+    expect(final.getByText('Final')).toBeTruthy();
+    expect(final.getByText('INDICATIVE')).toBeTruthy();
+    expect(final.getByText(/estimated/)).toBeTruthy();
+    const provisional = within(rows[0] as HTMLElement);
+    expect(provisional.getByText('Provisional')).toBeTruthy();
     expect(provisional.queryByText('KNOWN')).toBeNull();
     expect(provisional.queryByText('LAST KNOWN')).toBeNull();
     expect(provisional.queryByText('NO PRICE')).toBeNull();

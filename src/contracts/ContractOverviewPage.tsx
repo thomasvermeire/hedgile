@@ -1,13 +1,15 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Form } from 'react-router';
+import { Form, useSearchParams } from 'react-router';
 import { useContractChecks } from '../checks/useContractChecks';
 import { useTestMode } from '../deliveries/ProcessPages';
 import { contractSummary } from '../laimon/contract-summary';
 import {
   ContractLayout,
   firstErrorTab as firstSharedErrorTab,
+  reviewTabs,
   useLiveValues,
 } from '../laimon/ContractLayout';
+import type { OpenContractTab } from '../hedging/LineTables';
 import type { ReviewEnv } from '../laimon/ReviewLine';
 import { StatusChip } from '../ui/DataTable';
 import { formatNumber } from '../ui/format';
@@ -125,6 +127,12 @@ export function NewContractPage({
 
 const NO_LINES: never[] = [];
 
+/** A tab id the contract page knows (`?tab=` of a link from another tab or another window). */
+function knownTab(id: string | null): string | null {
+  if (!id) return null;
+  return [...reviewTabs, ...overviewTabs].some((t) => t.id === id) ? id : null;
+}
+
 const UNSAVED =
   'You changed this contract and nothing is saved yet. If you leave, the changes are lost.';
 
@@ -152,9 +160,12 @@ function useContractGuard(errors: Errors, saved: unknown) {
   };
 }
 
-/** The open tab of a saved contract; after a failed save it moves to the first tab that has an error. */
-function useSavedTab(errors: Errors) {
-  const [tab, setTab] = useState<string>(() => firstSharedErrorTab(errors) ?? 'details');
+/**
+ * The open tab of a contract; it starts on `initial` (the `?tab=` of the address) and after a failed save
+ * it moves to the first tab that has an error.
+ */
+function useSavedTab(errors: Errors, initial: string | null = null) {
+  const [tab, setTab] = useState<string>(() => firstSharedErrorTab(errors) ?? initial ?? 'details');
   const [seen, setSeen] = useState(errors);
   if (seen !== errors) {
     setSeen(errors);
@@ -181,7 +192,16 @@ export function ContractOverviewPage({
   errors?: Errors | undefined;
   contractValue?: { total: string; currency: string } | null | undefined;
 }) {
-  const [tab, setTab] = useSavedTab(errors);
+  const [params] = useSearchParams();
+  const [tab, setTab] = useSavedTab(errors, knownTab(params.get('tab')));
+  /** The Pricing lines and Hedging lines tabs link to each other: open the tab, then show the section. */
+  const openTab: OpenContractTab = (id, anchor) => {
+    setTab(id);
+    window.setTimeout(
+      () => document.getElementById(anchor)?.scrollIntoView?.({ block: 'start' }),
+      0
+    );
+  };
   const testMode = useTestMode();
   const c = overview.contract;
   const multiItem = c.items.length > 1;
@@ -222,10 +242,10 @@ export function ContractOverviewPage({
     deliveries: <DeliveriesTab o={overview} checks={checks} />,
     quality: <QualityTab o={overview} checks={checks} />,
     invoices: <InvoicesTab o={overview} checks={checks} />,
-    pricing: <PricingTab o={overview} />,
+    pricing: <PricingTab o={overview} onOpenTab={openTab} />,
     hedging: (
       <>
-        <HedgingTab o={overview} />
+        <HedgingTab o={overview} onOpenTab={openTab} />
         <ChangesCard o={overview} />
       </>
     ),

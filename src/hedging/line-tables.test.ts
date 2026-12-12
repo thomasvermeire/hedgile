@@ -10,6 +10,9 @@ import { createTestDb, type TestDb } from '../test/db';
 import { changeHedgingLine } from './change.server';
 import { WORKBOOK } from './fixtures/quote-table';
 import { hedgingLinesFor, listMetalPricingLines } from './hedging.server';
+import { displayQuantities, displayQuantity } from './display-quantity';
+import { hedgingSections, pricingSections, priceSource } from './line-tabs';
+import { hedgingTotals } from './lines';
 import { listHedgingLineRows } from './overview.server';
 import { COBALT_REF, NICKEL_REF, hedgileWithQuoteTable } from './test-support';
 import { groupReversals, hedgingUrl, type HedgingOverview } from './views';
@@ -114,6 +117,139 @@ describe('pricing and hedging line tables', () => {
     expect(overview.priceDecimals).toBe(3);
     // Calculations are untouched: the stored price keeps its precision.
     expect(overview.metalPricingLines[0]?.price).toMatch(/\d+\.\d{6,}/);
+  });
+
+  it('AC2 PC000001 carries the quantity decimals (default 3): 355,000.000 kg Ni, 35,500.000 kg Co, hedging lines that add up', async () => {
+    const overview = (await (
+      await get(`/api/contracts/${contractId}/overview`)
+    ).json()) as ContractOverview;
+    expect(overview.contract.number).toBe('PC000001');
+    expect(overview.quantityDecimals).toBe(3);
+    const finals = overview.metalPricingLines.filter((l) => l.kind === 'final');
+    expect(
+      finals.map((l) => [
+        l.metal,
+        displayQuantity(l.quantityKg ?? '0', overview.quantityDecimals ?? 0),
+      ])
+    ).toEqual([
+      ['Nickel', '355,000.000'],
+      ['Cobalt', '35,500.000'],
+    ]);
+    const shown = displayQuantities(
+      overview.hedgingLines.map((l) => ({ quantityKg: l.quantityKg, group: l.pricingLineId })),
+      3
+    );
+    const ni = overview.hedgingLines
+      .map((l, i) => ({ l, q: shown.lines[i] }))
+      .filter(({ l }) => l.metal === 'Nickel' && l.qpMonth === '2019-01')
+      .map(({ q }) => q);
+    expect(ni.slice(0, 21)).toEqual(Array<string>(21).fill('16136.364'));
+    expect(ni[21]).toBe('16136.356');
+    expect(shown.total).toBe('390500.000');
+
+    await db.execute(
+      "INSERT INTO organisation_parameters (organisation_id, key, value) VALUES ('org_hedgile', 'quantity_display_decimals', '1')"
+    );
+    expect(
+      ((await (await get(`/api/contracts/${contractId}/overview`)).json()) as ContractOverview)
+        .quantityDecimals
+    ).toBe(1);
+  });
+
+  it('AC3 the quantity display decimals change no stored value or calculation (quantityDecimals 5, half up)', async () => {
+    const read = async () =>
+      (await (await get(`/api/contracts/${contractId}/overview`)).json()) as ContractOverview;
+    const figures = (o: ContractOverview) => ({
+      pricing: o.metalPricingLines.map((l) => [l.id, l.quantityKg, l.price]),
+      hedging: o.hedgingLines.map((l) => [l.id, l.quantityKg, l.price]),
+    });
+    const before = await read();
+    expect(before.metalPricingLines.find((l) => l.kind === 'final')?.quantityKg).toBe(
+      '355000.00000'
+    );
+    expect(before.hedgingLines.every((l) => /^-?\d+\.\d{5}$/.test(l.quantityKg))).toBe(true);
+    expect(hedgingTotals(before.hedgingLines).quantityKg).toBe('390500.00000');
+    await db.execute(
+      "INSERT INTO organisation_parameters (organisation_id, key, value) VALUES ('org_hedgile', 'quantity_display_decimals', '0')"
+    );
+    // a contract saved with the parameter set still stores 5 decimals; this one's figures do not move
+    const second = await createContract(tenant, deal(), WORKBOOK.contractDate);
+    expect(
+      (await listMetalPricingLines(tenant, { contractId: second, kind: 'final' })).map(
+        (l) => l.quantityKg
+      )
+    ).toEqual(['355000.00000', '35500.00000']);
+    const after = await read();
+    expect(after.quantityDecimals).toBe(0);
+    expect(figures(after)).toEqual(figures(before));
+    expect(
+      (await listMetalPricingLines(tenant, { contractId, kind: 'final' })).map((l) => l.quantityKg)
+    ).toEqual(['355000.00000', '35500.00000']);
+  });
+
+  it('AC1 PC000001 Pricing lines tab: a Nickel and a Cobalt section, each provisional first and final second, every row priced (AC3)', async () => {
+    const overview = (await (
+      await get(`/api/contracts/${contractId}/overview`)
+    ).json()) as ContractOverview;
+    const sections = pricingSections(overview.metalPricingLines);
+    expect(sections.map((s) => [s.metal, s.market, s.chip, s.lines.map((l) => l.kind)])).toEqual([
+      // this fixture's delivery date is confirmed, so the Ni M+1 QP is no estimate
+      ['Nickel', 'LME', 'QP confirmed', ['provisional', 'final']],
+      ['Cobalt', 'MB', 'QP fixed by contract', ['provisional', 'final']],
+    ]);
+    const lines = sections.flatMap((s) => s.lines);
+    // every row shows a price and where it comes from
+    expect(lines.every((l) => l.price !== null && priceSource(l) !== 'NO PRICE')).toBe(true);
+    expect(lines.map((l) => [l.metal, l.kind, l.hedgingLineCount])).toEqual([
+      ['Nickel', 'provisional', 0],
+      ['Nickel', 'final', 22],
+      ['Cobalt', 'provisional', 0],
+      ['Cobalt', 'final', 7],
+    ]);
+  });
+
+  it('AC2 a contract whose delivery date is not confirmed shows the Ni section as Estimated QP, Co stays fixed by contract', async () => {
+    // Ni M+1 of the holding and title certificate, whose date is not known yet: the QP is an estimate
+    const body = deal() as { items: { pricing: Record<string, unknown>[] }[] };
+    const item = body.items[0] as { pricing: Record<string, unknown>[] };
+    item.pricing[0] = { ...item.pricing[0], qpEvent: 'holding_title_certificate' };
+    const estimated = await createContract(tenant, body, WORKBOOK.contractDate);
+    const overview = (await (
+      await get(`/api/contracts/${estimated}/overview`)
+    ).json()) as ContractOverview;
+    expect(pricingSections(overview.metalPricingLines).map((s) => [s.metal, s.chip])).toEqual([
+      ['Nickel', 'Estimated QP'],
+      ['Cobalt', 'QP fixed by contract'],
+    ]);
+    const ni = hedgingSections(overview.hedgingLines, overview.metalPricingLines, 3)[0];
+    // an estimated QP is never fixed
+    expect([ni?.chip, ni?.fixed.count, ni?.open.count]).toEqual(['Estimated QP', 0, 22]);
+  });
+
+  it('AC7 PC000001 Hedging lines tab: Total Ni 22 / 355,000.000 kg and Co 7 / 35,500.000 kg; Fixed and Not yet fixed add up to it', async () => {
+    const overview = (await (
+      await get(`/api/contracts/${contractId}/overview`)
+    ).json()) as ContractOverview;
+    const sections = hedgingSections(
+      overview.hedgingLines,
+      overview.metalPricingLines,
+      overview.quantityDecimals ?? 3
+    );
+    expect(sections.map((s) => [s.metal, s.total.count, s.total.kg, s.quoteDays, s.chip])).toEqual([
+      ['Nickel', 22, '355000.000', 22, 'QP confirmed'],
+      ['Cobalt', 7, '35500.000', 7, 'QP fixed by contract'],
+    ]);
+    for (const s of sections) {
+      expect(s.fixed.count + s.open.count).toBe(s.total.count);
+      // fixed = KNOWN; an estimated QP is never fixed
+      expect(s.fixed.rows.every((r) => r.line.status === 'KNOWN')).toBe(true);
+      expect(s.open.rows.every((r) => r.line.status !== 'KNOWN')).toBe(true);
+    }
+    // the delivery date is confirmed and January 2019 is published: every Ni line is fixed
+    expect([sections[0]?.fixed.count, sections[0]?.open.count]).toEqual([22, 0]);
+    const ni = sections[0]?.fixed.rows.map((r) => r.shownKg) ?? [];
+    expect(ni.slice(0, 21)).toEqual(Array<string>(21).fill('16136.364'));
+    expect(ni[21]).toBe('16136.356');
   });
 
   it('AC1 the pricing lines have their own read, by contract, and a 404 for an unknown line', async () => {
