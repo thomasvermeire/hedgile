@@ -110,7 +110,10 @@ api.post('/reset-demo', async (c) => {
   } catch (error) {
     if (error instanceof NotDemoOrganisationError) {
       throw new HTTPException(409, {
-        res: Response.json({ error: 'conflict', message: error.message }, { status: 409 }),
+        res: Response.json(
+          { error: 'conflict', message: error.message, issues: { resetDemo: error.message } },
+          { status: 409 }
+        ),
       });
     }
     throw error;

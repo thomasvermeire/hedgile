@@ -187,6 +187,9 @@ describe('demo reset', () => {
   it('AC3: the reset refuses an organisation other than the demo one', async () => {
     const res = await reset(rivalAdmin);
     expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      issues: { resetDemo: 'Only the demo organisation can be reset' },
+    });
     expect(() => buildResetStatements('org_rival', seedSql, { userId: null, email: null })).toThrow(
       /demo organisation/
     );
