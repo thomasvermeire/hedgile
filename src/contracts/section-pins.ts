@@ -1,23 +1,33 @@
 /**
- * The activity sections of a contract (everything but the Overview) and which of them the person
- * keeps in the tab bar. Browser-safe and pure apart from the storage handed in; the pins are saved
+ * The activity sections of a contract (the saved-only tabs outside the terms group) and which of
+ * them the person keeps in the tab bar. Browser-safe and pure apart from the storage handed in; the pins are saved
  * per user in the browser (localStorage), not in the database, because they are a convenience.
  */
 import { overviewTabs, type OverviewTabId } from './overview';
 
 export const PINS_KEY = 'hedgile.contract.pins';
 
-export type SectionId = Exclude<OverviewTabId, 'overview'>;
+/**
+ * The saved-only tabs that sit in the contract terms group, right after Pricing conditions and in
+ * this order; they are never pinned and never in the "More" menu.
+ */
+export const termSectionOrder = ['pricing', 'hedging'] as const;
+export type TermSectionId = (typeof termSectionOrder)[number];
 
-/** The sections in the order of the "More" menu (the design's order). */
+export const termSections: { id: TermSectionId; label: string }[] = termSectionOrder.map((id) => ({
+  id,
+  label: overviewTabs.find((t) => t.id === id)?.label ?? id,
+}));
+
+export type SectionId = Exclude<OverviewTabId, TermSectionId>;
+
+/** The sections in the order of the "More" menu and of the pinned tabs (owner's order, 12/12). */
 export const sectionOrder: readonly SectionId[] = [
   'deliveries',
-  'invoices',
-  'hedging',
   'quality',
-  'pricing',
-  'waterfall',
+  'invoices',
   'documents',
+  'waterfall',
 ];
 
 export const DEFAULT_PINS: readonly SectionId[] = ['deliveries', 'invoices'];

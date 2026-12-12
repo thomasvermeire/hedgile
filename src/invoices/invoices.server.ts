@@ -10,6 +10,7 @@ import {
 } from '../contracts/charges.js';
 import { getContract } from '../contracts/contracts.server.js';
 import type { Direction } from '../contracts/contracts.js';
+import { otherConditionsDeducted } from '../contracts/other-conditions.js';
 import {
   getContractTotals,
   getDelivery,
@@ -63,6 +64,7 @@ interface DetailRow {
   freightReimbursement: string;
   metalsTotal: string;
   chargesTotal: string;
+  otherConditionsTotal: string;
   invoicedPct: string;
   provisionalPaid: string;
 }
@@ -73,7 +75,8 @@ async function withDetail(tenant: Tenant, summaries: InvoiceSummary[]): Promise<
   const details = await tenant.db.query<DetailRow>(
     `SELECT id, ${num('nww_kg', 'nwwKg')}, ${num('ndw_kg', 'ndwKg')}, ${num('fixed_costs', 'fixedCosts')},
             ${num('freight_reimbursement', 'freightReimbursement')}, ${num('metals_total', 'metalsTotal')},
-            ${num('charges_total', 'chargesTotal')}, ${num('invoiced_pct', 'invoicedPct')},
+            ${num('charges_total', 'chargesTotal')}, ${num('other_conditions_total', 'otherConditionsTotal')},
+            ${num('invoiced_pct', 'invoicedPct')},
             ${num('provisional_paid', 'provisionalPaid')}
        FROM invoices WHERE organisation_id = $1 AND id = ANY($2::text[])`,
     [tenant.organisationId, ids]
@@ -305,7 +308,12 @@ export async function createInvoice(
 
   const fixedCosts = amount(input.fixedCosts ?? contract.fixedCosts ?? '0');
   const freight = amount(input.freightReimbursement ?? contract.freightReimbursement ?? '0');
-  const total = roundValue(add(sub(sub(metalsTotal, chargesTotal), fixedCosts), freight));
+  // Other pricing conditions: the contract's lump sums, applied like fixed costs (net deducted).
+  const otherConditions = contract.otherConditions ?? [];
+  const otherTotal = roundValue(otherConditionsDeducted(otherConditions));
+  const total = roundValue(
+    add(sub(sub(sub(metalsTotal, chargesTotal), fixedCosts), otherTotal), freight)
+  );
 
   const invoicedPct =
     input.kind === 'final' ? '100' : (input.invoicedPct ?? contract.provisionalPct);
@@ -333,9 +341,9 @@ export async function createInvoice(
       `INSERT INTO invoices (id, organisation_id, contract_id, delivery_id, number, external_number, kind,
                              invoice_date, currency, nww_kg, ndw_kg, fixed_costs, freight_reimbursement,
                              metals_total, charges_total, total, invoiced_pct, provisional_paid, amount_due,
-                             posting_date, created_by, settles_invoice_id)
+                             posting_date, created_by, settles_invoice_id, other_conditions_total)
        SELECT $1, $2, $3, $4, $5 || lpad((COALESCE(MAX(substr(i.number, 3)::int), 0) + 1)::text, 6, '0'),
-              $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $23
+              $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $23, $24
          FROM invoices i JOIN contracts c ON c.id = i.contract_id
         WHERE i.organisation_id = $2 AND c.direction = $22`,
       id,
@@ -360,7 +368,8 @@ export async function createInvoice(
       postingDate,
       tenant.userId,
       contract.direction,
-      settles?.id ?? null
+      settles?.id ?? null,
+      exact(otherTotal, 2)
     )
   );
   for (const { line, n, containedKg, payableKg, amount: lineAmount } of lines) {
@@ -466,11 +475,26 @@ export async function createInvoice(
       value: exact(total, 2),
       trigger: 'pricing_conditions',
       mode: 'automatic',
-      formula: 'metals − charges − fixed costs + freight reimbursement',
+      formula:
+        otherConditions.length > 0
+          ? 'metals − charges − fixed costs − other pricing conditions (net deducted) + freight reimbursement'
+          : 'metals − charges − fixed costs + freight reimbursement',
       inputs: [
         { name: 'metals', value: exact(metalsTotal, 2) },
         { name: 'charges', value: exact(chargesTotal, 2) },
         { name: 'fixed costs', value: exact(fixedCosts, 2) },
+        ...(otherConditions.length > 0
+          ? [
+              {
+                name: 'other pricing conditions',
+                value: exact(otherTotal, 2),
+                source: otherConditions
+                  .map((o) => `${o.description} ${o.direction === 'add' ? '+' : '−'}${o.amount}`)
+                  .join(', ')
+                  .slice(0, 200),
+              },
+            ]
+          : []),
         { name: 'freight reimbursement', value: exact(freight, 2) },
       ],
     }),

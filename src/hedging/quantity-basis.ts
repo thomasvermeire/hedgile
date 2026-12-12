@@ -1,17 +1,17 @@
 /**
- * Payable metal of a contract item from the quantity basis it is stated in, and the tolerance range of an
+ * Contained metal of a contract item from the quantity basis it is stated in, and the tolerance range of an
  * exposure. Pure, exact decimals, rounded once at the end (5 decimals). Browser-safe.
  *
- * The rule (percentages are fractions here, e.g. 0.9 for 90 %; `water` is H2O on NWW):
- *   no basis set        unchanged: contained metal = WMT x (1 - H2O) x metal %, payable % is not applied
- *   wet_product (WMT)   payable metal = WMT x (1 - H2O) x metal % x payable %
- *   dry_product (DMT)   payable metal = DMT x metal % x payable %   (no moisture deduction; a metal %
- *                       on NWW is first taken to NDW: / (1 - H2O))
- *   contained_metal     for the element named by the basis: payable metal = contained kg x payable %.
+ * Metal pricing and hedging lines are on 100 % of the contained metal: neither the payable % nor the
+ * provisional invoice % is applied here (the payable % is applied once, in the payable quantity of the
+ * valuation, invoice and three-way match). Percentages are fractions (0.4 for 40 %); `water` is H2O on NWW.
+ *   no basis set        WMT x (1 - H2O) x metal %
+ *   wet_product (WMT)   WMT x (1 - H2O) x metal %
+ *   dry_product (DMT)   DMT x metal %   (no moisture deduction; a metal % on NWW is first taken to NDW)
+ *   contained_metal     for the element named by the basis: the contained kg as stated, used as is.
  *                       Every other metal of the item is derived from that element through the typical
- *                       analysis: its kg = contained kg x (metal % / element %) on the same basis, and
- *                       the moisture only matters when the two percentages sit on different bases
- *                       (NDW vs NWW). Then x payable %.
+ *                       analysis: contained kg x (metal % / element %) on the same basis (moisture only
+ *                       matters when the two percentages sit on different bases).
  */
 import {
   amount,
@@ -26,7 +26,7 @@ import {
 export type QuantityBasis = 'wet_product' | 'dry_product' | 'contained_metal';
 type PercentBasis = 'NWW' | 'NDW';
 
-export interface PayableMetalInput {
+export interface ContainedMetalInput {
   /** The item quantity in kg of what the basis says (product, dry product or contained metal). */
   quantityKg: string | Amount;
   basis: QuantityBasis | null;
@@ -41,15 +41,13 @@ export interface PayableMetalInput {
   /** Typical analysis of the basis element (needed to derive another metal from it). */
   basisElementPct?: string | Amount | null;
   basisElementBasis?: PercentBasis | null;
-  /** Payable fraction of the metal (0.9). */
-  payablePct: string | Amount;
 }
 
 const asAmount = (v: string | Amount): Amount => (typeof v === 'string' ? amount(v) : v);
 const ONE = amount('1');
 
-/** The kg of metal the item exposes before the payable %, exact; null when it cannot be derived. */
-function metalKgExact(i: PayableMetalInput): Amount | null {
+/** The contained kg of the metal, exact; null when it cannot be derived. */
+function metalKgExact(i: ContainedMetalInput): Amount | null {
   const qty = asAmount(i.quantityKg);
   const dryFactor = sub(ONE, asAmount(i.waterPct));
   const metal = asAmount(i.metalPct);
@@ -74,28 +72,26 @@ function metalKgExact(i: PayableMetalInput): Amount | null {
   }
 }
 
-/** Payable metal in kg (5 decimals) for a basis; without a basis the contained metal, as before. Null when not derivable. */
-export function payableMetalKg(i: PayableMetalInput): string | null {
+/** Contained metal in kg (5 decimals), 100 %: no payable %. Null when it cannot be derived. */
+export function containedMetalKg(i: ContainedMetalInput): string | null {
   const kg = metalKgExact(i);
-  if (kg === null) return null;
-  const result = i.basis === null ? kg : mul(kg, asAmount(i.payablePct));
-  return toDecimalString(roundQuantity(result), 5);
+  return kg === null ? null : toDecimalString(roundQuantity(kg), 5);
 }
 
-/** The formula text stored as provenance, naming the basis. */
+/** The formula text stored as provenance, naming the basis (no payable %). */
 export function basisFormula(
   basis: QuantityBasis | null,
   derivedFromElement?: string | null
 ): string {
   switch (basis) {
     case 'wet_product':
-      return 'WMT × (1 − H2O%) × metal% × payable%';
+      return 'WMT × (1 − H2O%) × metal%';
     case 'dry_product':
-      return 'DMT × metal% × payable%';
+      return 'DMT × metal%';
     case 'contained_metal':
       return derivedFromElement
-        ? `contained ${derivedFromElement} × (metal% ÷ ${derivedFromElement}%) × payable%`
-        : 'contained metal × payable%';
+        ? `contained ${derivedFromElement} × (metal% ÷ ${derivedFromElement}%)`
+        : 'contained metal';
     default:
       return 'quantity × (1 − H2O%) × metal%';
   }

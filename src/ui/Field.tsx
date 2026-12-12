@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react';
+import { DateInput } from './DateInput';
 
 interface FieldProps {
   label: string;
@@ -38,17 +39,29 @@ export function Field({
       ) : (
         <label htmlFor={id}>{label}</label>
       )}
-      <input
-        id={id}
-        className={inputClassName}
-        name={name}
-        type={type}
-        defaultValue={defaultValue ?? ''}
-        required={required}
-        placeholder={placeholder}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? `${id}-error` : undefined}
-      />
+      {type === 'date' ? (
+        <DateInput
+          id={id}
+          className={inputClassName}
+          name={name}
+          defaultValue={defaultValue}
+          required={required}
+          invalid={Boolean(error)}
+          describedBy={error ? `${id}-error` : undefined}
+        />
+      ) : (
+        <input
+          id={id}
+          className={inputClassName}
+          name={name}
+          type={type}
+          defaultValue={defaultValue ?? ''}
+          required={required}
+          placeholder={placeholder}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
+        />
+      )}
       {error && (
         <p className="field__error" id={`${id}-error`}>
           {error}

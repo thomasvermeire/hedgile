@@ -56,7 +56,7 @@ describe('backtrading lines', () => {
   it('AC1 lines entered after their QP start carry a backtrading flag', async () => {
     // Entered 15/01/2019: the January QP started on 01/01, the April QP has not started.
     const contractId = await enter('2019-01-15');
-    const [ni, co] = await listMetalPricingLines(tenant, { contractId });
+    const [ni, co] = await listMetalPricingLines(tenant, { contractId, kind: 'final' });
     expect(ni).toMatchObject({ metal: 'Nickel', qpStart: '2019-01-01', backtrading: true });
     expect(co).toMatchObject({ metal: 'Cobalt', qpStart: '2019-04-01', backtrading: false });
     const nickel = await hedgingLinesFor(tenant, ni?.id ?? '');
@@ -68,16 +68,18 @@ describe('backtrading lines', () => {
   it('AC1 lines entered before their QP start, or on the day it starts, are not backtrading', async () => {
     const early = await enter(WORKBOOK.contractDate);
     expect(
-      (await listMetalPricingLines(tenant, { contractId: early })).map((l) => l.backtrading)
+      (await listMetalPricingLines(tenant, { contractId: early, kind: 'final' })).map(
+        (l) => l.backtrading
+      )
     ).toEqual([false, false]);
     const onTheDay = await enter('2019-01-01');
-    const [ni] = await listMetalPricingLines(tenant, { contractId: onTheDay });
+    const [ni] = await listMetalPricingLines(tenant, { contractId: onTheDay, kind: 'final' });
     expect(ni?.backtrading).toBe(false);
   });
 
   it('AC2 backtrading rows of the pricing and hedging line tables get the light red row class', async () => {
     const contractId = await enter('2019-01-15');
-    const [ni, co] = await listMetalPricingLines(tenant, { contractId });
+    const [ni, co] = await listMetalPricingLines(tenant, { contractId, kind: 'final' });
     expect(lineRowClassName(ni ?? { backtrading: false })).toBe('row row--backtrading');
     expect(lineRowClassName(co ?? { backtrading: true })).toBe('row');
     const [hedging] = await hedgingLinesFor(tenant, ni?.id ?? '');

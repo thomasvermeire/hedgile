@@ -9,6 +9,7 @@
  */
 import { add, amount, mul, roundValue, toDecimalString, type Amount } from '../units/decimal';
 import { pricingLinePrice } from './plan';
+import type { QpEvent } from '../contracts/contracts';
 import type { QpRule } from './qp';
 import type { PriceStatus } from './quote-price';
 
@@ -41,6 +42,12 @@ export interface MetalPricingLine {
   /** buy: purchase contract; sell: sales contract. */
   side: 'buy' | 'sell';
   lineKind: 'physical' | 'paper';
+  /** `final` settles the contract and has hedging lines; `provisional` prices the provisional invoice and has none. */
+  kind: 'final' | 'provisional';
+  /** The QP follows an event whose date is not confirmed: it was resolved from the best estimate. */
+  qpEstimated: boolean;
+  /** The event the QP follows (title transfer or delivery); null for a QP that follows no event. */
+  qpEvent: QpEvent | null;
   metal: string;
   referenceId: string;
   market: string;
@@ -51,7 +58,7 @@ export interface MetalPricingLine {
   qpMonth: string | null;
   qpStart: string | null;
   qpEnd: string | null;
-  /** kg of contained metal: NWW x (1 - H2O%) x metal% (the payable % is applied in the non-metal value). */
+  /** kg of contained metal, 100 %: neither payable % nor provisional % applied (see quantity-basis.ts). */
   quantityKg: string | null;
   payablePct: string;
   currency: string;

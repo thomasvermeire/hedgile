@@ -15,7 +15,13 @@ import type { Extractor } from './claude.server.js';
 import type { DraftFields, ExtractedField } from './kinds.js';
 import { normaliseFields, type ExtractionKind } from './kinds.server.js';
 import { MAX_PDF_BYTES } from './limits.js';
-import { mergeReading, compareReadings, type ReadingChange } from './readings.js';
+import {
+  mergeReading,
+  compareReadings,
+  type ReadingChange,
+  type ReadingSource,
+} from './readings.js';
+import { documentStateOf, type DocumentStatus } from './document-state.js';
 import { getComparison, listReadings, readingStatement } from './readings.server.js';
 
 export { MAX_PDF_BYTES };
@@ -450,6 +456,28 @@ export interface UploadedDocument {
 const DOCUMENT_COLUMNS = `d.id, d.filename, d.size, d.status, d.kind, d.r2_key AS "r2Key",
   COALESCE(u.name, u.email) AS "uploadedBy", d.user_id AS "userId", d.created_at AS "uploadedAt"`;
 
+/** How many read drafts the New document page lists under "Drafted, ready to check". */
+export const DRAFTED_LIMIT = 20;
+
+/**
+ * The documents that were read into a draft (by Claude or Laimon) and still wait for a person to check and
+ * confirm them, newest first: the New document page links each to its draft page. Unread documents and
+ * confirmed or discarded drafts are left out.
+ */
+export async function listDraftedDocuments(
+  tenant: Tenant,
+  limit: number = DRAFTED_LIMIT
+): Promise<UploadedDocument[]> {
+  return tenant.db.query<UploadedDocument>(
+    `SELECT ${DOCUMENT_COLUMNS}
+       FROM extraction_drafts d LEFT JOIN users u ON u.id = d.user_id
+      WHERE d.organisation_id = $1 AND d.kind <> $2 AND d.status = 'draft'
+      ORDER BY d.created_at DESC, d.id
+      LIMIT $3`,
+    [tenant.organisationId, UNREAD_KIND, limit]
+  );
+}
+
 /**
  * The person uploads a PDF once, in Hedgile: it is stored and waits, unread, for Claude to fetch it through
  * the connector and draft it. Any member may upload. Nothing but the file and the draft row is written.
@@ -515,6 +543,61 @@ export async function getUnreadDocument(
       WHERE d.organisation_id = $1 AND d.id = $2`,
     [tenant.organisationId, id]
   );
+}
+
+/**
+ * Where an uploaded document stands, for its page: the draft's state, its latest reading (version, when,
+ * which source) and the record it created. Null for an unknown id or another organisation's draft.
+ */
+export async function getDocumentStatus(
+  tenant: Tenant,
+  id: string
+): Promise<DocumentStatus | null> {
+  const row = await tenant.db.first<{
+    id: string;
+    filename: string;
+    kind: string;
+    status: 'draft' | 'confirmed' | 'discarded';
+    objectId: string | null;
+    version: number | null;
+    readAt: string | null;
+    readSource: ReadingSource | null;
+    previousFields: DraftFields | null;
+    fields: DraftFields | null;
+  }>(
+    `SELECT d.id, d.filename, d.kind, d.status, d.object_id AS "objectId",
+            r.version, r.created_at AS "readAt", r.source AS "readSource",
+            r.previous_fields AS "previousFields", r.fields
+       FROM extraction_drafts d
+       LEFT JOIN LATERAL (
+         SELECT version, created_at, source, previous_fields, fields
+           FROM draft_readings
+          WHERE organisation_id = d.organisation_id AND draft_id = d.id
+          ORDER BY version DESC LIMIT 1
+       ) r ON TRUE
+      WHERE d.organisation_id = $1 AND d.id = $2`,
+    [tenant.organisationId, id]
+  );
+  if (!row) return null;
+  const latestChangedFields =
+    row.previousFields !== null &&
+    row.fields !== null &&
+    compareReadings(row.previousFields, row.fields, []).length > 0;
+  return {
+    id: row.id,
+    filename: row.filename,
+    kind: row.kind,
+    state: documentStateOf({
+      kind: row.kind,
+      status: row.status,
+      readingVersion: row.version,
+      latestChangedFields,
+    }),
+    readingVersion: row.version,
+    readAt: row.readAt,
+    readSource: row.readSource,
+    objectId: row.objectId,
+  };
 }
 
 export async function getDraft(tenant: Tenant, id: string): Promise<Draft | null> {

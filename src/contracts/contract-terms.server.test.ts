@@ -347,10 +347,13 @@ describe('contract terms and provisional / final pricing lines', () => {
     const [ni] = await listPricingConditions(tenant, id);
     expect(ni).toMatchObject({ qpEvent: 'holding_title_certificate', qpOffset: 1, qpMonth: null });
     expect(qpRuleText(ni as never)).toBe('Average of M+1 of the holding title certificate');
-    // Nickel is not split yet; Cobalt (fixed month) is.
-    const before = await listMetalPricingLines(tenant, { contractId: id });
-    expect(before.find((l) => l.metal === 'Nickel')?.hedgingLineCount ?? 0).toBe(0);
+    // Nickel is built from the best estimate of the event date (the contract's delivery date) and marked
+    // estimated; Cobalt (fixed month) is split as always.
+    const before = await listMetalPricingLines(tenant, { contractId: id, kind: 'final' });
+    expect(before.find((l) => l.metal === 'Nickel')?.hedgingLineCount).toBeGreaterThan(0);
+    expect(before.find((l) => l.metal === 'Nickel')?.qpEstimated).toBe(true);
     expect(before.find((l) => l.metal === 'Cobalt')?.hedgingLineCount).toBeGreaterThan(0);
+    expect(before.find((l) => l.metal === 'Cobalt')?.qpEstimated).toBe(false);
   });
 
   it('AC5 recording the event date sets the month (event month + offset) and the hedging lines appear', async () => {
@@ -366,7 +369,7 @@ describe('contract terms and provisional / final pricing lines', () => {
       qpMonth: '2019-01',
       qpEvent: 'holding_title_certificate',
     });
-    const lines = await listMetalPricingLines(tenant, { contractId: id });
+    const lines = await listMetalPricingLines(tenant, { contractId: id, kind: 'final' });
     const nickel = lines.find((l) => l.metal === 'Nickel');
     expect(nickel).toMatchObject({
       qpMonth: '2019-01',
@@ -442,19 +445,23 @@ describe('contract terms and provisional / final pricing lines', () => {
     });
   });
 
-  it('AC6 a provisional line creates no pricing line and no hedging lines', async () => {
+  it('AC6 a provisional line is a pricing line without hedging lines', async () => {
     const plain = await create(glencore([nickelFinal, cobaltFinal]));
     const withProvisional = await create(glencore([nickelFinal, cobaltFinal, nickelProvisional]));
-    expect(await listPricingLines(tenant, withProvisional)).toHaveLength(2);
+    // every metal has one provisional and one final pricing line, with or without a provisional condition
+    expect(await listPricingLines(tenant, withProvisional)).toHaveLength(4);
+    expect(await listPricingLines(tenant, plain)).toHaveLength(4);
     expect(
-      (await listMetalPricingLines(tenant, { contractId: withProvisional })).map((l) => l.metal)
+      (await listMetalPricingLines(tenant, { contractId: withProvisional, kind: 'final' })).map(
+        (l) => l.metal
+      )
     ).toEqual(['Nickel', 'Cobalt']);
     expect(await hedgingCount(withProvisional)).toBe(await hedgingCount(plain));
     expect(await hedgingCount(withProvisional)).toBeGreaterThan(0);
     // its final QP is the hedging QP (January 2019), not the provisional one (December 2018)
-    const nickel = (await listMetalPricingLines(tenant, { contractId: withProvisional })).find(
-      (l) => l.metal === 'Nickel'
-    );
+    const nickel = (
+      await listMetalPricingLines(tenant, { contractId: withProvisional, kind: 'final' })
+    ).find((l) => l.metal === 'Nickel');
     expect(nickel).toMatchObject({ qpMonth: '2019-01' });
   });
 

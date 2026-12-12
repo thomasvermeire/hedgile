@@ -388,6 +388,38 @@ describe('Claude write tools: roles', () => {
     expect(unknownKey.isError).toBe(true);
   });
 
+  it('AC5 get_settings returns quantity_display_decimals and set_parameter accepts it, for admins only', async () => {
+    type Settings = { parameters: { key: string; label: string; unit: string; value: string }[] };
+    const read = async (token: string) =>
+      (await h.callTool<Settings>(token, 'get_settings')).data.parameters.find(
+        (p) => p.key === 'quantity_display_decimals'
+      );
+    expect(await read(mia)).toMatchObject({
+      label: 'Quantity decimals on Pricing and Hedging lines',
+      unit: 'decimals',
+      value: '3',
+    });
+
+    const refused = await h.callTool(mia, 'set_parameter', {
+      key: 'quantity_display_decimals',
+      value: 2,
+    });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toBe('Only an admin can do this');
+    expect((await read(ann))?.value).toBe('3');
+
+    const done = await h.callTool<{ value: string }>(ann, 'set_parameter', {
+      key: 'quantity_display_decimals',
+      value: '2',
+    });
+    expect(done.isError, done.text).toBe(false);
+    expect(done.data.value).toBe('2');
+    expect((await read(mia))?.value).toBe('2');
+    const history = await auditRows('parameter', 'quantity_display_decimals');
+    expect(history.at(-1)).toMatchObject({ action: 'parameter.changed', userId: 'u1' });
+    expect(history.at(-1)?.details).toMatchObject({ oldValue: 3, newValue: 2, via: 'claude' });
+  });
+
   it('AC2: a person who lost their membership or was disabled cannot write', async () => {
     await s.t.db.execute("UPDATE users SET disabled_at = now() WHERE id = 'usr_mia'");
     const res = await h.rpc(

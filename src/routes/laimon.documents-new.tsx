@@ -1,7 +1,15 @@
-import { Check, Upload } from 'lucide-react';
-import { useId, useRef, useState, type DragEvent } from 'react';
-import { useLoaderData, useRevalidator } from 'react-router';
+import { ArrowRight, Check, Upload } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
+import { Link, useLoaderData, useRevalidator } from 'react-router';
 import { fileProblem } from '../laimon/DraftFileDrop';
+import {
+  documentAction,
+  draftUrl,
+  isSettled,
+  POLL_MS,
+  readLine,
+  type DocumentStatus,
+} from '../laimon/document-state';
 import { NewDocumentArt } from '../laimon/NewDocumentArt';
 import { api } from '../web/api';
 
@@ -16,8 +24,21 @@ export interface WaitingDocument {
   uploadedAt: string;
 }
 
-export async function loader(): Promise<{ documents: WaitingDocument[] }> {
-  return api.get<{ documents: WaitingDocument[] }>('/laimon/documents');
+/** A document read into a draft (by Claude or Laimon) that still waits to be checked and confirmed. */
+export interface DraftedDocument extends WaitingDocument {
+  kind: string;
+  kindLabel: string;
+  /** False for a draft made from a PDF in the chat: the PDF is attached on the draft page. */
+  hasFile: boolean;
+}
+
+export interface DocumentsData {
+  documents: WaitingDocument[];
+  drafted?: DraftedDocument[];
+}
+
+export async function loader(): Promise<DocumentsData> {
+  return api.get<DocumentsData>('/laimon/documents');
 }
 
 /** The sentence the person pastes into claude.ai (the connector must be on in that chat). */
@@ -52,16 +73,75 @@ interface Uploaded {
   size: number;
 }
 
+/** The first file of a drop: from `files`, or from `items` where a browser fills only those. */
+export function droppedFile(data: DataTransfer | null): File | undefined {
+  if (!data) return undefined;
+  if (data.files && data.files.length > 0) return data.files[0];
+  for (const item of Array.from(data.items ?? [])) {
+    if (item.kind === 'file') {
+      const file = item.getAsFile();
+      if (file) return file;
+    }
+  }
+  return undefined;
+}
+
 /** New document: upload a PDF once; Claude fetches it through the connector and drafts it. */
 export default function NewDocument() {
-  const { documents } = useLoaderData<typeof loader>();
+  const { documents, drafted = [] } = useLoaderData<typeof loader>();
   const revalidator = useRevalidator();
+
+  // While something waits for Claude, load the lists again every few seconds and when the person comes back
+  // to this tab (from claude.ai), so a document Claude has read moves to "Drafted" with its link, no reload.
+  const waiting = documents.length > 0;
+  const { revalidate, state: revalidation } = revalidator;
+  const idle = revalidation === 'idle';
+  useEffect(() => {
+    if (!waiting || !idle) return;
+    const look = () => {
+      if (document.visibilityState !== 'hidden') void revalidate();
+    };
+    const timer = window.setTimeout(look, POLL_MS);
+    window.addEventListener('focus', look);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', look);
+    };
+  }, [waiting, idle, revalidate]);
   const inputId = useId();
   const input = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState<Mode>('idle');
   const [error, setError] = useState<string | null>(null);
   const [uploaded, setUploaded] = useState<Uploaded | null>(null);
   const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [status, setStatus] = useState<DocumentStatus | null>(null);
+
+  // While the page shows an uploaded document, ask where it stands, so the button follows the draft
+  // (read by Claude, read again, confirmed) without a reload. A closed draft stops the asking.
+  const watching = mode === 'done' ? uploaded?.id : undefined;
+  const settled = status !== null && isSettled(status.state);
+  useEffect(() => {
+    if (!watching || settled) return;
+    let stopped = false;
+    const ask = async () => {
+      try {
+        const res = await fetch(`/api/laimon/documents/${encodeURIComponent(watching)}`, {
+          credentials: 'same-origin',
+        });
+        if (!res.ok || stopped) return;
+        const next = (await res.json()) as DocumentStatus;
+        if (!stopped && next.id === watching) setStatus(next);
+      } catch {
+        // Offline for a moment: the next tick asks again.
+      }
+    };
+    void ask();
+    const timer = setInterval(() => void ask(), POLL_MS);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [watching, settled]);
 
   async function upload(file: File | undefined) {
     if (!file || mode === 'uploading') return;
@@ -96,6 +176,7 @@ export default function NewDocument() {
         return;
       }
       setUploaded({ id: body.id, filename: body.filename ?? file.name, size: file.size });
+      setStatus(null);
       setCopy('idle');
       setMode('done');
       void revalidator.revalidate();
@@ -107,18 +188,35 @@ export default function NewDocument() {
     }
   }
 
+  // Safari gives dragleave no relatedTarget, so count enters and leaves instead of comparing targets.
+  const depth = useRef(0);
+  const enter = (event: DragEvent) => {
+    event.preventDefault();
+    depth.current += 1;
+    setMode((m) => (m === 'idle' ? 'over' : m));
+  };
   const over = (event: DragEvent) => {
     event.preventDefault();
-    if (mode === 'idle') setMode('over');
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    setMode((m) => (m === 'idle' ? 'over' : m));
   };
-  const leave = (event: DragEvent) => {
-    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-    if (mode === 'over') setMode('idle');
+  const leave = () => {
+    depth.current = Math.max(0, depth.current - 1);
+    if (depth.current === 0) setMode((m) => (m === 'over' ? 'idle' : m));
   };
   const drop = (event: DragEvent) => {
     event.preventDefault();
-    if (mode === 'over') setMode('idle');
-    void upload(event.dataTransfer.files[0]);
+    depth.current = 0;
+    setMode((m) => (m === 'over' ? 'idle' : m));
+    const file = droppedFile(event.dataTransfer);
+    if (!file) {
+      // A link or an attachment dragged from a web page or mail carries no file: say so instead of doing nothing.
+      setError(
+        'That drop held no file. Save the PDF to your computer first, then drop it from Finder or use Browse files.'
+      );
+      return;
+    }
+    void upload(file);
   };
 
   async function copySentence() {
@@ -132,6 +230,14 @@ export default function NewDocument() {
   }
 
   const hungry = mode === 'over';
+  const action = uploaded
+    ? documentAction(
+        status && status.id === uploaded.id
+          ? status
+          : { id: uploaded.id, kind: 'document', state: 'unread', objectId: null }
+      )
+    : null;
+  const readAt = status && status.id === uploaded?.id ? readLine(status) : null;
   return (
     <div className="newdoc">
       <p className="breadcrumb">
@@ -155,7 +261,7 @@ export default function NewDocument() {
         <label
           htmlFor={inputId}
           className={`newdoc__zone${hungry ? ' is-over' : ''}${mode === 'uploading' ? ' is-busy' : ''}`}
-          onDragEnter={over}
+          onDragEnter={enter}
           onDragOver={over}
           onDragLeave={leave}
           onDrop={drop}
@@ -234,19 +340,36 @@ export default function NewDocument() {
             </button>
           </div>
           <div className="newdoc__say">
-            <span className="newdoc__label">Say this to Claude</span>
-            <div className="newdoc__sentence">
-              <span>{documentSentence(uploaded.id)}</span>
-              <button
-                type="button"
-                className="button button--primary"
-                onClick={() => void copySentence()}
-              >
-                {copy === 'copied' ? 'Copied' : 'Copy'}
-              </button>
-            </div>
+            {action?.type === 'copy' ? (
+              <>
+                <span className="newdoc__label">Say this to Claude</span>
+                <div className="newdoc__sentence">
+                  <span>{documentSentence(uploaded.id)}</span>
+                  <button
+                    type="button"
+                    className="button button--primary"
+                    onClick={() => void copySentence()}
+                  >
+                    {copy === 'copied' ? 'Copied' : action.label}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="newdoc__next">
+                {action?.type === 'link' ? (
+                  <Link className="button button--primary" to={action.href}>
+                    {action.label}
+                  </Link>
+                ) : (
+                  <span className="newdoc__state">{action?.label}</span>
+                )}
+              </div>
+            )}
             <p role="status" className="newdoc__fine">
-              {copy === 'failed' && 'Copying did not work here. Select the sentence and copy it.'}
+              {action?.type === 'copy' &&
+                copy === 'failed' &&
+                'Copying did not work here. Select the sentence and copy it.'}
+              {readAt}
             </p>
           </div>
           <ol className="newdoc__steps">
@@ -266,6 +389,40 @@ export default function NewDocument() {
               <span>Open the draft link Claude gives you. The PDF is already attached.</span>
             </li>
           </ol>
+        </section>
+      )}
+
+      {drafted.length > 0 && (
+        <section aria-label="Drafted, ready to check" className="newdoc__waiting">
+          <div className="newdoc__waiting-head">
+            <h2>Drafted, ready to check</h2>
+            <span className="newdoc__count newdoc__count--ready">{drafted.length}</span>
+          </div>
+          <ul className="newdoc__cards">
+            {drafted.map((d) => (
+              <li key={d.id}>
+                <span className="newdoc__pdf newdoc__pdf--ready" aria-hidden="true">
+                  PDF
+                </span>
+                <div>
+                  <span className="newdoc__card-name">{d.filename}</span>
+                  <span className="newdoc__card-meta">
+                    {d.kindLabel} · {d.id}
+                    {d.hasFile ? '' : ' · PDF to attach'} · uploaded by{' '}
+                    {d.uploadedByYou ? 'you' : (d.uploadedBy ?? 'someone')},{' '}
+                    {whenText(d.uploadedAt)}
+                  </span>
+                </div>
+                <Link
+                  className="button button--primary newdoc__open"
+                  to={draftUrl(d.id)}
+                  aria-label={`Open draft ${d.filename}`}
+                >
+                  Open draft <ArrowRight aria-hidden="true" size={16} />
+                </Link>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 

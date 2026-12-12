@@ -31,6 +31,15 @@ export function quotePriceOf(
   return { price: on.value, status: on.status, priceDate: on.date };
 }
 
+/**
+ * A price on an ESTIMATED QP (the event date it follows is not confirmed yet) is never fixed: a price
+ * published for the quote day still shows, but as LAST KNOWN, so the line stays Not Yet Fixed and is not
+ * frozen. Pure; a confirmed QP keeps its status.
+ */
+export function withEstimate(price: QuotePrice, estimated: boolean): QuotePrice {
+  return estimated && price.status === 'KNOWN' ? { ...price, status: 'LAST_KNOWN' } : price;
+}
+
 /** The plain average of the prices (exact, unrounded); null when there is none or one is missing. */
 export function averageAmount(prices: ReadonlyArray<string | null>): Amount | null {
   if (prices.length === 0 || prices.some((p) => p === null)) return null;

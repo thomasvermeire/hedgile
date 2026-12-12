@@ -216,6 +216,7 @@ const PRICING_FILL = PRICING_FIELDS.filter((f) => f !== 'kind');
 const CHARGE_FIELDS = ['name', 'unitCost', 'unitBasis', 'currency'];
 const CHARGE_FILL = ['name', 'unitCost'];
 const ANALYSIS_FIELDS = ['element', 'min', 'max'];
+const CONTAINER_FIELDS = ['containerType', 'maxWmt'];
 const LINE_FIELDS = ['element', 'assayPct', 'payablePct', 'metalPrice'];
 
 /**
@@ -237,6 +238,10 @@ export function formErrors(
           },
           { bodyPrefix: 'charges', positions: filledRows(form, 'charge', CHARGE_FILL) },
           { bodyPrefix: 'analysis', positions: filledRows(form, 'analysis', ANALYSIS_FIELDS) },
+          {
+            bodyPrefix: 'containerLimits',
+            positions: filledRows(form, 'container', CONTAINER_FIELDS),
+          },
         ]
       : kind === 'proforma_invoice' || kind === 'final_invoice'
         ? [{ bodyPrefix: 'lines', positions: filledRows(form, 'line', LINE_FIELDS) }]
@@ -277,6 +282,9 @@ export function confirmBody(
         pricing.map((p) => ({ metal: p.metal ?? '', kind: p.kind || 'final' }))
       );
       if (missing.length > 0) return { ok: false, errors: { pricing: finalLineMessage(missing) } };
+      // Delivery maximum per container type: sent only when the review screen has rows (the contract
+      // module takes them as `containerLimits`), so a body without any is the same as before
+      const containerLimits = rows(form, 'container', CONTAINER_FIELDS);
       return {
         ok: true,
         body: omitUndefined({
@@ -295,12 +303,14 @@ export function confirmBody(
           paymentDaysFinal: optional(form, 'paymentDaysFinal'),
           fixedCosts: optional(form, 'fixedCosts'),
           freightReimbursement: optional(form, 'freightReimbursement'),
+          freightReimbursementCap: optional(form, 'freightReimbursementCap'),
           postingDate: text(form, 'postingDate'),
           // Charge lines as the draft shapes them (name, unit cost, unit basis, currency): the server
           // maps them to what the contract stores today.
           charges: rows(form, 'charge', CHARGE_FIELDS, CHARGE_FILL),
           // Contractual analysis limits: laid over the material's typical analysis by the server.
           analysis: rows(form, 'analysis', ANALYSIS_FIELDS),
+          containerLimits: containerLimits.length > 0 ? containerLimits : undefined,
           items: [
             omitUndefined({
               materialId: text(form, 'materialId'),

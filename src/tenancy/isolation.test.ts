@@ -101,7 +101,9 @@ import {
   claimDraft,
   DraftClosedError,
   getDraft,
+  getDocumentStatus,
   discardDraft,
+  listDraftedDocuments,
   readDraftFile,
 } from '../laimon/drafts.server';
 import { ruleOffersFor } from '../reading-rules/offers.server';
@@ -148,6 +150,7 @@ import {
   getContract,
   listContractItems,
   listContracts,
+  listOtherConditions,
   listPricingConditions,
   listPricingLines,
   recordContractEvent,
@@ -216,6 +219,7 @@ import {
 } from '../hedging/hedging.server';
 import { getPricingLineWithLines, listHedgingLineRows } from '../hedging/overview.server';
 import { syncHedgingLines } from '../hedging/contract-sync.server';
+import { listContractChanges } from '../contracts/changes.server';
 import { compareValuationRuns } from '../valuation/compare.server';
 import { drillDown, getMetalReports } from '../valuation/report.server';
 import {
@@ -420,6 +424,10 @@ describe('AC6 organisation isolation', () => {
     expect((await getComparison(hedgile, 'drf_h'))?.changes).toHaveLength(1);
     expect(await listReadings(other, 'drf_h')).toEqual([]);
     expect(await getComparison(other, 'drf_h')).toBeNull();
+    expect((await getDocumentStatus(hedgile, 'drf_h'))?.readingVersion).toBe(2);
+    expect(await getDocumentStatus(other, 'drf_h')).toBeNull();
+    expect((await listDraftedDocuments(hedgile)).map((d) => d.id)).toEqual(['drf_h']);
+    expect(await listDraftedDocuments(other)).toEqual([]);
     await expect(acceptReadingFields(other, 'drf_h', 'all')).rejects.toBeInstanceOf(ReadingError);
     await expect(editDraftFields(other, 'drf_h', { name: 'X' })).rejects.toBeInstanceOf(
       ReadingError
@@ -792,6 +800,27 @@ describe('AC6 organisation isolation', () => {
     expect((await getContract(hedgile, id))?.items).toHaveLength(1);
   });
 
+  it("AC8 other pricing conditions: another organisation cannot read or write a contract's lump sums", async () => {
+    const otherConditions = [{ description: 'Insurance', amount: '2500' }];
+    const id = await createContract(hedgile, sampleContract({ otherConditions }), '2026-12-08');
+    expect(await listOtherConditions(hedgile, id)).toHaveLength(1);
+    expect(await listOtherConditions(other, id)).toEqual([]);
+    expect(await getContract(other, id)).toBeNull();
+    // a save from the other organisation changes nothing, neither the rows nor their provenance
+    expect(
+      await updateContract(
+        other,
+        id,
+        sampleContract({ otherConditions: [{ description: 'Hacked', amount: '1' }] })
+      )
+    ).toBe(false);
+    expect((await listOtherConditions(hedgile, id)).map((o) => [o.description, o.amount])).toEqual([
+      ['Insurance', '2500'],
+    ]);
+    expect(await getProvenance(other, 'contract', id, 'other:1')).toBeNull();
+    expect((await getProvenance(hedgile, 'contract', id, 'other:1'))?.latest.value).toBe('2500');
+  });
+
   it('AC5 contract events: another organisation cannot record an event date on a contract', async () => {
     const id = await createContract(hedgile, sampleContract(), '2026-12-08');
     expect(await recordContractEvent(other, id, 'holding_title_certificate', '2026-12-09')).toBe(
@@ -1112,7 +1141,7 @@ describe('AC6 organisation isolation', () => {
 
   it("AC6 metal pricing and hedging lines: another organisation sees and changes none of Hedgile's", async () => {
     const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');
-    const lines = await listMetalPricingLines(hedgile, { contractId });
+    const lines = await listMetalPricingLines(hedgile, { contractId, kind: 'final' });
     expect(lines).toHaveLength(2);
     const id = lines[0]?.id ?? '';
     expect((await hedgingLinesFor(hedgile, id)).length).toBeGreaterThan(0);
@@ -1127,6 +1156,7 @@ describe('AC6 organisation isolation', () => {
       ])
     ).rejects.toThrow();
     expect(await syncHedgingLines(other, contractId)).toEqual({ generated: [], skipped: [] });
+    expect(await listContractChanges(other, contractId)).toEqual([]);
     expect((await listHedgingLineRows(hedgile)).lines.length).toBeGreaterThan(0);
     expect((await listHedgingLineRows(other)).lines).toEqual([]);
     expect((await listHedgingLineRows(other, { pricingLineId: id })).lines).toEqual([]);

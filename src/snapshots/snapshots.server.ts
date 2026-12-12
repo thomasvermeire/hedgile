@@ -126,7 +126,10 @@ interface Aggregate {
 function toInputs(
   agg: Aggregate,
   metals: Omit<MetalInput, 'assayPct'>[],
-  terms: Pick<SnapshotInputs, 'charges' | 'fixedCosts' | 'freightReimbursement' | 'sources'>
+  terms: Pick<
+    SnapshotInputs,
+    'charges' | 'fixedCosts' | 'freightReimbursement' | 'otherConditions' | 'sources'
+  >
 ): SnapshotInputs {
   const h2o = agg.nww.num === 0n ? ZERO : mul(HUNDRED, sub(ONE, div(agg.ndw, agg.nww)));
   return {
@@ -258,6 +261,11 @@ async function contractState(
     })),
     fixedCosts: contract.fixedCosts ?? '0',
     freightReimbursement: contract.freightReimbursement ?? '0',
+    otherConditions: (contract.otherConditions ?? []).map((o) => ({
+      description: o.description,
+      direction: o.direction,
+      amount: o.amount,
+    })),
     sources: {
       quantity: lots.length > 0 ? 'lots' : 'contract items',
       quality:
@@ -273,6 +281,23 @@ async function contractState(
     },
   });
   return { inputs };
+}
+
+/**
+ * The other pricing conditions an invoice was calculated with, as one line: the net amount it deducted
+ * (negative when the additions were larger). An invoice from before them has 0, so none.
+ */
+function invoiceOtherConditions(net: string | undefined): SnapshotInputs['otherConditions'] {
+  const value = amount(net ?? '0');
+  if (value.num === 0n) return [];
+  const added = value.num < 0n;
+  return [
+    {
+      description: 'Other pricing conditions',
+      direction: added ? 'add' : 'deduct',
+      amount: plain(added ? sub(ZERO, value) : value, 2),
+    },
+  ];
 }
 
 /** The inputs of an invoice: its own weights, assays, payable %, prices and charges. */
@@ -302,6 +327,7 @@ function invoiceState(
     })),
     fixedCosts: invoice.fixedCosts,
     freightReimbursement: invoice.freightReimbursement,
+    otherConditions: invoiceOtherConditions(invoice.otherConditionsTotal),
     sources: { quantity: label, quality: label, price: label },
   });
 }
@@ -357,7 +383,7 @@ export async function recordSnapshot(
     : snapshotEventLabels[ev.event];
   const trigger = snapshotEventTriggers[ev.event];
   const formula =
-    'NDW × assay % × payable % × price per kg, less charges and fixed costs, plus freight';
+    'NDW × assay % × payable % × price per kg, less charges and fixed costs, less or plus other pricing conditions, plus freight';
   const provInputs = [
     { name: 'NWW', value: inputs.nwwKg, source: `kg, ${inputs.sources.quantity}` },
     { name: 'moisture %', value: inputs.h2oPct, source: inputs.sources.quality },
@@ -375,6 +401,11 @@ export async function recordSnapshot(
       value: c.amountPerWmt,
     })),
     { name: 'fixed costs', value: inputs.fixedCosts },
+    ...(inputs.otherConditions ?? []).map((o) => ({
+      name: o.description.slice(0, 60),
+      value: `${o.direction === 'add' ? '+' : '−'}${o.amount}`,
+      source: 'other pricing condition',
+    })),
     { name: 'freight reimbursement', value: inputs.freightReimbursement },
   ].slice(0, 30);
   const statements: Statement[] = [

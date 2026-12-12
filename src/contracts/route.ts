@@ -118,6 +118,10 @@ export function contractBody(form: FormData, direction: Direction) {
       'element',
       'currency',
     ]).filter((c) => c.code || c.amountPerWmt),
+    // Other pricing conditions (lump sums): a row is sent once it has a description or an amount.
+    otherConditions: rows(form, 'other', ['description', 'direction', 'amount', 'currency']).filter(
+      (o) => o.description || o.amount
+    ),
     containerLimits: rows(form, 'limit', ['containerType', 'maxWmt']),
     items: [
       {

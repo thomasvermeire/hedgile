@@ -15,6 +15,9 @@ import { getProvenance } from '../provenance/provenance.server';
 import { toggleWeekday } from './inputs';
 import { listCalendarChanges } from './calendars.server';
 import { countPublicationDays } from './publication-days';
+import { countDays } from './count-days';
+import { quoteDaysOf } from '../hedging/quotes.server';
+import { planHedgingLines } from '../hedging/plan';
 
 function tenant(db: TestDb, role: 'admin' | 'user'): Tenant {
   return {
@@ -204,5 +207,63 @@ describe('weekday toggles', () => {
     await expect(
       setWeekdays(tenant(db, 'user'), LME, weekdaysInput.parse({ weekdays: [1] }))
     ).rejects.toBeInstanceOf(ForbiddenError);
+  });
+});
+
+describe('Count publication days strip on the seeded calendars', () => {
+  let db: TestDb;
+  beforeEach(async () => {
+    db = await createTestDb();
+  });
+
+  it('AC2 the Price source list is every active reference, and each counts with its own calendar', async () => {
+    const t = tenant(db, 'user');
+    await db.execute(
+      `INSERT INTO metal_references (id, organisation_id, metal, metal_id, name, source, source_type, active)
+       VALUES ('ref_old', 'org_hedgile', 'Nickel', 'mtl_ni', 'Old nickel', 'LME', 'upload', false)`
+    );
+    const calendars = await listCalendars(t);
+    expect(calendars.map((c) => c.referenceId).sort()).toEqual([LME, MB]);
+    const lme = calendars.find((c) => c.referenceId === LME);
+    const mb = calendars.find((c) => c.referenceId === MB);
+    // Christmas week: LME skips 25 and 26 Dec (weekdays), MBLL publishes Wed and Fri and skips 26 Dec.
+    expect(lme && countDays(lme, '2018-12-24', '2018-12-28')).toMatchObject({
+      days: 3,
+      note: 'Mon–Fri · 2 holidays skipped',
+    });
+    expect(mb && countDays(mb, '2018-12-24', '2018-12-28')).toMatchObject({
+      days: 1,
+      note: 'Wed, Fri · 1 holiday skipped',
+    });
+  });
+
+  it('AC3 03 Dec 2018 to 14 Dec 2018 gives 10 days for LME Nickel Cash Settlement and 4 for MBLL; January 2019 gives 22 for LME', async () => {
+    const t = tenant(db, 'user');
+    const lme = await getCalendar(t, LME);
+    const mb = await getCalendar(t, MB);
+    expect(lme?.referenceName).toBe('LME Nickel Cash Settlement');
+    expect(lme && countDays(lme, '2018-12-03', '2018-12-14')).toMatchObject({ text: '10 days' });
+    expect(mb && countDays(mb, '2018-12-03', '2018-12-14')).toMatchObject({ text: '4 days' });
+    expect(lme && countDays(lme, '2019-01-01', '2019-01-31')).toMatchObject({ text: '22 days' });
+  });
+
+  it('AC6 the count equals the number of hedging lines the split plans for the same source and QP', async () => {
+    const t = tenant(db, 'user');
+    for (const [referenceId, month, start, end] of [
+      [LME, '2019-01', '2019-01-01', '2019-01-31'],
+      [MB, '2019-04', '2019-04-01', '2019-04-30'],
+      [LME, '2018-12', '2018-12-01', '2018-12-31'],
+      [MB, '2018-12', '2018-12-01', '2018-12-31'],
+    ] as const) {
+      const { days } = await quoteDaysOf(t, referenceId, { type: 'avg', month, start, end });
+      const lines = planHedgingLines(
+        '355000',
+        days,
+        days.map(() => ({ price: null, status: 'UNPRICED' as const, priceDate: null }))
+      );
+      const calendar = await getCalendar(t, referenceId);
+      const counted = calendar && countDays(calendar, start, end);
+      expect(counted?.ok && counted.days).toBe(lines.length);
+    }
   });
 });

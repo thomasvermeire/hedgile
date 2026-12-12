@@ -85,6 +85,24 @@ export const parameterDefinitions = {
     schema: tolerancePct,
     default: 10,
   },
+  price_display_decimals: {
+    hint: 'Decimals of the prices on the Pricing lines screen.',
+    label: 'Price decimals on Pricing lines',
+    description:
+      'Prices on the Pricing lines screen are shown with this many decimals (USD/kg). Display only: it changes no calculation and is separate from the rounding rules in Settings > Units of measure.',
+    unit: 'decimals',
+    schema: decimals,
+    default: 5,
+  },
+  quantity_display_decimals: {
+    hint: 'Decimals of the kg quantities on the Pricing lines and Hedging lines tabs.',
+    label: 'Quantity decimals on Pricing and Hedging lines',
+    description:
+      'Quantities in kg on the contract’s Pricing lines and Hedging lines tabs are shown with this many decimals (3 = to the gram). Display only: calculations keep the rounding rules in Settings > Units of measure; the shown hedging lines add up to the shown total, the last line takes the remainder.',
+    unit: 'decimals',
+    schema: decimals,
+    default: 3,
+  },
 } as const;
 
 export type ParameterKey = keyof typeof parameterDefinitions;

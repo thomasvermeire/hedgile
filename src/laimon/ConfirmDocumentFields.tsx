@@ -276,7 +276,7 @@ function CertificateFields({
 /** The error keys each form shows next to a field; any other error is listed above the form. */
 export const placed: Record<DocumentKind, RegExp> = {
   purchase_contract:
-    /^(partnerId|externalNumber|ourReference|counterpartyReference|startDate|endDate|deliveryDate|expectedDeliveryMonth|expectedShipmentMonth|currency|provisionalPct|paymentDaysProvisional|paymentDaysFinal|fixedCosts|freightReimbursement|postingDate|pricing|items\.0\.(materialId|quantity|unit|tolerancePct|toleranceOption|quantityBasis|quantityBasisElement|pricing(\.\d+\.(metalReferenceId|kind|payablePct|qpRule|qpN|qpOffset|qpMonth|qpEvent))?)|charges\.\d+\.(name|unitCost|unitBasis|currency)|analysis\.\d+\.(element|min|max))$/,
+    /^(partnerId|externalNumber|ourReference|counterpartyReference|startDate|endDate|deliveryDate|expectedDeliveryMonth|expectedShipmentMonth|currency|provisionalPct|paymentDaysProvisional|paymentDaysFinal|fixedCosts|freightReimbursement|freightReimbursementCap|postingDate|pricing|items\.0\.(materialId|quantity|unit|tolerancePct|toleranceOption|quantityBasis|quantityBasisElement|pricing(\.\d+\.(metalReferenceId|kind|payablePct|qpRule|qpN|qpOffset|qpMonth|qpEvent))?)|charges\.\d+\.(name|unitCost|unitBasis|currency)|analysis\.\d+\.(element|min|max)|containerLimits(\.\d+\.(containerType|maxWmt))?)$/,
   proforma_invoice:
     /^(contractId|deliveryId|externalNumber|invoiceDate|currency|invoicedPct|nww|ndw|fixedCosts|freightReimbursement|postingDate|lines(\.\d+\.(element|assayPct|payablePct|metalPrice))?)$/,
   final_invoice:

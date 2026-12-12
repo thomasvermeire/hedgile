@@ -89,7 +89,7 @@ describe('metal pricing lines and hedging lines from contract items', () => {
     );
 
     const contractId = await purchase();
-    const lines = await listMetalPricingLines(tenant, { contractId });
+    const lines = await listMetalPricingLines(tenant, { contractId, kind: 'final' });
     expect(lines.map((l) => [l.metal, l.quantityKg])).toEqual([
       ['Nickel', '355000.00000'],
       ['Cobalt', '35500.00000'],
@@ -100,7 +100,7 @@ describe('metal pricing lines and hedging lines from contract items', () => {
 
   it('AC1 the sales order of the workbook: 142,000 kg Ni and 14,200 kg Co', async () => {
     const contractId = await createContract(tenant, dealInput(S, 'sales'), WORKBOOK.contractDate);
-    const lines = await listMetalPricingLines(tenant, { contractId });
+    const lines = await listMetalPricingLines(tenant, { contractId, kind: 'final' });
     expect(lines.map((l) => [l.metal, l.quantityKg, l.side])).toEqual([
       ['Nickel', '142000.00000', 'sell'],
       ['Cobalt', '14200.00000', 'sell'],
@@ -112,7 +112,7 @@ describe('metal pricing lines and hedging lines from contract items', () => {
 
   it('AC2 each line shows metal, buy/sell, physical/paper, kg metal, market, reference, AVG/Spot, QP month, start, end, currency and price', async () => {
     const contractId = await purchase();
-    const [ni, co] = await listMetalPricingLines(tenant, { contractId });
+    const [ni, co] = await listMetalPricingLines(tenant, { contractId, kind: 'final' });
     expect(ni).toMatchObject({
       metal: 'Nickel',
       side: 'buy',
@@ -161,7 +161,7 @@ describe('metal pricing lines and hedging lines from contract items', () => {
       }),
       WORKBOOK.contractDate
     );
-    const [line] = await listMetalPricingLines(tenant, { contractId });
+    const [line] = await listMetalPricingLines(tenant, { contractId, kind: 'final' });
     expect(line).toMatchObject({
       qpType: 'spot',
       qpStart: '2019-01-05',
@@ -206,7 +206,7 @@ describe('metal pricing lines and hedging lines from contract items', () => {
       },
       WORKBOOK.contractDate
     );
-    const [ni, co] = await listMetalPricingLines(tenant, { contractId });
+    const [ni, co] = await listMetalPricingLines(tenant, { contractId, kind: 'final' });
     const nickel = await hedgingLinesFor(tenant, ni?.id ?? '');
     // The first 22 lines were reversed and replaced by 22 lines of the lot (64,800 kg Ni)
     // and 22 lines of the rest of the contract quantity (290,200 kg).
@@ -234,7 +234,7 @@ describe('metal pricing lines and hedging lines from contract items', () => {
       contractId,
       dealInput(P, 'purchase', { items: [{ ...item, quantity: '2000000' }] })
     );
-    const [ni] = await listMetalPricingLines(tenant, { contractId });
+    const [ni] = await listMetalPricingLines(tenant, { contractId, kind: 'final' });
     expect(ni?.quantityKg).toBe('432000.00000');
     const lines = await hedgingLinesFor(tenant, ni?.id ?? '');
     expect(lines).toHaveLength(66); // 22 original, 22 reversals, 22 new
@@ -244,7 +244,7 @@ describe('metal pricing lines and hedging lines from contract items', () => {
 
   it('AC1 only the final QP creates lines: a provisional QP is priced for the provisional invoice and writes nothing', async () => {
     const contractId = await purchase();
-    const lines = await listMetalPricingLines(tenant, { contractId });
+    const lines = await listMetalPricingLines(tenant, { contractId, kind: 'final' });
     const before = await hedgingRows();
     const result = await generatePricingLines(
       tenant,
@@ -266,7 +266,7 @@ describe('metal pricing lines and hedging lines from contract items', () => {
 
   it('AC2 every figure has provenance and the write is audited', async () => {
     const contractId = await purchase();
-    const [ni] = await listMetalPricingLines(tenant, { contractId });
+    const [ni] = await listMetalPricingLines(tenant, { contractId, kind: 'final' });
     const id = ni?.id ?? '';
     const quantity = await getProvenance(tenant, 'pricing_line', id, 'quantityKg');
     expect(quantity?.latest.formula).toBe('quantity × (1 − H2O%) × metal%');
@@ -286,14 +286,14 @@ describe('metal pricing lines and hedging lines from contract items', () => {
       NICKEL_REF,
     ]);
     const contractId = await purchase();
-    const [ni, co] = await listMetalPricingLines(tenant, { contractId });
+    const [ni, co] = await listMetalPricingLines(tenant, { contractId, kind: 'final' });
     expect([ni?.hedgingLineCount, co?.hedgingLineCount]).toEqual([0, 7]);
     expect(ni?.qpStart).toBeNull();
   });
 
   it('AC2 input is validated where it enters: quantity, unknown pricing line, dates, lots, future posting date', async () => {
     const contractId = await purchase();
-    const [ni] = await listMetalPricingLines(tenant, { contractId });
+    const [ni] = await listMetalPricingLines(tenant, { contractId, kind: 'final' });
     const base = {
       pricingLineId: ni?.id ?? '',
       quantityKgMetal: '355000',
@@ -336,7 +336,7 @@ describe('metal pricing lines and hedging lines from contract items', () => {
       [NICKEL_REF]
     );
     const contractId = await purchase();
-    const [ni] = await listMetalPricingLines(tenant, { contractId });
+    const [ni] = await listMetalPricingLines(tenant, { contractId, kind: 'final' });
     const id = ni?.id ?? '';
     expect(ni?.priceStatus).toBe('LAST_KNOWN');
     expect(await refreshPrices(tenant, id)).toBe(0);

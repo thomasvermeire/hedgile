@@ -5,14 +5,16 @@ interface DocumentViewerProps {
   documents: DocumentInfo[];
   /** The extracted data, shown next to the document. */
   children: ReactNode;
+  /** The document open first (default: the first one), e.g. the one just attached. */
+  initialId?: string;
 }
 
 /**
  * The extracted data on one side and the attached PDF on the other, so a figure can be checked
  * against its source. With several documents, a picker chooses which one is open.
  */
-export function DocumentViewer({ documents, children }: DocumentViewerProps) {
-  const [selected, setSelected] = useState(documents[0]?.id ?? '');
+export function DocumentViewer({ documents, children, initialId }: DocumentViewerProps) {
+  const [selected, setSelected] = useState(initialId ?? documents[0]?.id ?? '');
   const current = documents.find((d) => d.id === selected) ?? documents[0];
   return (
     <div className="doc-split">

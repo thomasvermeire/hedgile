@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { COMPARE_ANCHOR } from './document-state';
 import type { Comparison, ReadingInfo } from './readings';
 
 interface Props {
@@ -39,7 +40,15 @@ export function ReadingCompare({
 }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (readings.length === 0) return null;
+  const section = useRef<HTMLElement>(null);
+  const hasReadings = readings.length > 0;
+  // "Review changes" on the document page links here: bring the comparison into view.
+  useEffect(() => {
+    if (hasReadings && window.location.hash === `#${COMPARE_ANCHOR}`) {
+      section.current?.scrollIntoView?.({ block: 'start' });
+    }
+  }, [hasReadings]);
+  if (!hasReadings) return null;
   const changes = comparison?.changes ?? [];
   const pending = changes.filter((c) => !c.applied);
 
@@ -67,7 +76,12 @@ export function ReadingCompare({
   }
 
   return (
-    <section className="panel-form readings" aria-label="Readings of this document">
+    <section
+      ref={section}
+      id={COMPARE_ANCHOR}
+      className="panel-form readings"
+      aria-label="Readings of this document"
+    >
       <h2>Readings</h2>
       <ol className="readings__versions">
         {readings.map((r) => (

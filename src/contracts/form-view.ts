@@ -17,6 +17,7 @@ export function errorTab(key: string): FormTabId {
     return 'details';
   if (key === 'items' || key.startsWith('items.')) return 'item';
   if (key.startsWith('charges') || key.startsWith('containerLimits')) return 'charges';
+  if (key.startsWith('otherConditions')) return 'pricing-conditions';
   return 'details';
 }
 

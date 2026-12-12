@@ -20,6 +20,202 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.16',
+    date: '2026-12-12',
+    changes: [
+      {
+        type: 'story',
+        title: 'Contract Documents tab: + Attach PDF',
+        laimonadeId: '6b1d01aea7205b203ecfc60f',
+      },
+      {
+        type: 'story',
+        title:
+          'Other pricing conditions: lump sums added to or deducted from the contract (+ Add pricing condition)',
+        laimonadeId: '6b1d0130a7205b203ecfc288',
+      },
+      {
+        type: 'story',
+        title: 'Settings > Calendars: count publication days for a chosen price source',
+        laimonadeId: '6b1d03d7a7205b203ecfd7cc',
+      },
+      {
+        type: 'improvement',
+        title:
+          'Contract tab bar: Pricing lines and Hedging lines next to Pricing conditions; More menu in a fixed order',
+        laimonadeId: '6b1d012da7205b203ecfc25e',
+      },
+      {
+        type: 'improvement',
+        title:
+          'Contract page: no Overview tab; its dates and provenance are the last card of the Header tab',
+        laimonadeId: '6b1d01a0a7205b203ecfc5e8',
+      },
+    ],
+  },
+  {
+    version: '0.3.15',
+    date: '2026-12-12',
+    changes: [
+      {
+        type: 'bug',
+        title:
+          'An event-dependent QP with no confirmed holding title date stays an Estimated QP, also when lots carry their own delivery dates; "QP confirmed" only shows once every line is resolved and confirmed',
+        laimonadeId: '6b1cfcfba7205b203ecfad32',
+      },
+      {
+        type: 'bug',
+        title:
+          'Pricing lines and Hedging lines tabs: every metal table shares the same column widths, so columns line up across metals',
+        laimonadeId: '6b1cfd21a7205b203ecfaeac',
+      },
+      {
+        type: 'improvement',
+        title:
+          "Hedging lines tab: reversed / reversal pairs that net out are hidden until the subtotal's history button shows them",
+        laimonadeId: '6b1cfe08a7205b203ecfb0a9',
+      },
+    ],
+  },
+  {
+    version: '0.3.14',
+    date: '2026-12-11',
+    changes: [
+      {
+        type: 'bug',
+        title:
+          'Contract Pricing lines tab has one section per metal (provisional then final); Hedging lines tab groups lines per metal under Fixed / Not yet fixed subtotals with a total',
+        laimonadeId: '6b1c50ff5e5afaafde37f9a4',
+      },
+      {
+        type: 'improvement',
+        title:
+          'Settings > Parameters: quantity decimals on Pricing and Hedging lines (default 3, to the gram)',
+        laimonadeId: '6b1c540d5e5afaafde3811a5',
+      },
+    ],
+  },
+  {
+    version: '0.3.13',
+    date: '2026-12-11',
+    changes: [
+      {
+        type: 'improvement',
+        title:
+          'New and saved contract pages ask before you leave with unsaved changes (Stay / Leave without saving), and the browser warns before closing the tab',
+        laimonadeId: null,
+      },
+    ],
+  },
+  {
+    version: '0.3.12',
+    date: '2026-12-11',
+    changes: [
+      {
+        type: 'bug',
+        title:
+          'Metal pricing and hedging lines are on 100 % contained metal: no payable % or provisional % applied (355 mt Ni at 40 % gives 35.5 mt Co)',
+        laimonadeId: '6b1c215e7686a105062faeb6',
+      },
+      {
+        type: 'story',
+        title:
+          'Pricing lines in kg and USD/kg, prices to 5 decimals (Settings > Parameters), no Payable % column',
+        laimonadeId: '6b1c2d95d3430d2d2f7df4f4',
+      },
+      {
+        type: 'story',
+        title:
+          'Every payable metal has a provisional and a final pricing line; event QPs come from the best-estimate date and stay Not Yet Fixed until confirmed',
+        laimonadeId: '6b1c2e3ed3430d2d2f7dfcee',
+      },
+      {
+        type: 'story',
+        title:
+          'A delivery or title transfer date change rebuilds the hedging lines by itself, per delivery, with a change history; reversals only when the hedge is affected',
+        laimonadeId: '6b1c2e51d3430d2d2f7dfd33',
+      },
+      {
+        type: 'improvement',
+        title: 'A saved contract and all its tabs look like a contract draft in review mode',
+        laimonadeId: '6b1c1e067686a105062fa3ea',
+      },
+      {
+        type: 'improvement',
+        title: 'A new contract uses the same layout as a saved contract and a draft in review mode',
+        laimonadeId: null,
+      },
+    ],
+  },
+  {
+    version: '0.3.11',
+    date: '2026-12-11',
+    changes: [
+      {
+        type: 'story',
+        title:
+          'Document page: the button follows the draft (Copy instruction for Claude, Review contract, Review changes, Open contract), with "Read by Claude · HH:MM"',
+        laimonadeId: '6b1c01c76be0f8c9ead6685b',
+      },
+    ],
+  },
+  {
+    version: '0.3.10',
+    date: '2026-12-10',
+    changes: [
+      {
+        type: 'bug',
+        title:
+          'A selected Laimon source chip can be unselected again (click it again, Escape, or the \u00d7 of the Source panel)',
+        laimonadeId: '6b1aca06bd70c4a9b9c817d2',
+      },
+      {
+        type: 'bug',
+        title: 'Long PDF file names and quotes wrap inside the Source panel',
+        laimonadeId: '6b1aca08bd70c4a9b9c818c4',
+      },
+      {
+        type: 'story',
+        title:
+          'Contract review: read-only lines with a pencil to edit, Item and quality condensed with container limits',
+        laimonadeId: '6b1ad6b6bd70c4a9b9c8b6cf',
+      },
+      {
+        type: 'story',
+        title:
+          'Contract review: metal pricing conditions as compact per-metal cards with the quotational period in words',
+        laimonadeId: '6b1ad707bd70c4a9b9c8bf2a',
+      },
+      {
+        type: 'story',
+        title:
+          'Contract review: charges, fixed costs and freight under Pricing conditions; the Charges and limits tab is gone',
+        laimonadeId: '6b1ad8bebd70c4a9b9c8e39a',
+      },
+      {
+        type: 'story',
+        title: 'Contract review: the Header tab (was Details) as read-only cards',
+        laimonadeId: '6b1ad8bfbd70c4a9b9c8e3d5',
+      },
+      {
+        type: 'improvement',
+        title: 'Dates are typed and shown as 08 Dec 2026 everywhere (three-letter month)',
+        laimonadeId: '6b1ada42bd70c4a9b9c901b6',
+      },
+      {
+        type: 'bug',
+        title:
+          'New document: a drop that holds no file says so, and the drop highlight works in Safari',
+        laimonadeId: null,
+      },
+      {
+        type: 'improvement',
+        title: 'The Claude connector shows the Hedgile icon',
+        laimonadeId: null,
+      },
+    ],
+  },
+  {
     version: '0.3.9',
     date: '2026-12-10',
     changes: [

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { api, type FieldErrors } from '../web/api';
+import { DateInput } from '../ui/DateInput';
 import {
   describeScope,
   progressPercent,
@@ -120,7 +121,7 @@ export function ValuationRunPage({
       <form className="valuation-form" onSubmit={submit} aria-label="Start a valuation run">
         <div className="field">
           <label htmlFor="runDate">Run date</label>
-          <input id="runDate" name="runDate" type="date" defaultValue={today} required />
+          <DateInput id="runDate" name="runDate" defaultValue={today} required />
           {error('runDate')}
         </div>
         <div className="field">
@@ -129,11 +130,11 @@ export function ValuationRunPage({
         </div>
         <div className="field">
           <label htmlFor="periodFrom">Quote days from</label>
-          <input id="periodFrom" name="periodFrom" type="date" />
+          <DateInput id="periodFrom" name="periodFrom" />
         </div>
         <div className="field">
           <label htmlFor="periodTo">Quote days to</label>
-          <input id="periodTo" name="periodTo" type="date" />
+          <DateInput id="periodTo" name="periodTo" />
           {error('scope.periodTo')}
         </div>
         {companies.length > 1 && (

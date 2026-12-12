@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { PostingDateField } from './PostingDateField';
 import { PostingDates } from './PostingDates';
@@ -26,13 +26,19 @@ describe('PostingDateField', () => {
   it('defaults to today and cannot pick a later date outside test mode', () => {
     render(<PostingDateField testMode={false} todayDate="2026-11-21" />);
     const input = screen.getByLabelText('Posting date');
-    expect(input).toHaveValue('2026-11-21');
-    expect(input).toHaveAttribute('max', '2026-11-21');
-    expect(input).toHaveAttribute('name', 'postingDate');
+    // Shown with a three-letter month; the form posts the ISO date
+    expect(input).toHaveValue('21 Nov 2026');
+    const posted = document.querySelector('input[type="hidden"][name="postingDate"]');
+    expect(posted).toHaveValue('2026-11-21');
+    fireEvent.change(input, { target: { value: '22 Nov 2026' } });
+    expect(screen.getByText('Enter 21 Nov 2026 or earlier')).toBeInTheDocument();
+    expect(input).toHaveAttribute('aria-invalid', 'true');
   });
 
   it('has no maximum in test mode', () => {
     render(<PostingDateField testMode todayDate="2026-11-21" />);
-    expect(screen.getByLabelText('Posting date')).not.toHaveAttribute('max');
+    fireEvent.change(screen.getByLabelText('Posting date'), { target: { value: '22 Nov 2026' } });
+    expect(screen.queryByText(/or earlier/)).toBeNull();
+    expect(document.querySelector('input[name="postingDate"]')).toHaveValue('2026-11-22');
   });
 });

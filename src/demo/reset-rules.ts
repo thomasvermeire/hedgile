@@ -55,6 +55,7 @@ export const resetRules: readonly ResetRule[] = [
   emptied('contract_item_quality'),
   emptied('contract_pricing_conditions'),
   emptied('contract_charges'),
+  emptied('contract_other_conditions'),
   emptied('contract_container_limits'),
   emptied('contract_items'),
   emptied('contracts'),

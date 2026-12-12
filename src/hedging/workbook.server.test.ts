@@ -91,7 +91,7 @@ describe('engine against the workbook quote table', () => {
 
   it('AC1 the final nickel QP (January 2019) has 22 lines of 16,136.36 kg averaging 11.4545 USD/kg', async () => {
     const contractId = await purchase('1643518.51852', '70', '46', WORKBOOK.contractDate);
-    const [ni] = await listMetalPricingLines(tenant, { contractId });
+    const [ni] = await listMetalPricingLines(tenant, { contractId, kind: 'final' });
     const lines = await hedgingLinesFor(tenant, ni?.id ?? '');
     expect(lines).toHaveLength(WORKBOOK.finalNickel.quotes);
     expect(lines.every((l) => l.status === 'KNOWN')).toBe(true);
@@ -102,7 +102,7 @@ describe('engine against the workbook quote table', () => {
 
   it('AC1 the final cobalt QP (April 2019) has 7 lines of 5,071.43 kg averaging 33.32142857 USD/kg', async () => {
     const contractId = await purchase('1643518.51852', '70', '46', WORKBOOK.contractDate);
-    const [, co] = await listMetalPricingLines(tenant, { contractId });
+    const [, co] = await listMetalPricingLines(tenant, { contractId, kind: 'final' });
     const lines = await hedgingLinesFor(tenant, co?.id ?? '');
     expect(lines).toHaveLength(WORKBOOK.finalCobalt.quotes);
     expect(lines[0]?.quantityKg).toBe('5071.42857');
@@ -115,7 +115,7 @@ describe('engine against the workbook quote table', () => {
     const sell = await purchase('657407.40741', '72', '50', WORKBOOK.contractDate);
     const kg = async (contractId: string) =>
       Promise.all(
-        (await listMetalPricingLines(tenant, { contractId })).map(
+        (await listMetalPricingLines(tenant, { contractId, kind: 'final' })).map(
           async (l) => hedgingTotals(await hedgingLinesFor(tenant, l.id)).quantityKg
         )
       );

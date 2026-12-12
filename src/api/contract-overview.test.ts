@@ -62,9 +62,8 @@ describe('contract overview', () => {
     await call(s.t.app, s.t.env, 'POST', '/api/documents', { cookie: s.cookie, body: form });
   });
 
-  it('AC1 the tabs are overview, deliveries and lots, quality, invoices, pricing lines, hedging lines, waterfall, documents', () => {
+  it('AC1 the tabs are deliveries and lots, quality, invoices, pricing lines, hedging lines, waterfall, documents', () => {
     expect(overviewTabs.map((t) => t.label)).toEqual([
-      'Overview',
       'Deliveries and lots',
       'Quality',
       'Invoices',
@@ -90,7 +89,7 @@ describe('contract overview', () => {
     expect(overview.certificates).toHaveLength(1);
     expect(overview.activeQuality[0]?.quality.stage?.code).toBe('FA');
     expect(overview.invoices.map((i) => i.kind)).toEqual(['provisional', 'final']);
-    expect(overview.pricingLines).toHaveLength(2);
+    expect(overview.pricingLines).toHaveLength(4); // provisional and final per metal
     expect(overview.documents).toMatchObject([{ objectType: 'delivery', filename: 'bl.pdf' }]);
     expect((await get('/api/contracts/con_nope/overview')).status).toBe(404);
   });
