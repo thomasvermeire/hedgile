@@ -201,7 +201,6 @@ describe('One layout for a draft and a saved contract', () => {
     expect(tabNames().slice(3)).toEqual([
       'Pricing lines',
       'Hedging lines',
-      'Overview',
       'Deliveries and lots',
       'Invoices',
     ]);
@@ -224,10 +223,11 @@ describe('One layout for a draft and a saved contract', () => {
       item: layoutOf('item'),
       pricing: layoutOf('pricing-conditions'),
     };
-    // Header: the same three cards; every draft line is there in the same order, the saved page
-    // adding the terms a draft does not carry (holding title date, spot exchange rate)
-    expect(saved.details.cards).toEqual(draft.details.cards);
-    expect(saved.details.cards).toEqual(['Parties and references', 'Dates', 'Commercial terms']);
+    // Header: the same three cards, the saved page ending with its Dates and provenance card; every
+    // draft line is there in the same order, the saved page adding the terms a draft does not carry
+    // (holding title date, spot exchange rate)
+    expect(saved.details.cards).toEqual([...draft.details.cards, 'Dates and provenance']);
+    expect(draft.details.cards).toEqual(['Parties and references', 'Dates', 'Commercial terms']);
     expect(isSubsequence(draft.details.lines, saved.details.lines)).toBe(true);
     // Item and quality: item, contractual analysis and container limits, as in review mode
     expect(saved.item.cards).toEqual(draft.item.cards);
@@ -259,6 +259,15 @@ describe('One layout for a draft and a saved contract', () => {
     expect(sections).toEqual(['Metal pricing conditions', 'Non-metal pricing conditions']);
     // the container limit sits in the Item and quality tab, not in a tab of its own
     expect(screen.queryByRole('tab', { name: 'Charges and limits' })).toBeNull();
+  });
+
+  it('AC3 a draft in review shows no Dates and provenance card; a saved contract does', async () => {
+    await renderDraft();
+    expect(screen.queryByRole('region', { name: 'Dates and provenance' })).toBeNull();
+    expect(screen.queryByText('Dates and provenance')).toBeNull();
+    cleanup();
+    renderSaved();
+    expect(screen.getByRole('region', { name: 'Dates and provenance' })).toBeInTheDocument();
   });
 
   it('AC3: the differences are the status badge, the draft-only source pills, panel and actions, and the saved-only tabs', async () => {

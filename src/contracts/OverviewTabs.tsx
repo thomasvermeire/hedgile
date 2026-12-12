@@ -29,7 +29,7 @@ import { formatDate } from '../ui/format';
 import { describeHedgingChange } from './changes';
 
 /**
- * The tabs only a saved contract has (Overview, Deliveries and lots, Quality, Invoices, Pricing lines,
+ * The tabs only a saved contract has (Deliveries and lots, Quality, Invoices, Pricing lines,
  * Hedging lines, Waterfall, Documents), in the visual language of the contract's own tabs: a card per
  * block with the same header, read-only lines and tables. Cards here use the full page width.
  */
@@ -92,117 +92,118 @@ function Totals({
   );
 }
 
-export function OverviewTab({ o }: { o: ContractOverview }) {
+/**
+ * The last card of a saved contract's Header tab: the system and posting dates and the figures whose
+ * "Why this value" only this card opens (provisional %, spot exchange rate, fixed costs, freight
+ * reimbursement, charges, container limits, quantity and tolerance per item). It replaces the old
+ * Overview tab; the Items table also covers a contract with several items, whose shared tabs only
+ * show a note.
+ */
+export function ContractRecordCard({ o }: { o: ContractOverview }) {
   const c = o.contract;
   return (
-    <>
-      <ReviewCard
-        title="Parties and period"
-        subtitle="Who the contract is with, when it runs and its main terms."
-        wide
-      >
-        <StaticLine label="Partner">
-          {c.partnerNumber} · {c.partnerName}
-        </StaticLine>
-        <StaticLine label="Period">
-          {formatDate(c.startDate)} to {formatDate(c.endDate)}
-          {c.deliveryDate ? `, delivery ${formatDate(c.deliveryDate)}` : ''}
-        </StaticLine>
-        <StaticLine label="Currency">{c.currency}</StaticLine>
-        <StaticLine label="Spot exchange rate">
-          <Fig type="contract" id={c.id} field="spotExchangeRate">
-            {c.spotExchangeRate}
+    <ReviewCard
+      title="Dates and provenance"
+      subtitle="When the contract was recorded and why each stored figure is what it is."
+      wide
+    >
+      <StaticLine label="Dates">
+        <PostingDates systemDate={c.systemDate} postingDate={c.postingDate} />
+      </StaticLine>
+      <StaticLine label="Provisional %">
+        <Fig type="contract" id={c.id} field="provisionalPct">
+          {c.provisionalPct}%
+        </Fig>
+      </StaticLine>
+      <StaticLine label="Spot exchange rate">
+        <Fig type="contract" id={c.id} field="spotExchangeRate">
+          {c.spotExchangeRate}
+        </Fig>
+      </StaticLine>
+      {c.fixedCosts && (
+        <StaticLine label="Fixed costs">
+          <Fig type="contract" id={c.id} field="fixedCosts">
+            {c.fixedCosts}
           </Fig>
         </StaticLine>
-        <StaticLine label="Provisional %">
-          <Fig type="contract" id={c.id} field="provisionalPct">
-            {c.provisionalPct}%
+      )}
+      {c.freightReimbursement && (
+        <StaticLine label="Freight reimbursement">
+          <Fig type="contract" id={c.id} field="freightReimbursement">
+            {c.freightReimbursement}
           </Fig>
         </StaticLine>
-        {c.fixedCosts && (
-          <StaticLine label="Fixed costs">
-            <Fig type="contract" id={c.id} field="fixedCosts">
-              {c.fixedCosts}
-            </Fig>
-          </StaticLine>
-        )}
-        {c.freightReimbursement && (
-          <StaticLine label="Freight reimbursement">
-            <Fig type="contract" id={c.id} field="freightReimbursement">
-              {c.freightReimbursement}
-            </Fig>
-          </StaticLine>
-        )}
-        <StaticLine label="Dates">
-          <PostingDates systemDate={c.systemDate} postingDate={c.postingDate} />
-        </StaticLine>
-      </ReviewCard>
-      <ReviewCard title="Charges" wide>
-        <ul className="rv-list">
-          {c.charges.map((x) => (
-            <li key={x.code}>
-              {x.code} {x.direction === 'add' ? '+' : '−'}
-              <Fig type="contract" id={c.id} field={`charge:${x.code}`}>
-                {x.amountPerWmt}
-              </Fig>{' '}
-              {x.currency} {chargeBasisText(x)}
-              {x.description ? ` (${x.description})` : ''}
-            </li>
-          ))}
-        </ul>
-        {c.charges.length === 0 && <p className="muted rv-empty">No charges.</p>}
-      </ReviewCard>
-      <ReviewCard title="Delivery maximum per container type (WMT)" wide>
-        <ul className="rv-list">
-          {c.containerLimits.map((x) => (
-            <li key={x.containerType}>
-              {x.containerType}{' '}
-              <Fig type="contract" id={c.id} field={`limit:${x.containerType}`}>
-                {x.maxWmt}
-              </Fig>
-            </li>
-          ))}
-        </ul>
-        {c.containerLimits.length === 0 && <p className="muted rv-empty">No container limits.</p>}
-      </ReviewCard>
-      <ReviewCard title="Items" wide>
-        <table className="rv-table">
-          <thead>
-            <tr>
-              <th scope="col">#</th>
-              <th scope="col">Material</th>
-              <th scope="col">Quantity</th>
-              <th scope="col">Tolerance ±</th>
-              <th scope="col">Quality</th>
-            </tr>
-          </thead>
-          <tbody>
-            {c.items.map((i) => (
-              <tr key={i.id}>
-                <td>{i.lineNo}</td>
-                <td>
-                  {i.materialCode} · {i.materialName}
-                </td>
-                <td>
-                  <Fig type="contract_item" id={i.id} field="quantity">
-                    {i.quantity} {i.unit}
-                  </Fig>
-                </td>
-                <td>
-                  <Fig type="contract_item" id={i.id} field="tolerancePct">
-                    {i.tolerancePct}%
-                  </Fig>
-                </td>
-                <td>
-                  {i.qualitySpec ?? ''}{' '}
-                  {i.quality.map((q) => `${q.element} ${q.percentage}%`).join(', ')}
-                </td>
-              </tr>
+      )}
+      <StaticLine label="Charges">
+        {c.charges.length === 0 ? (
+          <span className="muted">No charges</span>
+        ) : (
+          <ul className="rv-list">
+            {c.charges.map((x) => (
+              <li key={x.code}>
+                {x.code} {x.direction === 'add' ? '+' : '−'}
+                <Fig type="contract" id={c.id} field={`charge:${x.code}`}>
+                  {x.amountPerWmt}
+                </Fig>{' '}
+                {x.currency} {chargeBasisText(x)}
+                {x.description ? ` (${x.description})` : ''}
+              </li>
             ))}
-          </tbody>
-        </table>
-      </ReviewCard>
-    </>
+          </ul>
+        )}
+      </StaticLine>
+      <StaticLine label="Container limits (WMT)">
+        {c.containerLimits.length === 0 ? (
+          <span className="muted">No container limits</span>
+        ) : (
+          <ul className="rv-list">
+            {c.containerLimits.map((x) => (
+              <li key={x.containerType}>
+                {x.containerType}{' '}
+                <Fig type="contract" id={c.id} field={`limit:${x.containerType}`}>
+                  {x.maxWmt}
+                </Fig>
+              </li>
+            ))}
+          </ul>
+        )}
+      </StaticLine>
+      <table className="rv-table" aria-label="Items">
+        <thead>
+          <tr>
+            <th scope="col">#</th>
+            <th scope="col">Material</th>
+            <th scope="col">Quantity</th>
+            <th scope="col">Tolerance ±</th>
+            <th scope="col">Quality</th>
+          </tr>
+        </thead>
+        <tbody>
+          {c.items.map((i) => (
+            <tr key={i.id}>
+              <td>{i.lineNo}</td>
+              <td>
+                {i.materialCode} · {i.materialName}
+              </td>
+              <td>
+                <Fig type="contract_item" id={i.id} field="quantity">
+                  {i.quantity} {i.unit}
+                </Fig>
+              </td>
+              <td>
+                <Fig type="contract_item" id={i.id} field="tolerancePct">
+                  {i.tolerancePct}%
+                </Fig>
+              </td>
+              <td>
+                {i.qualitySpec ?? ''}{' '}
+                {i.quality.map((q) => `${q.element} ${q.percentage}%`).join(', ')}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </ReviewCard>
   );
 }
 

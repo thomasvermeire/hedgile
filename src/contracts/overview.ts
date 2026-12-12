@@ -8,9 +8,11 @@ import type { ContractChange } from './changes.js';
 import type { ContractDetail, PricingLine } from './contracts.js';
 import type { DocumentInfo } from './documents.js';
 
-/** The tabs of the overview, in order. */
+/**
+ * The tabs only a saved contract has, in order. There is no Overview tab any more: its dates and
+ * provenance are the "Dates and provenance" card at the end of the Header tab.
+ */
 export const overviewTabs = [
-  { id: 'overview', label: 'Overview' },
   { id: 'deliveries', label: 'Deliveries and lots' },
   { id: 'quality', label: 'Quality' },
   { id: 'invoices', label: 'Invoices' },
