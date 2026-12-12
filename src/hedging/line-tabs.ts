@@ -233,6 +233,47 @@ export function hedgingSections(
   });
 }
 
+/**
+ * One column of the line tables. Every metal section of a tab renders the same `<colgroup>` from these
+ * widths and the tables use `table-layout: fixed`, so a column starts at the same place in every section
+ * whatever its content (a long QP rule wraps inside Type instead of widening it).
+ */
+export interface LineColumn {
+  label: string;
+  /** Width in px; the table's min-width is the sum (`columnsWidth`), wider cards share it out pro rata. */
+  width: number;
+  numeric?: boolean;
+}
+
+/** The Pricing lines tab's columns, shared by every metal section. */
+export const PRICING_COLUMNS: readonly LineColumn[] = [
+  { label: 'Line', width: 120 },
+  { label: 'Type', width: 190 },
+  { label: 'QP month', width: 84 },
+  { label: 'Start', width: 100 },
+  { label: 'End', width: 100 },
+  { label: 'Contained metal (kg)', width: 136, numeric: true },
+  { label: 'Price (USD/kg)', width: 128, numeric: true },
+  { label: 'Dates', width: 176 },
+  { label: 'Hedging lines', width: 150 },
+];
+
+/** The Hedging lines tab's columns, shared by every metal section. */
+export const HEDGING_COLUMNS: readonly LineColumn[] = [
+  { label: 'Status / #', width: 190 },
+  { label: 'Lines', width: 70, numeric: true },
+  { label: 'Quote date', width: 110 },
+  { label: 'Buy/Sell', width: 90 },
+  { label: 'Physical/Paper', width: 120 },
+  { label: 'Quantity (kg)', width: 150, numeric: true },
+  { label: 'Price (USD/kg)', width: 190, numeric: true },
+];
+
+/** The total width of a set of columns (px): the min-width of its tables in app.css. */
+export function columnsWidth(columns: readonly LineColumn[]): number {
+  return columns.reduce((sum, c) => sum + c.width, 0);
+}
+
 /** The address of a tab of the contract page (`?tab=`), with the element to scroll to. */
 export function contractTabHref(tab: 'pricing' | 'hedging', anchor: string): string {
   return `?tab=${tab}#${anchor}`;

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { add, amount, equals } from '../units/decimal';
-import { kgPerQuoteDay, priceSource, qpChip } from './line-tabs';
+import { HEDGING_COLUMNS, kgPerQuoteDay, PRICING_COLUMNS, priceSource, qpChip } from './line-tabs';
 import { ContractHedgingLines, PricingLinesTable } from './LineTables';
 import type { MetalPricingLine } from './lines';
 import type { HedgingLineRow } from './views';
@@ -523,5 +523,91 @@ describe('Hedging lines tab', () => {
     fireEvent.click(toggleOf('Cobalt', 'Fixed'));
     const changed = section('Cobalt hedging lines').querySelector('tr.line-tab__detail');
     expect(cells(changed as HTMLElement).slice(5)).toEqual(['5,071.4', '32.00 KNOWN']);
+  });
+});
+
+/** The widths of a table's shared colgroup, in px. */
+const colWidths = (table: HTMLElement) =>
+  [...table.querySelectorAll('colgroup > col')].map((c) => (c as HTMLElement).style.width);
+const headings = (table: HTMLElement) =>
+  within(table)
+    .getAllByRole('columnheader')
+    .map((h) => h.textContent);
+
+describe('Pricing lines column widths (6b1cfd21)', () => {
+  it('AC1 every metal table on the Pricing lines tab renders the same colgroup, so each column starts at the same place', () => {
+    showPricing();
+    const tables = screen.getAllByRole('table');
+    expect(tables).toHaveLength(2);
+    const expected = PRICING_COLUMNS.map((c) => `${c.width}px`);
+    for (const table of tables) {
+      expect(table.className).toContain('line-tab__table');
+      expect(colWidths(table)).toEqual(expected);
+      expect(headings(table)).toEqual(PRICING_COLUMNS.map((c) => c.label));
+    }
+    expect(PRICING_COLUMNS.map((c) => c.label)).toEqual([
+      'Line',
+      'Type',
+      'QP month',
+      'Start',
+      'End',
+      'Contained metal (kg)',
+      'Price (USD/kg)',
+      'Dates',
+      'Hedging lines',
+    ]);
+  });
+
+  it('AC2 the Type cell of every row is a wrapping cell in the fixed-width Type column, Nickel like Cobalt', () => {
+    showPricing({
+      ruleText: (l) =>
+        l.metal === 'Nickel' && l.kind === 'final'
+          ? 'First 10 business days of M of the holding title certificate'
+          : 'Fixed month',
+    });
+    const typeWidth = `${PRICING_COLUMNS[1]?.width ?? 0}px`;
+    for (const metal of ['Nickel', 'Cobalt']) {
+      const table = within(section(`${metal} pricing lines`)).getByRole('table');
+      expect(colWidths(table)[1]).toBe(typeWidth);
+      for (const row of bodyRows(table)) {
+        expect(row.querySelectorAll('td')[0]?.className).toBe('line-tab__type');
+      }
+    }
+    const niFinalRow = bodyRows(within(section('Nickel pricing lines')).getByRole('table'))[1];
+    expect(niFinalRow?.querySelector('.line-tab__type')?.textContent).toContain(
+      'First 10 business days of M of the holding title certificate'
+    );
+  });
+
+  it('AC3 the Hedging lines cell ("No lines yet", "7 lines") never wraps; dates stay nowrap cells', () => {
+    showPricing({ lines: [{ ...niFinal, hedgingLineCount: 0 }, coFinal] });
+    for (const table of screen.getAllByRole('table')) {
+      const row = bodyRows(table)[0] as HTMLElement;
+      const cellsOf = row.querySelectorAll('td');
+      expect(cellsOf[7]?.className).toBe('line-tab__nowrap');
+      for (const i of [1, 2, 3]) expect(cellsOf[i]?.className).toBe('line-tab__date');
+    }
+    expect(screen.getByText('No lines yet').closest('td')?.className).toBe('line-tab__nowrap');
+    expect(screen.getByRole('link', { name: '7 lines' }).closest('td')?.className).toBe(
+      'line-tab__nowrap'
+    );
+  });
+
+  it('AC4 every table keeps its colgroup inside its own horizontal scroll wrapper', () => {
+    showPricing();
+    for (const table of screen.getAllByRole('table')) {
+      expect((table.parentElement as HTMLElement).className).toBe('line-tab__scroll');
+      expect(table.querySelectorAll('colgroup')).toHaveLength(1);
+    }
+  });
+
+  it('AC5 every metal section of the Hedging lines tab renders the same colgroup', () => {
+    showHedging();
+    const tables = screen.getAllByRole('table');
+    expect(tables).toHaveLength(2);
+    for (const table of tables) {
+      expect(colWidths(table)).toEqual(HEDGING_COLUMNS.map((c) => `${c.width}px`));
+      expect(headings(table)).toEqual(HEDGING_COLUMNS.map((c) => c.label));
+    }
   });
 });

@@ -1884,7 +1884,7 @@ a.topbar__user:hover {
   border-bottom-style: dashed;
 }
 
-/* Contract line tabs (Pricing lines per metal, Hedging lines with Fixed / Not yet fixed subtotals) */
+/* Contract line tabs (Pricing lines per metal, Hedging lines with Fixed / Not yet fixed subtotals; every section of a tab shares the colgroup of PRICING_COLUMNS / HEDGING_COLUMNS in line-tabs.ts with a fixed layout, min-width = the sum of the widths) */
 .rv-card--wide,
 .rv-card--wide .rv-card__body,
 .record-page [role='tabpanel'] {
@@ -1925,13 +1925,18 @@ a.topbar__user:hover {
 }
 .line-tab__table {
   width: 100%;
-  min-width: 920px;
+  min-width: 1184px;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 .line-tab__table--hedging {
-  min-width: 720px;
+  min-width: 920px;
+}
+.line-tab__table .line-tab__type {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .line-tab__table th,
 .line-tab__table td {
