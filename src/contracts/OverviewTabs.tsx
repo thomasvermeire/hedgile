@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ReceiptChecks } from '../checks/ReceiptChecks';
 import { SpecCheck } from '../checks/SpecCheck';
@@ -21,6 +21,7 @@ import { WaterfallTab } from '../snapshots/WaterfallTab';
 import { DocumentViewer } from '../ui/DocumentViewer';
 import { PostingDates } from '../ui/PostingDates';
 import { ProvenanceValue } from '../ui/ProvenanceValue';
+import { AttachPdf } from './AttachPdf';
 import { chargeBasisText } from './charges';
 import { qpRuleText } from './contracts';
 import type { ContractOverview } from './overview';
@@ -537,9 +538,14 @@ export function WaterfallCard({ contractId, enabled }: { contractId: string; ena
 }
 
 export function DocumentsTab({ o }: { o: ContractOverview }) {
+  const [attached, setAttached] = useState<string>();
   return (
     <ReviewCard title="Documents" wide>
-      <DocumentViewer documents={o.documents}>
+      <DocumentViewer
+        key={o.documents.map((d) => d.id).join()}
+        documents={o.documents}
+        initialId={attached}
+      >
         <ul className="rv-list">
           {o.documents.map((d) => (
             <li key={d.id}>
@@ -547,6 +553,7 @@ export function DocumentsTab({ o }: { o: ContractOverview }) {
             </li>
           ))}
         </ul>
+        <AttachPdf contractId={o.contract.id} onAttached={setAttached} />
       </DocumentViewer>
     </ReviewCard>
   );
