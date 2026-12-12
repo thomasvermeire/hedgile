@@ -39,7 +39,7 @@ const activityTabs = () =>
   within(screen.getByRole('tablist', { name: 'Contract activity' }))
     .getAllByRole('tab')
     .map((t) => t.textContent);
-const more = () => screen.getByRole('button', { name: /^(More|Hedging lines|Quality|Waterfall)/ });
+const more = () => screen.getByRole('button', { name: /^(More|Quality|Waterfall)/ });
 
 /** The CSS bodies of every rule whose selector list contains exactly this selector. */
 function rulesFor(selector: string): string[] {
@@ -61,7 +61,14 @@ describe('Tab bar', () => {
       within(terms)
         .getAllByRole('tab')
         .map((t) => t.textContent)
-    ).toEqual(['Details', 'Item and quality', 'Pricing conditions', 'Charges and limits']);
+    ).toEqual([
+      'Details',
+      'Item and quality',
+      'Pricing conditions',
+      'Charges and limits',
+      'Pricing lines',
+      'Hedging lines',
+    ]);
     expect(within(terms).getByRole('tab', { name: 'Details' })).toHaveAttribute(
       'aria-selected',
       'true'
@@ -88,7 +95,14 @@ describe('Tab bar', () => {
     await userEvent.click(more());
     const menu = screen.getByRole('group', { name: 'More sections' });
     expect(screen.getByText('Pin a section to keep it in the bar')).toBeInTheDocument();
-    for (const label of ['Hedging lines', 'Quality', 'Pricing lines', 'Waterfall', 'Documents']) {
+    // the owner's order: Deliveries and lots, Quality, Invoices, Documents, Waterfall
+    expect(
+      within(menu)
+        .getAllByRole('button')
+        .filter((b) => !b.hasAttribute('aria-pressed'))
+        .map((b) => b.textContent)
+    ).toEqual(['Deliveries and lots', 'Quality', 'Invoices', 'Documents', 'Waterfall']);
+    for (const label of ['Quality', 'Waterfall', 'Documents']) {
       expect(within(menu).getByRole('button', { name: label })).toBeInTheDocument();
       expect(within(menu).getByRole('button', { name: `Pin ${label}` })).toHaveAttribute(
         'aria-pressed',
@@ -108,35 +122,62 @@ describe('Tab bar', () => {
   it('AC3 pinning moves a section into the bar, unpinning moves it out, and a new mount keeps it', async () => {
     const { unmount } = render(<Bar />);
     await userEvent.click(more());
-    await userEvent.click(screen.getByRole('button', { name: 'Pin Hedging lines' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Pin Waterfall' }));
     // the menu stays open after a pin toggle
     expect(screen.getByRole('group', { name: 'More sections' })).toBeInTheDocument();
-    expect(activityTabs()).toEqual([
-      'Overview',
-      'Deliveries and lots',
-      'Invoices',
-      'Hedging lines',
-    ]);
+    expect(activityTabs()).toEqual(['Overview', 'Deliveries and lots', 'Invoices', 'Waterfall']);
     await userEvent.click(screen.getByRole('button', { name: 'Unpin Invoices' }));
-    expect(activityTabs()).toEqual(['Overview', 'Deliveries and lots', 'Hedging lines']);
+    expect(activityTabs()).toEqual(['Overview', 'Deliveries and lots', 'Waterfall']);
     expect(JSON.parse(window.localStorage.getItem(PINS_KEY) ?? 'null')).toEqual([
       'deliveries',
-      'hedging',
+      'waterfall',
     ]);
     unmount();
     render(<Bar />); // a new mount reads what was saved
-    expect(activityTabs()).toEqual(['Overview', 'Deliveries and lots', 'Hedging lines']);
+    expect(activityTabs()).toEqual(['Overview', 'Deliveries and lots', 'Waterfall']);
   });
 
   it('AC4 saved pins are per user, not per contract: every contract bar reads the same key', () => {
-    window.localStorage.setItem(PINS_KEY, JSON.stringify(['hedging', 'waterfall']));
+    window.localStorage.setItem(PINS_KEY, JSON.stringify(['quality', 'waterfall']));
     const { unmount } = render(<Bar />);
-    expect(activityTabs()).toEqual(['Overview', 'Hedging lines', 'Waterfall']);
+    expect(activityTabs()).toEqual(['Overview', 'Quality', 'Waterfall']);
     unmount();
     // a reload or another contract mounts a fresh bar: the pins come from the same browser key
     render(<Bar />);
-    expect(activityTabs()).toEqual(['Overview', 'Hedging lines', 'Waterfall']);
+    expect(activityTabs()).toEqual(['Overview', 'Quality', 'Waterfall']);
     expect(PINS_KEY).toBe('hedgile.contract.pins');
+  });
+
+  it('Pricing lines and Hedging lines sit in the terms group after Pricing conditions, never in More or the pins', async () => {
+    // an older pin of either one is dropped
+    window.localStorage.setItem(PINS_KEY, JSON.stringify(['hedging', 'pricing', 'waterfall']));
+    render(<Bar />);
+    const terms = screen.getByRole('tablist', { name: 'Contract terms' });
+    const labels = within(terms)
+      .getAllByRole('tab')
+      .map((t) => t.textContent);
+    expect(labels.slice(labels.indexOf('Pricing conditions') + 2)).toEqual([
+      'Pricing lines',
+      'Hedging lines',
+    ]);
+    expect(activityTabs()).toEqual(['Overview', 'Waterfall']);
+    await userEvent.click(within(terms).getByRole('tab', { name: 'Hedging lines' }));
+    expect(screen.getByTestId('open')).toHaveTextContent('hedging');
+    expect(within(terms).getByRole('tab', { name: 'Hedging lines' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    await userEvent.click(more());
+    const menu = screen.getByRole('group', { name: 'More sections' });
+    expect(within(menu).queryByRole('button', { name: 'Hedging lines' })).toBeNull();
+    expect(within(menu).queryByRole('button', { name: 'Pricing lines' })).toBeNull();
+  });
+
+  it('a new contract shows no Pricing lines or Hedging lines in the terms group', () => {
+    render(<Bar saved={false} />);
+    const terms = screen.getByRole('tablist', { name: 'Contract terms' });
+    expect(within(terms).queryByRole('tab', { name: 'Pricing lines' })).toBeNull();
+    expect(within(terms).queryByRole('tab', { name: 'Hedging lines' })).toBeNull();
   });
 
   it('AC2 the default pins are Deliveries and lots and Invoices', () => {

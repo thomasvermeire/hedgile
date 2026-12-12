@@ -347,6 +347,8 @@ describe('ContractOverviewPage', () => {
     // the edit tabs, Overview and the pinned sections; the others sit in the More menu
     expect(tabs).toEqual([
       ...reviewTabs.map((t) => t.label),
+      'Pricing lines',
+      'Hedging lines',
       'Overview',
       'Deliveries and lots',
       'Invoices',
@@ -356,14 +358,14 @@ describe('ContractOverviewPage', () => {
     expect(screen.queryByRole('tabpanel', { name: 'Invoices' })).toBeNull(); // hidden until selected
     fireEvent.click(screen.getByRole('tab', { name: 'Invoices' }));
     expect(screen.getByRole('tabpanel', { name: 'Invoices' }).textContent).toContain('PI000001');
-    openFromMore('Hedging lines');
+    fireEvent.click(screen.getByRole('tab', { name: 'Hedging lines' }));
     const hedging = screen.getByRole('tabpanel', { name: 'Hedging lines' });
     expect(hedging.textContent).toContain('2019-01-03');
     expect(hedging.textContent).toContain('KNOWN');
     expect(hedging.textContent).toContain('LAST KNOWN');
     const total = within(hedging).getByRole('row', { name: /^Total/ });
     expect(total.textContent).toContain('10,800.000');
-    openFromMore('Pricing lines');
+    fireEvent.click(screen.getByRole('tab', { name: 'Pricing lines' }));
     const pricing = screen.getByRole('tabpanel', { name: 'Pricing lines' });
     expect(pricing.textContent).toContain('LME Nickel Cash');
     expect(pricing.textContent).toContain('2019-01-012019-01-31');
@@ -380,7 +382,7 @@ describe('ContractOverviewPage', () => {
         { ...final, id: 'pl_p', kind: 'provisional', hedgingLineCount: 0, price: '11.2' },
       ],
     });
-    openFromMore('Pricing lines');
+    fireEvent.click(screen.getByRole('tab', { name: 'Pricing lines' }));
     const pricing = screen.getByRole('tabpanel', { name: 'Pricing lines' });
     const rows = within(pricing).getAllByRole('row').slice(1);
     expect(rows.map((r) => r.querySelector('th')?.textContent)).toEqual(['Provisional', 'Final']);
@@ -428,7 +430,7 @@ describe('ContractOverviewPage', () => {
         },
       ],
     });
-    openFromMore('Hedging lines');
+    fireEvent.click(screen.getByRole('tab', { name: 'Hedging lines' }));
     const card = screen.getByTestId('hedging-changes');
     expect(card.textContent).toContain('Nickel final');
     expect(card.textContent).toContain('2019-01 (2019-01-01 to 2019-01-31), estimated');
@@ -440,7 +442,7 @@ describe('ContractOverviewPage', () => {
 
   it('AC3: with no change the card says so', () => {
     renderPage();
-    openFromMore('Hedging lines');
+    fireEvent.click(screen.getByRole('tab', { name: 'Hedging lines' }));
     expect(screen.getByTestId('hedging-changes').textContent).toContain('No QP or hedging line');
   });
 

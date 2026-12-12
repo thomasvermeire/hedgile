@@ -198,7 +198,13 @@ describe('One layout for a draft and a saved contract', () => {
     ).toEqual(draft.summary);
     // the shared tabs come first, in the draft's order; the saved-only tabs follow
     expect(tabNames().slice(0, 3)).toEqual(draft.tabs);
-    expect(tabNames().slice(3)).toEqual(['Overview', 'Deliveries and lots', 'Invoices']);
+    expect(tabNames().slice(3)).toEqual([
+      'Pricing lines',
+      'Hedging lines',
+      'Overview',
+      'Deliveries and lots',
+      'Invoices',
+    ]);
     expect(overviewTabs.map((t) => t.label)).toContain('Waterfall');
     // the same tab bar: contract terms as a segmented control
     expect(screen.getByRole('tablist', { name: 'Contract terms' })).toHaveClass('segmented');
@@ -236,7 +242,7 @@ describe('One layout for a draft and a saved contract', () => {
     expect(saved.pricing.cards).toEqual([
       'Nickel · LME Nickel Cash',
       'Charges',
-      'Fixed costs and freight',
+      'Fixed costs and other pricing conditions',
     ]);
     expect(saved.pricing.lines).toEqual([
       'Fixed costs',

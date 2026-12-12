@@ -427,7 +427,7 @@ export function NonMetalSection({
       )}
 
       <ReviewCard
-        title="Fixed costs and freight"
+        title="Fixed costs and other pricing conditions"
         subtitle="Amounts for the whole contract, in the contract currency."
         pill={costsPill}
       >

@@ -132,7 +132,7 @@ describe('New contract: Header tab', () => {
   it('AC5 shows fixed costs and freight as lines that read Not set, never 0', async () => {
     renderNew();
     await userEvent.click(screen.getByRole('tab', { name: 'Pricing conditions' }));
-    const costs = screen.getByRole('region', { name: 'Fixed costs and freight' });
+    const costs = screen.getByRole('region', { name: 'Fixed costs and other pricing conditions' });
     expect(costs).toHaveTextContent('Fixed costsNot set');
     expect(costs).toHaveTextContent('Freight reimbursementNot set');
     expect(costs.textContent).not.toMatch(/NaN|\b0\.00\b/);

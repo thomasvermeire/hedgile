@@ -181,7 +181,7 @@ export const cardDefs: Record<string, CardDef> = {
   'card:quality': { label: 'Contractual analysis', names: ['analysis'] },
   'card:charges': { label: 'Charges', names: ['charges'] },
   // Laimon is not asked to read fixed costs or freight, so this pill says "Not in PDF"
-  'card:costs': { label: 'Fixed costs and freight', names: [] },
+  'card:costs': { label: 'Fixed costs and other pricing conditions', names: [] },
 };
 
 /** The definition of a card by its key; a metal's pricing card is `card:pricing:<metal>`. */
