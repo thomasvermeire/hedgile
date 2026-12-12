@@ -8,7 +8,16 @@
  * quantity_display_decimals so that the shown lines add up to the shown subtotals and total (the last
  * line of a pricing line takes the remainder, `displayQuantities`); nothing here changes a stored figure.
  */
-import { add, amount, div, roundTo, toDecimalString, type Amount } from '../units/decimal';
+import {
+  add,
+  amount,
+  div,
+  equals,
+  roundTo,
+  sub,
+  toDecimalString,
+  type Amount,
+} from '../units/decimal';
 import { displayQuantities } from './display-quantity';
 import { isActive, type MetalPricingLine } from './lines';
 import { averagePrice } from './quote-price';
@@ -34,14 +43,18 @@ export function priceSource(
 export type QpChip = 'Estimated QP' | 'QP fixed by contract' | 'QP confirmed';
 
 export function qpChip(
-  lines: readonly Pick<MetalPricingLine, 'qpEstimated' | 'qpRule' | 'kind'>[]
+  lines: readonly Pick<MetalPricingLine, 'qpEstimated' | 'qpRule' | 'kind' | 'qpStart'>[]
 ): QpChip {
   if (lines.some((l) => l.qpEstimated)) return 'Estimated QP';
   const final = lines.find((l) => l.kind === 'final') ?? lines[0];
-  // A contract-fixed month (or a spot price) never moves; another rule hangs on a date that is confirmed.
-  return final && (final.qpRule === 'fixed_month' || final.qpRule === 'spot')
-    ? 'QP fixed by contract'
-    : 'QP confirmed';
+  // A contract-fixed month (or a spot price) never moves.
+  if (final && (final.qpRule === 'fixed_month' || final.qpRule === 'spot'))
+    return 'QP fixed by contract';
+  // Another rule hangs on a date: confirmed only once every line's QP is resolved from it. A line the
+  // engine has not resolved yet (no QP start) is never shown as confirmed.
+  return lines.length > 0 && lines.every((l) => l.qpStart !== null)
+    ? 'QP confirmed'
+    : 'Estimated QP';
 }
 
 export interface PricingSection {
@@ -122,21 +135,29 @@ export const FIXING_LABELS: Record<FixingGroup, string> = {
 
 export interface HedgingDetailRow {
   line: HedgingLineRow;
-  /** Position of the line in its section (1-based, quote-day order). */
-  n: number;
+  /**
+   * Position of the line in its section (1-based, in the order shown); null for a history line (a
+   * reversed line or its reversal that net to 0), which is listed without a number.
+   */
+  n: number | null;
   /** The quantity as shown (plain decimal string with the display decimals). */
   shownKg: string;
+  /** A reversed line or its reversal that net to 0 exactly: hidden until the person asks for them. */
+  history: boolean;
 }
 
 export interface HedgingSubtotal {
   group: FixingGroup;
+  /** Its rows in the order shown: history lines go right before the current line of their quote day. */
   rows: HedgingDetailRow[];
   /** Active lines (a reversed line and its reversal are listed, not counted). */
   count: number;
-  /** The sum of the shown quantities of its rows, exactly. */
+  /** The sum of the shown quantities of its rows, exactly (history pairs cancel out). */
   kg: string;
   /** Plain average price of its active lines (USD/kg, unrounded); null when none or one has no price. */
   price: string | null;
+  /** The number of its history lines (`history` rows), hidden by default. */
+  historyCount: number;
 }
 
 export interface HedgingSection {
@@ -156,6 +177,54 @@ export interface HedgingSection {
   total: { count: number; kg: string };
 }
 
+type HistoryCandidate = Pick<
+  HedgingLineRow,
+  'id' | 'isReversal' | 'reversesLineId' | 'reversed' | 'quantityKg'
+>;
+
+/**
+ * The ids of the history pairs: a reversed line together with the reversal that reverses it, when their
+ * stored quantities add up to exactly 0. Display only (the records stay and feed the daily hedging
+ * report); a reversal or reversed line without such a partner is not history and is always shown.
+ */
+export function nettingHistoryIds(rows: readonly HistoryCandidate[]): Set<string> {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const ids = new Set<string>();
+  for (const r of rows) {
+    if (!r.isReversal || !r.reversesLineId) continue;
+    const original = byId.get(r.reversesLineId);
+    if (!original || !original.reversed || original.isReversal || ids.has(original.id)) continue;
+    if (!equals(add(amount(original.quantityKg), amount(r.quantityKg)), amount('0'))) continue;
+    ids.add(original.id);
+    ids.add(r.id);
+  }
+  return ids;
+}
+
+/**
+ * Puts each history row right before the first current row of the same quote day (original, then its
+ * reversal, as written); a history row whose quote day has no current row in the list keeps its place.
+ */
+function historyBesideCurrent(rows: readonly HedgingDetailRow[]): HedgingDetailRow[] {
+  const currentDays = new Set(rows.filter((r) => !r.history).map((r) => r.line.quoteDay));
+  const waiting = new Map<string, HedgingDetailRow[]>();
+  for (const r of rows) {
+    if (r.history && currentDays.has(r.line.quoteDay)) {
+      waiting.set(r.line.quoteDay, [...(waiting.get(r.line.quoteDay) ?? []), r]);
+    }
+  }
+  const result: HedgingDetailRow[] = [];
+  for (const r of rows) {
+    if (r.history && currentDays.has(r.line.quoteDay)) continue;
+    if (!r.history) {
+      result.push(...(waiting.get(r.line.quoteDay) ?? []));
+      waiting.delete(r.line.quoteDay);
+    }
+    result.push(r);
+  }
+  return result;
+}
+
 function subtotal(group: FixingGroup, rows: HedgingDetailRow[], decimals: number): HedgingSubtotal {
   const active = rows.filter((r) => isActive(r.line));
   const kg = rows.reduce<Amount>((acc, r) => add(acc, amount(r.shownKg)), amount('0'));
@@ -165,22 +234,40 @@ function subtotal(group: FixingGroup, rows: HedgingDetailRow[], decimals: number
     count: active.length,
     kg: toDecimalString(kg, decimals),
     price: active.length === 0 ? null : averagePrice(active.map((r) => r.line.price)),
+    historyCount: rows.filter((r) => r.history).length,
   };
 }
 
 /**
  * The hedging lines of a contract per final pricing line, split into Fixed and Not yet fixed. A reversal
- * line goes with the line it reverses. Sections follow the order of `pricingLines`, then any other.
+ * line goes with the line it reverses. A reversed line and its reversal that net to 0 are history
+ * (`nettingHistoryIds`): they keep their rows (shown on request, beside the current line of their quote
+ * day) but take no part in the display rounding, so the last current line takes the remainder and a pair
+ * shows +x and -x. Sections follow the order of `pricingLines`, then any other.
  */
 export function hedgingSections(
   rows: readonly HedgingLineRow[],
   pricingLines: readonly MetalPricingLine[],
   decimals: number
 ): HedgingSection[] {
-  const shown = displayQuantities(
-    rows.map((l) => ({ quantityKg: l.quantityKg, group: l.pricingLineId })),
+  const history = nettingHistoryIds(rows);
+  const current = rows.filter((r) => !history.has(r.id));
+  const shownCurrent = displayQuantities(
+    current.map((l) => ({ quantityKg: l.quantityKg, group: l.pricingLineId })),
     decimals
   );
+  const shownKg = new Map(current.map((r, i) => [r.id, shownCurrent.lines[i] ?? '0']));
+  for (const r of rows) {
+    if (history.has(r.id) && !r.isReversal) {
+      shownKg.set(r.id, toDecimalString(roundTo(amount(r.quantityKg), decimals), decimals));
+    }
+  }
+  for (const r of rows) {
+    if (history.has(r.id) && r.isReversal && r.reversesLineId) {
+      const original = shownKg.get(r.reversesLineId) ?? '0';
+      shownKg.set(r.id, toDecimalString(sub(amount('0'), amount(original)), decimals));
+    }
+  }
   const byId = new Map(rows.map((r) => [r.id, r]));
   const groupOf = (row: HedgingLineRow): FixingGroup => {
     const original =
@@ -188,11 +275,16 @@ export function hedgingSections(
     return (original ?? row).status === 'KNOWN' ? 'fixed' : 'open';
   };
   const perLine = new Map<string, HedgingDetailRow[]>();
-  rows.forEach((line, i) => {
+  for (const line of rows) {
     const list = perLine.get(line.pricingLineId) ?? [];
-    list.push({ line, n: list.length + 1, shownKg: shown.lines[i] ?? '0' });
+    list.push({
+      line,
+      n: null,
+      shownKg: shownKg.get(line.id) ?? '0',
+      history: history.has(line.id),
+    });
     perLine.set(line.pricingLineId, list);
-  });
+  }
   const order = [
     ...pricingLines.map((l) => l.id).filter((id) => perLine.has(id)),
     ...[...perLine.keys()].filter((id) => !pricingLines.some((l) => l.id === id)),
@@ -202,16 +294,12 @@ export function hedgingSections(
     const detail = perLine.get(id) ?? [];
     const first = (detail[0] as HedgingDetailRow).line;
     const pricingLine = pricingLines.find((l) => l.id === id) ?? null;
-    const fixed = subtotal(
-      'fixed',
-      detail.filter((r) => groupOf(r.line) === 'fixed'),
-      decimals
-    );
-    const open = subtotal(
-      'open',
-      detail.filter((r) => groupOf(r.line) === 'open'),
-      decimals
-    );
+    const fixedRows = historyBesideCurrent(detail.filter((r) => groupOf(r.line) === 'fixed'));
+    const openRows = historyBesideCurrent(detail.filter((r) => groupOf(r.line) === 'open'));
+    let n = 0;
+    for (const r of [...fixedRows, ...openRows]) if (!r.history) r.n = ++n;
+    const fixed = subtotal('fixed', fixedRows, decimals);
+    const open = subtotal('open', openRows, decimals);
     return {
       pricingLineId: id,
       pricingLine,
@@ -231,6 +319,47 @@ export function hedgingSections(
       },
     };
   });
+}
+
+/**
+ * One column of the line tables. Every metal section of a tab renders the same `<colgroup>` from these
+ * widths and the tables use `table-layout: fixed`, so a column starts at the same place in every section
+ * whatever its content (a long QP rule wraps inside Type instead of widening it).
+ */
+export interface LineColumn {
+  label: string;
+  /** Width in px; the table's min-width is the sum (`columnsWidth`), wider cards share it out pro rata. */
+  width: number;
+  numeric?: boolean;
+}
+
+/** The Pricing lines tab's columns, shared by every metal section. */
+export const PRICING_COLUMNS: readonly LineColumn[] = [
+  { label: 'Line', width: 120 },
+  { label: 'Type', width: 190 },
+  { label: 'QP month', width: 84 },
+  { label: 'Start', width: 100 },
+  { label: 'End', width: 100 },
+  { label: 'Contained metal (kg)', width: 136, numeric: true },
+  { label: 'Price (USD/kg)', width: 128, numeric: true },
+  { label: 'Dates', width: 176 },
+  { label: 'Hedging lines', width: 150 },
+];
+
+/** The Hedging lines tab's columns, shared by every metal section. */
+export const HEDGING_COLUMNS: readonly LineColumn[] = [
+  { label: 'Status / #', width: 190 },
+  { label: 'Lines', width: 70, numeric: true },
+  { label: 'Quote date', width: 110 },
+  { label: 'Buy/Sell', width: 90 },
+  { label: 'Physical/Paper', width: 120 },
+  { label: 'Quantity (kg)', width: 150, numeric: true },
+  { label: 'Price (USD/kg)', width: 190, numeric: true },
+];
+
+/** The total width of a set of columns (px): the min-width of its tables in app.css. */
+export function columnsWidth(columns: readonly LineColumn[]): number {
+  return columns.reduce((sum, c) => sum + c.width, 0);
 }
 
 /** The address of a tab of the contract page (`?tab=`), with the element to scroll to. */

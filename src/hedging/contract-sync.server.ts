@@ -50,6 +50,7 @@ const fraction = (percent: string) => div(amount(percent), amount('100'));
  * the final one gets hedging lines (`generatePricingLines` decides by the line's kind). A line whose QP month
  * follows an event (`qp_event`) counts from that event's confirmed date, or while it is not recorded from
  * its best estimate (`bestEventDate`) and is then marked estimated: nothing is skipped for that reason.
+ * A lot's delivery date confirms a delivery QP, but only estimates a title transfer that is not recorded.
  * Deliveries spread over several months: for an event-dependent QP each lot's share of the metal counts
  * from the lot's own delivery date (its delivery's date when the lot has none), so every delivery has its
  * own QP month and quote-day lines; what the lots do not hold yet stays on the contract-level date. A
@@ -89,6 +90,7 @@ export async function syncHedgingLines(
       let lineEventDate = eventDate;
       let estimated = false;
       let perDelivery = false;
+      let lotDatesEstimated = false;
       // An event-dependent QP of a metal line that is not fixed by the contract: the confirmed event date
       // when the contract has it, else the best estimate (see event-date.ts); it is never skipped.
       if (line.qpEvent && line.qpRule !== 'fixed_month') {
@@ -98,10 +100,14 @@ export async function syncHedgingLines(
         // Deliveries each carry their own date: unless the contract holds the confirmed date of THIS
         // event (title transfer is one date per contract), a delivery's share counts from its own date.
         perDelivery = !(line.qpEvent === 'holding_title_certificate' && contract.holdingTitleDate);
+        // A delivery's date confirms a delivery QP; for a title transfer that is not recorded it is only
+        // the best estimate, so those lots' lines stay estimated (never Fixed) too.
+        lotDatesEstimated = line.qpEvent === 'holding_title_certificate' && estimated;
       }
       const input = await inputFor(tenant, line, lineEventDate, estimated, {
         eventDriven: Boolean(line.qpEvent && line.qpRule !== 'fixed_month'),
         perDelivery,
+        lotDatesEstimated,
       });
       if (typeof input === 'string') {
         result.skipped.push({ pricingLineId: line.id, reason: input });
@@ -141,7 +147,7 @@ async function inputFor(
   line: LineRow,
   eventDate: string,
   qpEstimated: boolean,
-  event: { eventDriven: boolean; perDelivery: boolean }
+  event: { eventDriven: boolean; perDelivery: boolean; lotDatesEstimated: boolean }
 ): Promise<PricingInput | string> {
   const org = tenant.organisationId;
   const metal = await tenant.db.first<{ symbol: string }>(
@@ -218,7 +224,12 @@ async function inputFor(
             lotId: l.lotId,
             quantityKgMetal: l.kg,
             deliveryId: l.deliveryId,
-            ...(event.perDelivery ? { eventDate: l.lotDate } : {}),
+            ...(event.perDelivery
+              ? {
+                  eventDate: l.lotDate,
+                  ...(event.lotDatesEstimated ? { eventEstimated: true } : {}),
+                }
+              : {}),
           })),
         }
       : {}),

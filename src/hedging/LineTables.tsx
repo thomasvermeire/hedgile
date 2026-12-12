@@ -10,15 +10,18 @@ import { DEFAULT_QUANTITY_DECIMALS, displayQuantities, displayQuantity } from '.
 import {
   contractTabHref,
   FIXING_LABELS,
+  HEDGING_COLUMNS,
   hedgingSectionAnchor,
   hedgingSections,
   kgPerQuoteDay,
   priceSource,
+  PRICING_COLUMNS,
   pricingRowAnchor,
   pricingSections,
   type FixingGroup,
   type HedgingSection,
   type HedgingSubtotal,
+  type LineColumn,
   type PriceSource,
   type QpChip,
 } from './line-tabs';
@@ -77,6 +80,31 @@ function TabLink({
     >
       {children}
     </a>
+  );
+}
+
+/**
+ * The column widths and headings every metal section of a tab shares: one `<colgroup>` (fixed layout in
+ * app.css) so the columns line up from one section to the next.
+ */
+function ColumnsHead({ columns }: { columns: readonly LineColumn[] }) {
+  return (
+    <>
+      <colgroup>
+        {columns.map((c) => (
+          <col key={c.label} style={{ width: `${c.width}px` }} />
+        ))}
+      </colgroup>
+      <thead>
+        <tr>
+          {columns.map((c) => (
+            <th key={c.label} scope="col" className={c.numeric ? 'line-tab__num' : undefined}>
+              {c.label}
+            </th>
+          ))}
+        </tr>
+      </thead>
+    </>
   );
 }
 
@@ -144,24 +172,11 @@ export function PricingLinesTable({
             <QpChipView chip={s.chip} />
           </div>
           <div className="line-tab__scroll">
-            <table className="line-tab__table" aria-label={`Pricing lines ${s.metal}`}>
-              <thead>
-                <tr>
-                  <th scope="col">Line</th>
-                  <th scope="col">Type</th>
-                  <th scope="col">QP month</th>
-                  <th scope="col">Start</th>
-                  <th scope="col">End</th>
-                  <th scope="col" className="line-tab__num">
-                    Contained metal (kg)
-                  </th>
-                  <th scope="col" className="line-tab__num">
-                    Price (USD/kg)
-                  </th>
-                  <th scope="col">Dates</th>
-                  <th scope="col">Hedging lines</th>
-                </tr>
-              </thead>
+            <table
+              className="line-tab__table line-tab__table--pricing"
+              aria-label={`Pricing lines ${s.metal}`}
+            >
+              <ColumnsHead columns={PRICING_COLUMNS} />
               <tbody>
                 {s.lines.map((l) => {
                   const days = quoteDays?.get(l.id) ?? l.hedgingLineCount;
@@ -174,7 +189,7 @@ export function PricingLinesTable({
                           {l.kind === 'final' ? 'Final' : 'Provisional'}
                         </span>
                       </th>
-                      <td>
+                      <td className="line-tab__type">
                         {TYPE_LABELS[l.qpType]} {l.kind}
                         <div className="line-tab__sub">
                           {rule}
@@ -218,7 +233,7 @@ export function PricingLinesTable({
                           </div>
                         )}
                       </td>
-                      <td>
+                      <td className="line-tab__nowrap">
                         {l.kind === 'provisional' ? (
                           <span className="muted">None</span>
                         ) : l.hedgingLineCount === 0 ? (
@@ -267,6 +282,8 @@ function SubtotalRows({
 }) {
   const id = `${hedgingSectionAnchor(section.pricingLineId)}-${sub.group}`;
   const empty = sub.rows.length === 0;
+  // Reversed lines and their reversals that net to 0 stay mounted but hidden until asked for.
+  const [showHistory, setShowHistory] = useState(false);
   return (
     <>
       <tbody>
@@ -317,9 +334,25 @@ function SubtotalRows({
         </tr>
       </tbody>
       <tbody id={id} hidden={!open || empty}>
-        {sub.rows.map(({ line: l, n, shownKg }) => (
+        {sub.historyCount > 0 && (
+          <tr className="line-tab__history">
+            <td colSpan={HEDGING_COLUMNS.length}>
+              <button
+                type="button"
+                className="line-tab__history-toggle"
+                aria-expanded={showHistory}
+                onClick={() => setShowHistory((v) => !v)}
+              >
+                {showHistory ? 'Hide' : 'Show'} {sub.historyCount} reversed / reversal{' '}
+                {sub.historyCount === 1 ? 'line' : 'lines'}
+              </button>
+            </td>
+          </tr>
+        )}
+        {sub.rows.map(({ line: l, n, shownKg, history }) => (
           <tr
             key={l.id}
+            hidden={history && !showHistory}
             className={`line-tab__detail ${lineRowClassName(l)}${l.isReversal ? ' row--reversal' : ''}`}
           >
             <th scope="row" className="line-tab__index">
@@ -401,23 +434,7 @@ function HedgingSectionView({
           className="line-tab__table line-tab__table--hedging"
           aria-label={`Hedging lines ${s.metal}`}
         >
-          <thead>
-            <tr>
-              <th scope="col">Status / #</th>
-              <th scope="col" className="line-tab__num">
-                Lines
-              </th>
-              <th scope="col">Quote date</th>
-              <th scope="col">Buy/Sell</th>
-              <th scope="col">Physical/Paper</th>
-              <th scope="col" className="line-tab__num">
-                Quantity (kg)
-              </th>
-              <th scope="col" className="line-tab__num">
-                Price (USD/kg)
-              </th>
-            </tr>
-          </thead>
+          <ColumnsHead columns={HEDGING_COLUMNS} />
           {(['fixed', 'open'] as const).map((group) => (
             <SubtotalRows
               key={group}

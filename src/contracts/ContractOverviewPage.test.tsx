@@ -227,6 +227,7 @@ const overview: ContractOverview = {
       lineKind: 'physical',
       kind: 'final',
       qpEstimated: false,
+      qpEvent: null,
       metal: 'Ni',
       referenceId: 'ref',
       market: 'LME',
