@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { columnsWidth, HEDGING_COLUMNS, PRICING_COLUMNS } from './line-tabs';
 
 const css = readFileSync(join(__dirname, '..', '..', 'src/styles/app.css'), 'utf8');
 /** The style sheet without comments, so a comment never sticks to the selector after it. */
@@ -79,5 +80,48 @@ describe('contract line tabs CSS', () => {
     expect(valueOf('.line-tab__toggle', 'align-items')).toBe('center');
     // detail rows keep the table's top alignment (two-line cells)
     expect(valueOf('.line-tab__table td', 'vertical-align')).toBe('top');
+  });
+});
+
+describe('Pricing lines column widths (6b1cfd21)', () => {
+  it('AC1 the line tables use a fixed layout, so the shared colgroup decides the widths, not the content', () => {
+    expect(valueOf('.line-tab__table', 'table-layout')).toBe('fixed');
+    expect(valueOf('.line-tab__table', 'width')).toBe('100%');
+  });
+
+  it('AC2 the Type column wraps its text instead of widening', () => {
+    expect(valueOf('.line-tab__table .line-tab__type', 'white-space')).toBe('normal');
+    expect(valueOf('.line-tab__table .line-tab__type', 'overflow-wrap')).toBe('anywhere');
+  });
+
+  it('AC3 the Hedging lines text, dates and chips are nowrap, and the columns are wide enough for them', () => {
+    for (const selector of [
+      '.line-tab__nowrap',
+      '.line-tab__date',
+      '.line-tab__dates',
+      '.line-tab__chip',
+    ]) {
+      expect(valueOf(selector, 'white-space')).toBe('nowrap');
+    }
+    const width = (label: string) => PRICING_COLUMNS.find((c) => c.label === label)?.width ?? 0;
+    // "No lines yet" / "5,071.429 kg / quote day", a provisional chip, "System date 2018-11-18"
+    expect(width('Hedging lines')).toBeGreaterThanOrEqual(150);
+    expect(width('Line')).toBeGreaterThanOrEqual(110);
+    expect(width('Dates')).toBeGreaterThanOrEqual(170);
+    for (const label of ['QP month', 'Start', 'End'])
+      expect(width(label)).toBeGreaterThanOrEqual(84);
+  });
+
+  it('AC4 the tables keep the sum of their column widths as min-width and scroll inside the card', () => {
+    expect(valueOf('.line-tab__table', 'min-width')).toBe(`${columnsWidth(PRICING_COLUMNS)}px`);
+    expect(valueOf('.line-tab__table--hedging', 'min-width')).toBe(
+      `${columnsWidth(HEDGING_COLUMNS)}px`
+    );
+    expect(valueOf('.line-tab__scroll', 'overflow-x')).toBe('auto');
+  });
+
+  it('AC5 the Hedging lines tables share one fixed width set too', () => {
+    expect(columnsWidth(HEDGING_COLUMNS)).toBe(920);
+    expect(HEDGING_COLUMNS.every((c) => c.width > 0)).toBe(true);
   });
 });
