@@ -1,23 +1,19 @@
+import { useState } from 'react';
 import {
   data,
-  Form,
   useLoaderData,
   type ActionFunctionArgs,
   type LoaderFunctionArgs,
 } from 'react-router';
-import { holidayInput, rangeInput, weekdaysInput } from '../calendars/inputs';
+import { holidayInput, weekdaysInput } from '../calendars/inputs';
 import { CalendarCard } from '../calendars/CalendarCard';
+import { pickSource } from '../calendars/count-days';
+import { COUNT_FROM_ID, COUNT_STRIP_ID, CountDaysStrip } from '../calendars/CountDaysStrip';
 import type { CalendarChange, ReferenceCalendar } from '../calendars/types';
+import { localToday } from '../posting/dates';
 import { PageHeader } from '../ui/PageHeader';
-import { Field } from '../ui/Field';
 import { parseForm } from '../utils/forms';
 import { api } from '../web/api';
-
-interface CountResult {
-  from: string;
-  to: string;
-  counts: { referenceId: string; days: number }[];
-}
 
 export const handle = { title: 'Calendars · Settings · Hedgile' };
 
@@ -27,32 +23,9 @@ export async function loader({ request }: LoaderFunctionArgs) {
     isAdmin: boolean;
   }>('/calendars');
   const { changes } = await api.get<{ changes: CalendarChange[] }>('/calendars/changes');
-  const url = new URL(request.url);
-  const from = url.searchParams.get('from');
-  const to = url.searchParams.get('to');
-  let check: CountResult | null = null;
-  const checkErrors: Partial<Record<string, string>> = {};
-  if (from !== null || to !== null) {
-    const parsed = rangeInput.safeParse({ from: from ?? '', to: to ?? '' });
-    if (parsed.success) {
-      check = await api.get<CountResult>(
-        `/calendars/count?from=${encodeURIComponent(parsed.data.from)}&to=${encodeURIComponent(parsed.data.to)}`
-      );
-    } else {
-      for (const issue of parsed.error.issues) {
-        checkErrors[String(issue.path[0])] ??= issue.message;
-      }
-    }
-  }
-  return {
-    calendars,
-    changes,
-    isAdmin,
-    from: from ?? '',
-    to: to ?? '',
-    check,
-    checkErrors,
-  };
+  // ?source=<reference id> preselects the strip's price source (unknown: the first one).
+  const source = pickSource(calendars, new URL(request.url).searchParams.get('source'));
+  return { calendars, changes, isAdmin, source };
 }
 
 export async function action({ request }: ActionFunctionArgs) {
@@ -87,8 +60,16 @@ export async function action({ request }: ActionFunctionArgs) {
 }
 
 export default function Calendars() {
-  const { calendars, changes, from, to, isAdmin, check, checkErrors } =
-    useLoaderData<typeof loader>();
+  const { calendars, changes, isAdmin, source } = useLoaderData<typeof loader>();
+  const [sourceId, setSourceId] = useState(source);
+  const [today] = useState(() => localToday());
+
+  /** A source card's "Count days": select it, keep the dates, bring the strip into view, focus From. */
+  function countFor(referenceId: string) {
+    setSourceId(referenceId);
+    document.getElementById(COUNT_STRIP_ID)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document.getElementById(COUNT_FROM_ID)?.focus({ preventScroll: true });
+  }
 
   return (
     <>
@@ -97,6 +78,13 @@ export default function Calendars() {
         decide how many hedging lines a pricing period gets.
       </PageHeader>
 
+      <CountDaysStrip
+        calendars={calendars}
+        sourceId={sourceId}
+        onSourceChange={setSourceId}
+        today={today}
+      />
+
       <div className="calendars">
         {calendars.map((calendar) => (
           <CalendarCard
@@ -104,49 +92,10 @@ export default function Calendars() {
             calendar={calendar}
             isAdmin={isAdmin}
             changes={changes}
+            onCount={countFor}
           />
         ))}
       </div>
-
-      <section className="panel-form calendar-check" aria-label="Publishing days checker">
-        <h2>Publishing days between two dates</h2>
-        <Form method="get">
-          <Field
-            label="From"
-            name="from"
-            type="date"
-            defaultValue={from}
-            error={checkErrors.from}
-          />
-          <Field label="To" name="to" type="date" defaultValue={to} error={checkErrors.to} />
-          <div className="form-actions">
-            <button type="submit" className="button button--primary">
-              Count days
-            </button>
-          </div>
-        </Form>
-        {check && (
-          <table className="calendar-check__result">
-            <caption>
-              {check.from} to {check.to}, both included
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Source</th>
-                <th scope="col">Publishing days</th>
-              </tr>
-            </thead>
-            <tbody>
-              {calendars.map((calendar) => (
-                <tr key={calendar.referenceId}>
-                  <th scope="row">{calendar.referenceName}</th>
-                  <td>{check.counts.find((c) => c.referenceId === calendar.referenceId)?.days}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
     </>
   );
 }

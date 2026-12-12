@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { CalendarDays, X } from 'lucide-react';
 import { useFetcher } from 'react-router';
 import { Field } from '../ui/Field';
 import { toggleWeekday } from './inputs';
@@ -43,10 +43,13 @@ export function CalendarCard({
   calendar,
   isAdmin,
   changes = [],
+  onCount,
 }: {
   calendar: ReferenceCalendar;
   isAdmin: boolean;
   changes?: CalendarChange[];
+  /** "Count days": select this source in the Count publication days strip. */
+  onCount?: (referenceId: string) => void;
 }) {
   const days = useFetcher<SaveResult>();
   const holidays = useFetcher<SaveResult>();
@@ -62,7 +65,20 @@ export function CalendarCard({
           <h2>{calendar.referenceName}</h2>
           <p className="muted">{calendar.metal}</p>
         </div>
-        <span className="badge badge--summary">{calendarSummary(calendar)}</span>
+        <div className="calendar-card__actions">
+          <span className="badge badge--summary">{calendarSummary(calendar)}</span>
+          {onCount && (
+            <button
+              type="button"
+              className="button calendar-card__count"
+              aria-label={`Count publication days for ${calendar.referenceName}`}
+              onClick={() => onCount(calendar.referenceId)}
+            >
+              <CalendarDays aria-hidden="true" size={16} />
+              Count days
+            </button>
+          )}
+        </div>
       </header>
 
       <div className="calendar-card__body">
