@@ -10,7 +10,10 @@ import {
 } from '../contracts/charges';
 import { currencyOptions } from '../currencies/currencies';
 import { Select } from '../deliveries/ProcessPages';
+import { otherConditionField } from '../contracts/other-conditions';
+import { sentIndex } from '../contracts/form-view';
 import { Field } from '../ui/Field';
+import { ProvenanceValue } from '../ui/ProvenanceValue';
 import type { ChargeDraftLine } from './contract-draft';
 import {
   amountOf,
@@ -265,6 +268,206 @@ function ContractChargesCard({
   );
 }
 
+/** What an other pricing condition row posts (`other.N.*`); `contractBody` reads the same names. */
+const OTHER_CONDITION_FIELDS = ['description', 'direction', 'amount', 'currency'] as const;
+
+/** The inputs of one other pricing condition: effect, amount, currency and description, no basis. */
+function OtherConditionEdit({
+  values,
+  nameOf,
+  error,
+  onChange,
+}: {
+  values: Record<string, string>;
+  nameOf: (field: string) => string;
+  error: (field: string) => string | undefined;
+  /** What is typed, as it is typed (the section works out which rows are sent from it). */
+  onChange: (values: Record<string, string>) => void;
+}) {
+  const id = useId();
+  const [typed, setTyped] = useState<Record<string, string>>(values);
+  const change = (field: string, value: string) => {
+    const next = { ...typed, [field]: value };
+    setTyped(next);
+    onChange(next);
+  };
+  const invalid = (field: string) => (error(field) ? true : undefined);
+  const message = (field: string) => error(field) && <p className="field__error">{error(field)}</p>;
+  return (
+    <>
+      <div className="field">
+        <label htmlFor={`${id}-effect`}>Effect</label>
+        <select
+          id={`${id}-effect`}
+          name={nameOf('direction')}
+          value={typed.direction === 'add' ? 'add' : 'deduct'}
+          aria-invalid={invalid('direction')}
+          onChange={(e) => change('direction', e.target.value)}
+        >
+          <option value="deduct">{effectLabels.deduct}</option>
+          <option value="add">{effectLabels.add}</option>
+        </select>
+        {message('direction')}
+      </div>
+      <div className="field">
+        <label htmlFor={`${id}-amount`}>Amount</label>
+        <input
+          id={`${id}-amount`}
+          name={nameOf('amount')}
+          inputMode="decimal"
+          value={typed.amount ?? ''}
+          placeholder="e.g. 2500"
+          aria-invalid={invalid('amount')}
+          onChange={(e) => change('amount', e.target.value)}
+        />
+        {message('amount')}
+      </div>
+      <div className="field">
+        <label htmlFor={`${id}-currency`}>Currency</label>
+        <select
+          id={`${id}-currency`}
+          name={nameOf('currency')}
+          value={typed.currency ?? ''}
+          aria-invalid={invalid('currency')}
+          onChange={(e) => change('currency', e.target.value)}
+        >
+          {currencyOptions.map((c) => (
+            <option key={c.value} value={c.value}>
+              {c.value}
+            </option>
+          ))}
+        </select>
+        {message('currency')}
+      </div>
+      <div className="field">
+        <label htmlFor={`${id}-description`}>Description</label>
+        <input
+          id={`${id}-description`}
+          name={nameOf('description')}
+          value={typed.description ?? ''}
+          placeholder="e.g. Insurance"
+          aria-invalid={invalid('description')}
+          onChange={(e) => change('description', e.target.value)}
+        />
+        {message('description')}
+      </div>
+    </>
+  );
+}
+
+/** A row is sent once it has a description or an amount (effect and currency are never empty). */
+const otherRowBlank = (v: Record<string, string>) => !v.description?.trim() && !v.amount?.trim();
+
+/**
+ * The other pricing conditions of a contract (lump sums for the whole contract, no basis) as a table
+ * under the fixed cost lines: Description, Effect, Amount, Currency, pencil and ×. "+ Add pricing
+ * condition" opens one fresh row (Cancel removes it). A server error `otherConditions.N.*` is about
+ * the Nth row that was sent, so blank rows are skipped when the rows are numbered (`sentIndex`).
+ */
+function OtherConditionsTable({
+  env,
+  conditions,
+  currency,
+  contractId,
+}: {
+  env: ReviewEnv;
+  conditions: readonly Record<string, string>[];
+  currency: string;
+  /** The saved contract, for "Why this value" of a stored row; null on a new contract. */
+  contractId: string | null;
+}) {
+  const rows = useKeyedRows<Record<string, string>>(conditions);
+  const [live, setLive] = useState<Record<number, Record<string, string>>>({});
+  const blank = rows.rows.map(({ key, line }) => otherRowBlank(live[key] ?? line));
+  const track = (key: number) => (values: Record<string, string>) =>
+    setLive((prev) => ({ ...prev, [key]: values }));
+  return (
+    <div className="rv-other" aria-label="Other pricing conditions" role="group">
+      {env.error('otherConditions') && (
+        <p className="field__error" role="alert">
+          {env.error('otherConditions')}
+        </p>
+      )}
+      {rows.rows.length > 0 && (
+        <table className="rv-table">
+          <thead>
+            <tr>
+              <th scope="col">Description</th>
+              <th scope="col">Effect</th>
+              <th scope="col">Amount</th>
+              <th scope="col">Currency</th>
+              <th aria-label="Actions" />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.rows.map(({ key, line, fresh }, n) => {
+              const sent = sentIndex(blank, n);
+              const errorKey = (f: string) =>
+                sent === null ? `otherConditions.none.${f}` : `otherConditions.${sent}.${f}`;
+              return (
+                <ReviewRow
+                  key={key}
+                  prefix="other"
+                  index={n}
+                  fields={OTHER_CONDITION_FIELDS}
+                  initial={line}
+                  fresh={fresh}
+                  openAtStart={false}
+                  errorKeys={OTHER_CONDITION_FIELDS.map(errorKey)}
+                  label={line.description || `pricing condition ${n + 1}`}
+                  columns={5}
+                  cells={(v) => [
+                    v.description || '—',
+                    effectLabels[v.direction === 'add' ? 'add' : 'deduct'],
+                    contractId && v.lineNo && v.amount === line.amount ? (
+                      <ProvenanceValue
+                        objectType="contract"
+                        objectId={contractId}
+                        field={otherConditionField(Number(v.lineNo))}
+                      >
+                        {v.amount}
+                      </ProvenanceValue>
+                    ) : (
+                      v.amount || '—'
+                    ),
+                    v.currency || '—',
+                  ]}
+                  edit={(v, nameOf) => (
+                    <OtherConditionEdit
+                      values={v}
+                      nameOf={nameOf}
+                      error={(f) => env.error(errorKey(f))}
+                      onChange={track(key)}
+                    />
+                  )}
+                  onRemove={() => rows.remove(key)}
+                  onSaved={track(key)}
+                />
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      <div className="rv-card__add">
+        <button
+          type="button"
+          className="button"
+          onClick={() =>
+            rows.add({
+              description: '',
+              direction: 'deduct' satisfies ChargeDirection,
+              amount: '',
+              currency,
+            })
+          }
+        >
+          + Add pricing condition
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** A cost line (fixed costs, freight): the amount with the contract currency, or Not set. */
 function costText(value: string, currency: string): string {
   const text = value.trim();
@@ -294,8 +497,15 @@ export function NonMetalSection({
   starts: Record<string, string>;
   chargesPill?: ReactNode;
   costsPill?: ReactNode;
-  /** A saved contract: its charges are the contract's own (code, effect, cost, basis, metal, currency). */
-  saved?: { charges: readonly Record<string, string>[] };
+  /**
+   * A saved (or new) contract: its charges are the contract's own (code, effect, cost, basis, metal,
+   * currency) and it has other pricing conditions (lump sums) under the cost lines.
+   */
+  saved?: {
+    charges: readonly Record<string, string>[];
+    otherConditions?: readonly Record<string, string>[];
+    contractId?: string | null;
+  };
 }) {
   const rows = useKeyedRows<ChargeDraftLine>(charges ?? []);
   const start = (name: string) => starts[name] ?? '';
@@ -434,6 +644,14 @@ export function NonMetalSection({
         {costLine('fixedCosts', 'Fixed costs')}
         {costLine('freightReimbursement', 'Freight reimbursement')}
         {costLine('freightReimbursementCap', 'Freight reimbursement cap')}
+        {saved && (
+          <OtherConditionsTable
+            env={env}
+            conditions={saved.otherConditions ?? []}
+            currency={currency}
+            contractId={saved.contractId ?? null}
+          />
+        )}
       </ReviewCard>
     </section>
   );

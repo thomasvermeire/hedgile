@@ -72,6 +72,13 @@ export function savedParts(c: ContractDetail): SavedParts {
       element: text(x.element),
       currency: x.currency,
     })),
+    otherConditions: (c.otherConditions ?? []).map((o) => ({
+      lineNo: String(o.lineNo),
+      description: o.description,
+      direction: o.direction,
+      amount: o.amount,
+      currency: o.currency,
+    })),
   };
 }
 
@@ -89,7 +96,12 @@ export function newStarts(postingDate: string): Record<string, string> {
 
 /** A new contract has no charges, quality lines or container limits of its own yet. */
 export function newParts(): SavedParts {
-  return { contractId: null, item: { qualitySpec: '', quality: [], containers: [] }, charges: [] };
+  return {
+    contractId: null,
+    item: { qualitySpec: '', quality: [], containers: [] },
+    charges: [],
+    otherConditions: [],
+  };
 }
 
 /** The pickers as the shared tabs' selects take them. */

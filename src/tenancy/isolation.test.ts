@@ -150,6 +150,7 @@ import {
   getContract,
   listContractItems,
   listContracts,
+  listOtherConditions,
   listPricingConditions,
   listPricingLines,
   recordContractEvent,
@@ -797,6 +798,27 @@ describe('AC6 organisation isolation', () => {
       ContractInputError
     );
     expect((await getContract(hedgile, id))?.items).toHaveLength(1);
+  });
+
+  it("AC8 other pricing conditions: another organisation cannot read or write a contract's lump sums", async () => {
+    const otherConditions = [{ description: 'Insurance', amount: '2500' }];
+    const id = await createContract(hedgile, sampleContract({ otherConditions }), '2026-12-08');
+    expect(await listOtherConditions(hedgile, id)).toHaveLength(1);
+    expect(await listOtherConditions(other, id)).toEqual([]);
+    expect(await getContract(other, id)).toBeNull();
+    // a save from the other organisation changes nothing, neither the rows nor their provenance
+    expect(
+      await updateContract(
+        other,
+        id,
+        sampleContract({ otherConditions: [{ description: 'Hacked', amount: '1' }] })
+      )
+    ).toBe(false);
+    expect((await listOtherConditions(hedgile, id)).map((o) => [o.description, o.amount])).toEqual([
+      ['Insurance', '2500'],
+    ]);
+    expect(await getProvenance(other, 'contract', id, 'other:1')).toBeNull();
+    expect((await getProvenance(hedgile, 'contract', id, 'other:1'))?.latest.value).toBe('2500');
   });
 
   it('AC5 contract events: another organisation cannot record an event date on a contract', async () => {

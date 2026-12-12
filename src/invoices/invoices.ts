@@ -163,6 +163,11 @@ export interface Invoice extends InvoiceSummary {
   freightReimbursement: string;
   metalsTotal: string;
   chargesTotal: string;
+  /**
+   * The net of the contract's other pricing conditions (lump sums) the total was calculated with: the
+   * amount deducted, negative when the additions are larger; 0 before they existed.
+   */
+  otherConditionsTotal?: string;
   invoicedPct: string;
   provisionalPaid: string;
   lines: InvoiceLine[];

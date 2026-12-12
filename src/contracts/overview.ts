@@ -1,4 +1,5 @@
 /** The contract overview as the browser needs it (data access: overview.server.ts). */
+import { otherConditionField } from './other-conditions';
 import type { CallOff, Delivery, Lot, Totals } from '../deliveries/deliveries.js';
 import type { Invoice } from '../invoices/invoices.js';
 import type { ActiveQuality, Analysis, Certificate, InspectionLot } from '../quality/analysis.js';
@@ -79,6 +80,7 @@ export function overviewFigures(o: ContractOverview): Figure[] {
   if (c.fixedCosts) on('contract', c.id, 'fixedCosts');
   if (c.freightReimbursement) on('contract', c.id, 'freightReimbursement');
   on('contract', c.id, ...c.charges.map((x) => `charge:${x.code}`));
+  on('contract', c.id, ...(c.otherConditions ?? []).map((x) => otherConditionField(x.lineNo)));
   on('contract', c.id, ...c.containerLimits.map((x) => `limit:${x.containerType}`));
   for (const item of c.items) on('contract_item', item.id, 'quantity', 'tolerancePct');
   for (const callOff of o.callOffs) on('call_off', callOff.id, 'quantity');

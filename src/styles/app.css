@@ -5158,6 +5158,10 @@ rect.arch-source--feed {
 .rv-empty {
   margin: 8px 0 0;
 }
+/* Other pricing conditions: the lump-sum table under the fixed cost lines. */
+.rv-other {
+  margin-top: 12px;
+}
 .rv-line {
   display: grid;
   grid-template-columns: 110px minmax(0, 1fr) auto;

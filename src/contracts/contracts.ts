@@ -10,6 +10,7 @@ import {
   type ChargeDirection,
 } from './charges.js';
 import { decimalString } from '../units/decimal.js';
+import type { OtherCondition } from './other-conditions.js';
 import { unitSchema, type Unit } from '../units/units.js';
 import { moistureBasisProblem } from '../quality/contractual.js';
 
@@ -293,6 +294,26 @@ export const chargeInput = z.object({
     .transform((v) => (v ? v : null)),
 });
 
+/**
+ * An other pricing condition: a lump sum for the whole contract (no basis), deducted or added. The
+ * amount is a positive number (the direction gives the sign, as for charges); the currency defaults to
+ * the contract currency and must be that currency (there is no exchange rate yet).
+ */
+export const otherConditionInput = z.object({
+  description: z.string().trim().min(1, 'Describe the condition').max(200),
+  direction: z.enum(chargeDirections).optional().default('deduct'),
+  amount: decimalString
+    .refine((v) => !v.startsWith('-') && /[1-9]/.test(v), {
+      message: 'Enter an amount above 0',
+      abort: true,
+    })
+    .refine((v) => /^\d+(\.\d{1,5})?$/.test(v), 'Enter an amount with at most 5 decimals'),
+  currency: z
+    .union([z.string().trim().toUpperCase(), z.literal(''), z.null()])
+    .optional()
+    .transform((v) => (v ? v : null)),
+});
+
 export const containerLimitInput = z.object({
   containerType: z.string().trim().min(1).max(40),
   maxWmt: positive,
@@ -339,6 +360,7 @@ export const contractInput = z
     fixedCosts: optionalNonNegative,
     freightReimbursement: optionalNonNegative,
     charges: z.array(chargeInput).max(20).default([]),
+    otherConditions: z.array(otherConditionInput).max(20).default([]),
     containerLimits: z.array(containerLimitInput).max(20).default([]),
     items: z.array(contractItemInput).min(1, 'A contract needs at least one item').max(50),
   })
@@ -374,6 +396,15 @@ export const contractInput = z
           code: 'custom',
           path: ['charges', i, 'currency'],
           message: 'Charges are in the contract currency',
+        });
+      }
+    });
+    c.otherConditions.forEach((other, i) => {
+      if (other.currency && c.currency && other.currency !== c.currency.toUpperCase()) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['otherConditions', i, 'currency'],
+          message: `Other pricing conditions are in the contract currency (${c.currency.toUpperCase()}) until exchange rates exist`,
         });
       }
     });
@@ -490,6 +521,8 @@ export interface ContractDetail extends ContractSummary {
   paymentDaysFinal: number | null;
   holdingTitleDate: string | null;
   charges: Charge[];
+  /** Lump sums for the whole contract (see other-conditions.ts); none on a contract saved before them. */
+  otherConditions?: OtherCondition[];
   containerLimits: ContainerLimit[];
   items: ContractItem[];
 }
