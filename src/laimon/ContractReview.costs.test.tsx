@@ -191,7 +191,10 @@ describe('Contract review: non-metal pricing conditions', () => {
     // one pill in the card header
     expect(
       within(
-        screen.getByRole('region', { name: 'Fixed costs and other pricing conditions', hidden: true })
+        screen.getByRole('region', {
+          name: 'Fixed costs and other pricing conditions',
+          hidden: true,
+        })
       ).getAllByRole('button', { name: /^Source of/, hidden: true })
     ).toHaveLength(1);
     fireEvent.click(
