@@ -20,6 +20,30 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.15',
+    date: '2026-12-12',
+    changes: [
+      {
+        type: 'bug',
+        title:
+          'An event-dependent QP with no confirmed holding title date stays an Estimated QP, also when lots carry their own delivery dates; "QP confirmed" only shows once every line is resolved and confirmed',
+        laimonadeId: '6b1cfcfba7205b203ecfad32',
+      },
+      {
+        type: 'bug',
+        title:
+          'Pricing lines and Hedging lines tabs: every metal table shares the same column widths, so columns line up across metals',
+        laimonadeId: '6b1cfd21a7205b203ecfaeac',
+      },
+      {
+        type: 'improvement',
+        title:
+          "Hedging lines tab: reversed / reversal pairs that net out are hidden until the subtotal's history button shows them",
+        laimonadeId: '6b1cfe08a7205b203ecfb0a9',
+      },
+    ],
+  },
+  {
     version: '0.3.14',
     date: '2026-12-11',
     changes: [
