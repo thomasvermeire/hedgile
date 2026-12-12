@@ -282,6 +282,8 @@ function SubtotalRows({
 }) {
   const id = `${hedgingSectionAnchor(section.pricingLineId)}-${sub.group}`;
   const empty = sub.rows.length === 0;
+  // Reversed lines and their reversals that net to 0 stay mounted but hidden until asked for.
+  const [showHistory, setShowHistory] = useState(false);
   return (
     <>
       <tbody>
@@ -332,9 +334,25 @@ function SubtotalRows({
         </tr>
       </tbody>
       <tbody id={id} hidden={!open || empty}>
-        {sub.rows.map(({ line: l, n, shownKg }) => (
+        {sub.historyCount > 0 && (
+          <tr className="line-tab__history">
+            <td colSpan={HEDGING_COLUMNS.length}>
+              <button
+                type="button"
+                className="line-tab__history-toggle"
+                aria-expanded={showHistory}
+                onClick={() => setShowHistory((v) => !v)}
+              >
+                {showHistory ? 'Hide' : 'Show'} {sub.historyCount} reversed / reversal{' '}
+                {sub.historyCount === 1 ? 'line' : 'lines'}
+              </button>
+            </td>
+          </tr>
+        )}
+        {sub.rows.map(({ line: l, n, shownKg, history }) => (
           <tr
             key={l.id}
+            hidden={history && !showHistory}
             className={`line-tab__detail ${lineRowClassName(l)}${l.isReversal ? ' row--reversal' : ''}`}
           >
             <th scope="row" className="line-tab__index">

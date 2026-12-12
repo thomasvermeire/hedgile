@@ -2075,6 +2075,21 @@ span.line-tab__sub {
   color: var(--muted);
   white-space: nowrap;
 }
+.line-tab__table .line-tab__history td {
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-left: 34px;
+}
+.line-tab__history-toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--brand-strong);
+  cursor: pointer;
+  text-decoration: underline;
+}
 
 /* Settings > Access and Recent changes */
 .access-table {
