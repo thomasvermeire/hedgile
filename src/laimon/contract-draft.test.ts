@@ -44,6 +44,28 @@ describe('the lines of a contract draft', () => {
     expect(parseAnalysisLines('Ni | 50 | 40').unreadable[0]).toMatch(/minimum is above/);
   });
 
+  it('a month average of a named month becomes a fixed month, so the month reaches the contract', () => {
+    // Bug: "month_average |  |  | 2019-04" (the fixed calendar month reading rule) lost its month on confirm,
+    // because the contract keeps a month only for fixed_month; cobalt final then priced on the delivery month.
+    const read = parsePricingLines(
+      'Metal Bulletin Low Grade Low (MBLL) | final | 46 | month_average |  |  | 2019-04\n' +
+        'LME Nickel Cash Settlement | final | 70 | month_average |  | 1 | 2018-12'
+    );
+    expect(read.unreadable).toEqual([]);
+    expect(read.lines.map((l) => [l.qpRule, l.qpOffset, l.qpMonth, l.qpEvent])).toEqual([
+      ['fixed_month', '', '2019-04', ''],
+      ['fixed_month', '', '2019-01', ''],
+    ]);
+  });
+
+  it('a first-n-business-days QP on a month is refused: the contract cannot keep that month', () => {
+    const read = parsePricingLines(
+      'LME Nickel Cash Settlement | provisional | 70 | first_n_business_days | 10 | 0 | 2018-12'
+    );
+    expect(read.lines).toHaveLength(0);
+    expect(read.unreadable[0]).toMatch(/Pricing line 1.*holding_title_certificate.*expectedDeliveryMonth/);
+  });
+
   it('AC1: plain fields are checked only when they hold a value', () => {
     expect(contractDraftProblems(() => null)).toEqual([]);
     const bad: Record<string, string> = {
