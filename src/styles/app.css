@@ -1419,8 +1419,7 @@ a.topbar__user:hover {
 .chip--off {
   color: var(--muted);
 }
-.calendar fieldset,
-.calendar-check fieldset {
+.calendar fieldset {
   border: 0;
   padding: 0;
   margin: 8px 0;
@@ -1443,20 +1442,6 @@ a.topbar__user:hover {
   gap: 8px;
   padding: 4px 0;
   border-bottom: 1px solid var(--border);
-}
-.calendar-check__result {
-  margin-top: 12px;
-  border-collapse: collapse;
-}
-.calendar-check__result th,
-.calendar-check__result td {
-  text-align: left;
-  padding: 4px 16px 4px 0;
-}
-.calendar-check__result caption {
-  text-align: left;
-  color: var(--muted);
-  padding-bottom: 4px;
 }
 
 /* Markets */
@@ -2350,6 +2335,76 @@ span.line-tab__sub {
 }
 .calendar__add-row .button {
   margin-bottom: 0;
+}
+.calendar-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.calendar-card__count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  border-radius: 999px;
+}
+/* Count publication days: one compact strip at the top of the page */
+.count-strip {
+  margin: 16px 0;
+  scroll-margin-top: 16px;
+}
+.count-strip h2 {
+  margin: 0 0 10px;
+  font-size: 0.95rem;
+}
+.count-strip__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+.count-strip__row .field {
+  margin-bottom: 0;
+}
+.count-strip__source {
+  flex: 2 1 260px;
+}
+.count-strip__date {
+  flex: 0 1 150px;
+}
+.count-strip__row input,
+.count-strip__row select {
+  min-height: 44px;
+  width: 100%;
+}
+.count-strip__result {
+  flex: 1 1 220px;
+  min-height: 44px;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--brand-soft);
+}
+.count-strip__result--error {
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.count-strip__days {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--brand-strong);
+  font-variant-numeric: tabular-nums;
+}
+.count-strip__note {
+  font-size: 0.85rem;
+}
+.count-strip__message {
+  font-size: 0.9rem;
 }
 
 /* Units of measure: editable conversions and rounding rules */
