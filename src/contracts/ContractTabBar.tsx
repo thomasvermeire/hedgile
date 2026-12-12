@@ -8,6 +8,7 @@ import {
   pinnedInOrder,
   readPins,
   sections,
+  termSections,
   togglePin,
   writePins,
   type SectionId,
@@ -34,8 +35,8 @@ function PinIcon({ filled }: { filled: boolean }) {
 }
 
 /**
- * The contract page's tab bar in two groups: the contract terms as a segmented control, then the
- * record activity as underlined tabs (Overview and the pinned sections) with a "More" menu for the
+ * The contract page's tab bar in two groups: the contract terms as a segmented control (on a saved
+ * contract followed by Pricing lines and Hedging lines), then the record activity as underlined tabs (Overview and the pinned sections) with a "More" menu for the
  * other sections, each with a pin toggle. The bar wraps on a narrow screen. On a contract that is
  * not saved yet the activity group is replaced by a note.
  */
@@ -72,7 +73,9 @@ export function ContractTabBar({
 
   const pinned = pinnedInOrder(pins);
   const inMore = sections.find((s) => s.id === current && !pins.includes(s.id));
-  const isForm = formTabs.some((t) => t.id === current);
+  // A saved contract shows its Pricing lines and Hedging lines in the terms group, after the form tabs.
+  const termTabs = [...formTabs, ...(saved ? termSections : [])];
+  const isForm = termTabs.some((t) => t.id === current);
   const activityTabs = [
     { id: 'overview', label: OVERVIEW_LABEL },
     ...sections.filter((s) => pinned.includes(s.id)),
@@ -92,10 +95,10 @@ export function ContractTabBar({
     <div className="contract-tabbar">
       <SegmentedControl
         label="Contract terms"
-        segments={formTabs.map((t) => ({
+        segments={termTabs.map((t) => ({
           id: t.id,
           label: t.label,
-          ...(t.hasError ? { hasError: true } : {}),
+          ...('hasError' in t && t.hasError ? { hasError: true } : {}),
         }))}
         active={isForm ? current : ''}
         onChange={onSelect}

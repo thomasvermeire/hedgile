@@ -181,7 +181,7 @@ describe('Contract review: non-metal pricing conditions', () => {
   it('E AC5: fixed costs, freight reimbursement and its cap are read-only lines with a pencil and one pill', async () => {
     const fetchMock = stubConfirm();
     const router = await ready();
-    const costs = card('Fixed costs and freight');
+    const costs = card('Fixed costs and other pricing conditions');
     for (const label of ['Fixed costs', 'Freight reimbursement', 'Freight reimbursement cap']) {
       expect(costs.getByText(label)).toBeTruthy();
       expect(costs.getByRole('button', { name: `Edit ${label}`, hidden: true })).toBeTruthy();
@@ -191,7 +191,10 @@ describe('Contract review: non-metal pricing conditions', () => {
     // one pill in the card header
     expect(
       within(
-        screen.getByRole('region', { name: 'Fixed costs and freight', hidden: true })
+        screen.getByRole('region', {
+          name: 'Fixed costs and other pricing conditions',
+          hidden: true,
+        })
       ).getAllByRole('button', { name: /^Source of/, hidden: true })
     ).toHaveLength(1);
     fireEvent.click(
@@ -209,8 +212,8 @@ describe('Contract review: non-metal pricing conditions', () => {
   it('E AC5: the Charges card has its own pill, and the cost card says Laimon is not asked to read it', async () => {
     await ready();
     expect(pill('Charges').textContent).toContain('Laimon');
-    fireEvent.click(pill('Fixed costs and freight'));
-    expect(pill('Fixed costs and freight').textContent).toContain('Not in PDF');
+    fireEvent.click(pill('Fixed costs and other pricing conditions'));
+    expect(pill('Fixed costs and other pricing conditions').textContent).toContain('Not in PDF');
     expect(within(sourcePanel()).getByText(/not asked to read/)).toBeTruthy();
   });
 

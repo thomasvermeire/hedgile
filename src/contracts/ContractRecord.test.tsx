@@ -259,13 +259,15 @@ describe('Contract record page', () => {
     expect(screen.getByText(`${overviewTabs.length} more after saving`)).toBeInTheDocument();
   });
 
-  it('AC3: on a saved contract the shared tabs come first, then Overview and the pinned sections', () => {
+  it('AC3: on a saved contract the shared tabs come first, then Pricing lines and Hedging lines, then Overview and the pinned sections', () => {
     renderSaved();
     const names = screen.getAllByRole('tab').map((t) => t.textContent);
     expect(names).toEqual([
       'Header',
       'Item and quality',
       'Pricing conditions',
+      'Pricing lines',
+      'Hedging lines',
       'Overview',
       'Deliveries and lots',
       'Invoices',
