@@ -20,11 +20,11 @@ import type { ContractPickers } from './ContractForm';
 import { overviewTabs, type ContractOverview, type OverviewTabId } from './overview';
 import {
   ChangesCard,
+  ContractRecordCard,
   DeliveriesTab,
   DocumentsTab,
   HedgingTab,
   InvoicesTab,
-  OverviewTab,
   PricingTab,
   QualityTab,
   WaterfallCard,
@@ -178,7 +178,8 @@ function useSavedTab(errors: Errors, initial: string | null = null) {
 /**
  * One page per contract, laid out like a draft contract in review mode (`ContractLayout`): header,
  * summary card and the Header, Item and quality and Pricing conditions tabs as cards of read-only lines
- * with a pencil, then the saved-only tabs (Overview, Deliveries and lots ...) in the same card style.
+ * with a pencil, then the saved-only tabs (Deliveries and lots ...); the Header tab ends with the
+ * "Dates and provenance" card in the same card style.
  * It posts the same form fields the contract form always did (`contractBody`).
  */
 export function ContractOverviewPage({
@@ -238,7 +239,6 @@ export function ContractOverviewPage({
       : 'Not valued yet',
   });
   const panels: Record<OverviewTabId, ReactNode> = {
-    overview: <OverviewTab o={overview} />,
     deliveries: <DeliveriesTab o={overview} checks={checks} />,
     quality: <QualityTab o={overview} checks={checks} />,
     invoices: <InvoicesTab o={overview} checks={checks} />,
@@ -278,6 +278,7 @@ export function ContractOverviewPage({
         errors={errors}
         tab={tab}
         onTabChange={setTab}
+        headerExtra={<ContractRecordCard o={overview} />}
         extraTabs={overviewTabs}
         extraPanel={(id) => panels[id as OverviewTabId]}
       />

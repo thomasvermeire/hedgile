@@ -250,6 +250,13 @@ describe('Contract record page', () => {
     expect(within(header).queryByText('Their document reference')).toBeNull();
   });
 
+  it('AC3 a new contract shows no Dates and provenance card and says 7 more after saving', () => {
+    renderNew();
+    expect(screen.queryByRole('region', { name: 'Dates and provenance' })).toBeNull();
+    expect(screen.queryByText('Dates and provenance')).toBeNull();
+    expect(screen.getByText('7 more after saving')).toBeInTheDocument();
+  });
+
   it('AC3: on a new contract the activity sections are not shown, a note says how many open after saving', () => {
     renderNew();
     expect(screen.queryByRole('tablist', { name: 'Contract activity' })).toBeNull();
@@ -259,7 +266,7 @@ describe('Contract record page', () => {
     expect(screen.getByText(`${overviewTabs.length} more after saving`)).toBeInTheDocument();
   });
 
-  it('AC3: on a saved contract the shared tabs come first, then Pricing lines and Hedging lines, then Overview and the pinned sections', () => {
+  it('AC3: on a saved contract the shared tabs come first, then Pricing lines and Hedging lines, then the pinned sections', () => {
     renderSaved();
     const names = screen.getAllByRole('tab').map((t) => t.textContent);
     expect(names).toEqual([
@@ -268,7 +275,6 @@ describe('Contract record page', () => {
       'Pricing conditions',
       'Pricing lines',
       'Hedging lines',
-      'Overview',
       'Deliveries and lots',
       'Invoices',
     ]);

@@ -111,9 +111,11 @@ export interface ContractLayoutProps {
   errors: Errors;
   tab: string;
   onTabChange: (id: string) => void;
-  /** Tabs only a saved contract has (Overview, Deliveries and lots ...), after the shared ones. */
+  /** Tabs only a saved contract has (Deliveries and lots ...), after the shared ones. */
   extraTabs?: readonly { id: string; label: string }[];
   extraPanel?: (id: string) => ReactNode;
+  /** Saved contract only: shown at the end of the Header tab (the "Dates and provenance" card). */
+  headerExtra?: ReactNode;
 }
 
 const NO_FLAGS = () => false;
@@ -139,10 +141,13 @@ export function ContractLayout(props: ContractLayoutProps) {
   function sharedPanel(id: string): ReactNode {
     if (multiItem) {
       return (
-        <p className="muted">
-          This contract has several items; edit it from its overview once item editing is available
-          there.
-        </p>
+        <>
+          <p className="muted">
+            This contract has several items; it cannot be edited here until item editing is
+            available.
+          </p>
+          {id === 'details' && props.headerExtra}
+        </>
       );
     }
     switch (id) {
@@ -163,6 +168,7 @@ export function ContractLayout(props: ContractLayoutProps) {
               isNew={isNew}
               pills={{ parties: pills.parties, dates: pills.dates, terms: pills.terms }}
             />
+            {props.headerExtra}
           </>
         );
       case 'item':

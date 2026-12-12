@@ -14,8 +14,6 @@ import {
   type SectionId,
 } from './section-pins';
 
-const OVERVIEW_LABEL = overviewTabs[0].label;
-
 /** Pushpin of the design: outlined when free, filled when pinned. */
 function PinIcon({ filled }: { filled: boolean }) {
   return (
@@ -36,8 +34,8 @@ function PinIcon({ filled }: { filled: boolean }) {
 
 /**
  * The contract page's tab bar in two groups: the contract terms as a segmented control (on a saved
- * contract followed by Pricing lines and Hedging lines), then the record activity as underlined tabs (Overview and the pinned sections) with a "More" menu for the
- * other sections, each with a pin toggle. The bar wraps on a narrow screen. On a contract that is
+ * contract followed by Pricing lines and Hedging lines), then the record activity as underlined tabs
+ * (the pinned sections) with a "More" menu for the other sections, each with a pin toggle. The bar wraps on a narrow screen. On a contract that is
  * not saved yet the activity group is replaced by a note.
  */
 export function ContractTabBar({
@@ -76,10 +74,7 @@ export function ContractTabBar({
   // A saved contract shows its Pricing lines and Hedging lines in the terms group, after the form tabs.
   const termTabs = [...formTabs, ...(saved ? termSections : [])];
   const isForm = termTabs.some((t) => t.id === current);
-  const activityTabs = [
-    { id: 'overview', label: OVERVIEW_LABEL },
-    ...sections.filter((s) => pinned.includes(s.id)),
-  ];
+  const activityTabs = sections.filter((s) => pinned.includes(s.id));
 
   function pick(id: string) {
     setMoreOpen(false);
