@@ -6,8 +6,11 @@
  *
  * - `reset`: the organisation's rows are deleted; when `seeded` is true, `db/reset-demo.sql`
  *   puts the start data back (otherwise the table is empty after a reset).
- * - `keep`: the rows stay (people, access and the audit trail, which also holds the reset's own
- *   `demo.reset` row).
+ * - `keep`: the rows stay (people, access, the audit trail, which also holds the reset's own
+ *   `demo.reset` row, and the reading rules the team taught).
+ * - `except`: SQL condition (on the table, parameter `$1` = the organisation) for rows a reset
+ *   does NOT delete. Business partners that a kept reading rule points to stay, so the rule keeps
+ *   its vendor; the seed puts a seeded partner back to its start values with ON CONFLICT.
  *
  * The order is the order of the deletes: children before the tables they reference.
  */
@@ -18,6 +21,8 @@ export interface ResetRule {
   action: 'reset' | 'keep';
   /** The start data of `db/reset-demo.sql` has rows in this table. */
   seeded?: boolean;
+  /** Rows matching this condition are not deleted (see above). */
+  except?: string;
 }
 
 const emptied = (table: string): ResetRule => ({ table, action: 'reset' });
@@ -27,7 +32,6 @@ const kept = (table: string): ResetRule => ({ table, action: 'keep' });
 export const resetRules: readonly ResetRule[] = [
   // Drafts, strategic inventory, valuation runs and their snapshots
   emptied('sales_drafts'),
-  emptied('reading_rules'),
   emptied('draft_readings'),
   emptied('extraction_drafts'),
   emptied('strategic_build_lots'),
@@ -70,7 +74,11 @@ export const resetRules: readonly ResetRule[] = [
   reseeded('material_payable_metals'),
   reseeded('material_typical_analysis'),
   reseeded('materials'),
-  reseeded('business_partners'),
+  {
+    ...reseeded('business_partners'),
+    except: `id IN (SELECT partner_id FROM reading_rules
+                    WHERE organisation_id = $1 AND partner_id IS NOT NULL)`,
+  },
   reseeded('publication_holidays'),
   reseeded('publication_calendars'),
   reseeded('metal_references'),
@@ -80,8 +88,10 @@ export const resetRules: readonly ResetRule[] = [
   reseeded('quality_stages'),
   reseeded('organisation_units'),
   reseeded('organisation_parameters'),
-  // Kept: people and the audit trail
+  // Kept: people, the audit trail and the reading rules (configuration, not demo transactions;
+  // their source draft is cleared by ON DELETE SET NULL when the drafts above are deleted)
   kept('memberships'),
+  kept('reading_rules'),
   kept('audit_log'),
 ];
 
@@ -97,5 +107,6 @@ export const resetRemoves: readonly string[] = [
 
 export const resetKeeps: readonly string[] = [
   'Users and members (nobody loses access)',
+  'Reading rules, also the ones turned off (a rule only loses its source draft)',
   'The audit trail, with a new entry for this reset',
 ];

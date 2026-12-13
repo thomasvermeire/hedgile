@@ -40,7 +40,7 @@ describe('Reset demo data', () => {
     expect(screen.queryByRole('button', { name: 'Reset demo data' })).toBeNull();
   });
 
-  it('AC2: the confirmation dialog lists what is removed and what is kept', async () => {
+  it('AC3: the confirmation dialog lists what is removed and what is kept, reading rules included', async () => {
     const router = createMemoryRouter([{ path: '/', Component: () => <ResetDemoSection /> }]);
     render(<RouterProvider router={router} />);
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -62,6 +62,7 @@ describe('Reset demo data', () => {
     expect(kept.getAllByRole('listitem')).toHaveLength(resetKeeps.length);
     expect(kept.getByText(/users and members/i)).toBeInTheDocument();
     expect(kept.getByText(/audit trail/i)).toBeInTheDocument();
+    expect(kept.getByText(/reading rules/i)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
   });

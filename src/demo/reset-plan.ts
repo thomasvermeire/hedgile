@@ -24,7 +24,14 @@ export function buildResetStatements(
   }
   const deletes = resetRules
     .filter((rule) => rule.action === 'reset')
-    .map((rule) => sql(`DELETE FROM ${rule.table} WHERE organisation_id = $1`, organisationId));
+    .map((rule) =>
+      sql(
+        `DELETE FROM ${rule.table} WHERE organisation_id = $1${
+          rule.except ? ` AND NOT (${rule.except})` : ''
+        }`,
+        organisationId
+      )
+    );
   const seed = splitSql(seedSql).map((text) => sql(text));
   const record = auditStatement({
     organisationId,
