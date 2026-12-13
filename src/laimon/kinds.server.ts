@@ -80,13 +80,19 @@ export const PROVISIONAL_READING_RULES = [
   'contractNumber is the contract number exactly as printed and contractNumberLabel the words it is printed under (e.g. "SALES CONTRACT NO" or "YOUR REFERENCE NO"); the number may be our own reference or the seller\u2019s, Hedgile checks which. paymentReference is the reference to quote when paying, as printed.',
 ].join(' ');
 
+export const INVOICE_MONEY_RULES = [
+  'metalLines: one line per metal price line, "metal | price unit | unit price | payable % | payable amount", e.g. "Ni | $/MT | 8015.00000 | 70.00 | 2062642.65"; the price unit is as printed ($/MT, $/lb), figures plain with no thousands separators and no % sign.',
+  'chargeLines: one line per charge or penalty line, "name | unit basis | rate | amount | final", e.g. "Treatment Charge | $/WMT | 35.00000 | -63940.52 |"; the unit basis is as printed ($/WMT, $/DMT, $/lb). An amount printed in brackets is negative: write (146,149.76) as -146149.76 (a leading minus is also fine); remove thousands separators. A line printed with no amount that is settled later (e.g. "Delivery costs (on final invoice)") has an empty amount and the last part "final", e.g. "Delivery costs | | | | final"; otherwise the last part is empty.',
+  'totalValue and provisionalAmountDue are amounts as printed (plain decimals, brackets negative); provisionalPct is the provisional percentage as a number. Copy every figure as printed, never calculate one.',
+].join(' ');
+
 export const proformaInvoiceKind: ExtractionKind = {
   ...documentKind(proformaInvoiceKindInfo, 'proforma invoice'),
   instructions: `Read the proforma invoice. ${DOCUMENT_RULES} Use this kind only for a document titled PROFORMA INVOICE: a document titled PROVISIONAL INVOICE is a provisional_invoice.`,
 };
 export const provisionalInvoiceKind: ExtractionKind = {
   ...documentKind(provisionalInvoiceKindInfo, 'provisional invoice'),
-  instructions: `Read the provisional invoice. ${DOCUMENT_RULES} ${PROVISIONAL_READING_RULES}`,
+  instructions: `Read the provisional invoice. ${DOCUMENT_RULES} ${PROVISIONAL_READING_RULES} ${INVOICE_MONEY_RULES}`,
 };
 export const certificateOfInspectionKind = documentKind(
   certificateOfInspectionKindInfo,
@@ -96,7 +102,10 @@ export const certificateOfAnalysisKind = documentKind(
   certificateOfAnalysisKindInfo,
   'certificate of analysis'
 );
-export const finalInvoiceKind = documentKind(finalInvoiceKindInfo, 'final invoice');
+export const finalInvoiceKind: ExtractionKind = {
+  ...documentKind(finalInvoiceKindInfo, 'final invoice'),
+  instructions: `Read the final invoice. ${DOCUMENT_RULES} ${INVOICE_MONEY_RULES}`,
+};
 
 export const serverExtractionKinds: Record<string, ExtractionKind> = {
   [companyKind.id]: companyKind,

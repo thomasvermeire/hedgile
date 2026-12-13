@@ -22,6 +22,17 @@ const lotLines = Array.from({ length: 20 }, (_, i) => {
   return `Lot ${n}: Ni 38.26%; Co 2.39%; Fe 0.40%; Cu 0.05%; Zn 0.10%`;
 }).join('\n');
 
+/** The money lines of the GLN-PI-2018-0412 specimen as the reading rules ask for them (brackets -> minus). */
+const provisionalMetalLines = [
+  'Ni | $/MT | 8015.00000 | 70.00 | 2062642.65',
+  'Co | $/lb | 13.83458 | 46.00 | 333203.49',
+].join('\n');
+const provisionalChargeLines = [
+  'Shipping & Handling | $/WMT | 80.00000 | -146149.76 |',
+  'Treatment Charge | $/WMT | 35.00000 | -63940.52 |',
+  'Delivery costs |  |  |  | final',
+].join('\n');
+
 /** Shipping and handling -80 and treatment -35 USD per WMT (deducted, so negative). */
 const glencoreCharges = [
   'Shipping and handling | -80 | WMT | USD',
@@ -95,6 +106,9 @@ export const specimens: Specimen[] = [
       contractNumberLabel: 'SALES CONTRACT NO',
       currency: 'USD',
       paymentReference: 'GLN-PI-2018-0412 / P118317',
+      totalValue: '2,185,755.86',
+      provisionalPct: '90',
+      provisionalAmountDue: '1,967,180.27',
     },
   },
   {
@@ -198,6 +212,11 @@ export const fixtures: Record<string, Record<string, string | null>> = {
     contractNumberLabel: 'SALES CONTRACT NO',
     currency: 'USD',
     paymentReference: 'GLN-PI-2018-0412 / P118317',
+    metalLines: provisionalMetalLines,
+    chargeLines: provisionalChargeLines,
+    totalValue: '2185755.86',
+    provisionalPct: '90',
+    provisionalAmountDue: '1967180.27',
   },
   certificate_of_inspection: {
     certificateNumber: 'MM/52651',
@@ -229,6 +248,11 @@ export const fixtures: Record<string, Record<string, string | null>> = {
     currency: 'USD',
     totalAmount: '3,084,961.91',
     amountDue: '1,117,781.64',
+    metalLines: null,
+    chargeLines: null,
+    totalValue: null,
+    provisionalPct: null,
+    provisionalAmountDue: null,
   },
 };
 

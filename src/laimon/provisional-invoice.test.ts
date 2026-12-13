@@ -8,6 +8,7 @@ import { PROVISIONAL_READING_RULES, serverExtractionKinds } from './kinds.server
 import { compareToReference, fixtureResponse, specimens } from './specimens';
 import { claudeExtractor } from './claude.server';
 import { normaliseFields } from './kinds.server';
+import { parseChargeMoneyLines, parseMetalLines } from './invoice-draft-money';
 import { confirmBody, prefillFor } from './confirm-form';
 
 const HEADER_FIELDS = [
@@ -25,6 +26,11 @@ const HEADER_FIELDS = [
   'contractNumberLabel',
   'currency',
   'paymentReference',
+  'metalLines',
+  'chargeLines',
+  'totalValue',
+  'provisionalPct',
+  'provisionalAmountDue',
 ];
 
 describe('the provisional_invoice kind', () => {
@@ -38,7 +44,7 @@ describe('the provisional_invoice kind', () => {
     expect(kind.instructions).toContain(PROVISIONAL_READING_RULES);
   });
 
-  it('AC2 GLN-PI-2018-0412 is drafted as provisional_invoice with its dates, pricing month and incoterm (modelled on the description, no real PDF in the repo)', async () => {
+  it('AC4 GLN-PI-2018-0412 is drafted as provisional_invoice with its dates, pricing month and incoterm (modelled on the description, no real PDF in the repo)', async () => {
     const s = specimens.find((x) => x.kindId === 'provisional_invoice')!;
     const kind = serverExtractionKinds[s.kindId]!;
     const answer = fixtureResponse(s.kindId);
@@ -66,6 +72,43 @@ describe('the provisional_invoice kind', () => {
     expect(fields.dueDate?.value).toBe('2018-12-25');
     expect(fields.pricingMonth?.value).toBe('2018-12');
     expect(fields.incoterm?.value).toBe('FOB Port of Prony Bay, New Caledonia');
+    // AC4 the money blocks, exactly as printed on the specimen
+    expect(parseMetalLines(fields.metalLines?.value).lines).toEqual([
+      {
+        metal: 'Ni',
+        priceUnit: '$/MT',
+        unitPrice: '8015.00000',
+        payablePct: '70.00',
+        payableAmount: '2062642.65',
+      },
+      {
+        metal: 'Co',
+        priceUnit: '$/lb',
+        unitPrice: '13.83458',
+        payablePct: '46.00',
+        payableAmount: '333203.49',
+      },
+    ]);
+    expect(parseChargeMoneyLines(fields.chargeLines?.value).lines).toEqual([
+      {
+        name: 'Shipping & Handling',
+        unitBasis: '$/WMT',
+        rate: '80.00000',
+        amount: '-146149.76',
+        onFinal: false,
+      },
+      {
+        name: 'Treatment Charge',
+        unitBasis: '$/WMT',
+        rate: '35.00000',
+        amount: '-63940.52',
+        onFinal: false,
+      },
+      { name: 'Delivery costs', unitBasis: '', rate: '', amount: '', onFinal: true },
+    ]);
+    expect(fields.totalValue?.value).toBe('2185755.86');
+    expect(fields.provisionalPct?.value).toBe('90');
+    expect(fields.provisionalAmountDue?.value).toBe('1967180.27');
     // an attention nobody printed stays empty
     expect(fields.attention?.value).toBeNull();
     // the confirm form starts from what was read

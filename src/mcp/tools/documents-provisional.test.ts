@@ -58,4 +58,43 @@ describe('the provisional invoice kind through Claude', () => {
     expect(row?.kind).toBe('provisional_invoice');
     expect(row?.fields.dueDate?.value).toBe('2018-12-25');
   });
+
+  it('AC2 create_document_draft turns bracket amounts into negatives and refuses a malformed money line naming it', async () => {
+    const fields = fixtureResponse('provisional_invoice');
+    const printed = {
+      ...fields,
+      chargeLines: {
+        value:
+          'Shipping & Handling | $/WMT | 80.00000 | (146,149.76) |\nDelivery costs | | | | final',
+        confidence: 0.9,
+        evidence: null,
+      },
+      totalValue: { value: '2,185,755.86', confidence: 0.9, evidence: null },
+    };
+    const ok = await h.callTool<{ draftId: string }>(ann, 'create_document_draft', {
+      kind: 'provisional_invoice',
+      fileName: 'a.pdf',
+      fields: printed,
+    });
+    expect(ok.isError, ok.text).toBe(false);
+    const row = await s.t.db.first<{ fields: Record<string, { value: string }> }>(
+      'SELECT fields FROM extraction_drafts WHERE id = $1',
+      [ok.data.draftId]
+    );
+    expect(row?.fields.chargeLines?.value).toBe(
+      'Shipping & Handling | $/WMT | 80.00000 | -146149.76 |\nDelivery costs |  |  |  | final'
+    );
+    expect(row?.fields.totalValue?.value).toBe('2185755.86');
+
+    const bad = await h.callTool(ann, 'create_document_draft', {
+      kind: 'final_invoice',
+      fileName: 'b.pdf',
+      fields: {
+        ...fixtureResponse('final_invoice'),
+        metalLines: { value: 'Ni | $/MT | many | 70 | 5', confidence: 0.9, evidence: null },
+      },
+    });
+    expect(bad.isError).toBe(true);
+    expect(bad.text).toMatch(/metalLines: Metal line 1/);
+  });
 });
