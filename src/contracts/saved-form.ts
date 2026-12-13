@@ -26,6 +26,7 @@ export function savedStarts(c: ContractDetail): Record<string, string> {
     expectedDeliveryMonth: text(c.expectedDeliveryMonth),
     expectedShipmentMonth: text(c.expectedShipmentMonth),
     holdingTitleDate: text(c.holdingTitleDate),
+    contractType: text(c.contractType),
     postingDate: c.postingDate,
     currency: c.currency,
     spotExchangeRate: c.spotExchangeRate || '1',

@@ -75,6 +75,7 @@ export const contractSources: Record<string, readonly string[]> = {
   deliveryDate: ['deliveryDate', 'deliveryPeriod'],
   expectedDeliveryMonth: ['expectedDeliveryMonth'],
   expectedShipmentMonth: ['expectedShipmentMonth'],
+  contractType: ['contractType'],
   currency: ['currency'],
   provisionalPct: ['provisionalPct'],
   paymentDaysProvisional: ['paymentDaysProvisional'],
@@ -162,7 +163,7 @@ export const cardDefs: Record<string, CardDef> = {
   },
   'card:terms': {
     label: 'Commercial terms',
-    names: ['currency', 'provisionalPct', 'paymentDaysProvisional', 'paymentDaysFinal'],
+    names: ['contractType', 'currency', 'provisionalPct', 'paymentDaysProvisional', 'paymentDaysFinal'],
     // the payment terms clause is only in the Source panel, never on the page
     printed: ['paymentTerms'],
   },

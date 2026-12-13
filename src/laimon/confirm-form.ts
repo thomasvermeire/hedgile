@@ -103,6 +103,11 @@ const date = (text: string): string => (/^\d{4}-\d{2}-\d{2}$/.test(text) ? text 
 const month_ = (text: string): string => (/^\d{4}-(0[1-9]|1[0-2])$/.test(text) ? text : '');
 const currency = (text: string): string => (/^[A-Za-z]{3}$/.test(text) ? text.toUpperCase() : '');
 
+const contractTypeOf = (text: string): string => {
+  const t = text.trim().toLowerCase();
+  return t === 'spot' || t === 'term' ? t : '';
+};
+
 /** What a form field starts with: the draft's value as the user can edit it. */
 export type Prefill = Record<string, string>;
 
@@ -126,6 +131,7 @@ export function prefillFor(kind: DocumentKind, fields: DraftFields): Prefill {
         // Only a month is known: the 15th of it.
         deliveryDate:
           date(value(fields, 'deliveryDate')) || (delivery[0] ?? (month ? `${month}-15` : '')),
+        contractType: contractTypeOf(value(fields, 'contractType')),
         expectedDeliveryMonth: month,
         expectedShipmentMonth: month_(value(fields, 'expectedShipmentMonth')),
         currency: currency(value(fields, 'currency')),
@@ -304,6 +310,7 @@ export function confirmBody(
           currency: text(form, 'currency'),
           provisionalPct: optional(form, 'provisionalPct'),
           deliveryDate: optional(form, 'deliveryDate'),
+          contractType: optional(form, 'contractType'),
           expectedDeliveryMonth: optional(form, 'expectedDeliveryMonth'),
           expectedShipmentMonth: optional(form, 'expectedShipmentMonth'),
           paymentDaysProvisional: optional(form, 'paymentDaysProvisional'),

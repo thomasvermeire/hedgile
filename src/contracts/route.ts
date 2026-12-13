@@ -100,6 +100,7 @@ export function contractBody(form: FormData, direction: Direction) {
     paymentDaysFinal: text(form, 'paymentDaysFinal'),
     freightReimbursementCap: text(form, 'freightReimbursementCap'),
     holdingTitleDate: text(form, 'holdingTitleDate'),
+    contractType: text(form, 'contractType'),
     startDate: text(form, 'startDate'),
     endDate: text(form, 'endDate'),
     currency: text(form, 'currency'),

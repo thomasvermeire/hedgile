@@ -225,6 +225,10 @@ export const toleranceHolderLabels: Record<ToleranceHolder, string> = {
   seller: 'Seller',
 };
 
+export const contractTypes = ['spot', 'term'] as const;
+export type ContractType = (typeof contractTypes)[number];
+export const contractTypeLabels: Record<ContractType, string> = { spot: 'Spot', term: 'Term' };
+
 const emptyToNull = (v: unknown) => (v === '' ? null : v);
 
 /** The quantity basis and its element as typed (shared by contract items and call-offs); empty is not set. */
@@ -351,6 +355,10 @@ export const contractInput = z
     freightReimbursementCap: optionalNonNegative,
     /** The date of the holding title certificate (an event a QP month can follow). */
     holdingTitleDate: optionalDate,
+    /** Spot (one delivery; Hedgile makes its call-off) or term; empty is not stated. */
+    contractType: z
+      .preprocess(emptyToNull, z.enum(contractTypes).nullish())
+      .transform((v) => v ?? null),
     provisionalPct: percentage.optional().default('90'),
     spotExchangeRate: positive.optional().default('1'),
     deliveryDate: z
@@ -505,6 +513,8 @@ export interface ContractSummary {
   externalNumber: string | null;
   counterpartyReference: string | null;
   ourReference: string | null;
+  /** Spot or term; null on a contract saved before the type existed. */
+  contractType?: ContractType | null;
 }
 
 /** A row of the contracts list: the summary and the materials of the contract's items (for the filter). */

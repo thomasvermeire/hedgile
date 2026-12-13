@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { directionSchema, type ContractSummary } from '../../contracts/contracts.js';
+import { contractTypes, directionSchema, type ContractSummary } from '../../contracts/contracts.js';
 import { listContractItems, listContracts } from '../../contracts/contracts.server.js';
 import { getContractOverview } from '../../contracts/overview.server.js';
 import { listMaterials } from '../../master-data/materials.server.js';
@@ -33,11 +33,17 @@ export const listContractsTool = organisationTool({
   name: 'list_contracts',
   title: 'Contracts',
   description:
-    'Purchase and sales contracts, with filters. "Open" means the contract is open (not closed). side: purchase or sales. number matches Hedgile numbers (PC000001), the counterparty number (P118317) and their own reference. partner matches a vendor or customer by name or number, material by code or name. Each contract carries its url.',
+    'Purchase and sales contracts, with filters. "Open" means the contract is open (not closed). side: purchase or sales. number matches Hedgile numbers (PC000001), the counterparty number (P118317) and their own reference. partner matches a vendor or customer by name or number, material by code or name. Each contract carries its contractType (spot, term or null when not stated) and its url.',
   readOnly: true,
   input: z.object({
     side: directionSchema.optional().describe('purchase or sales'),
     open: z.boolean().optional().describe('true: only open contracts; false: only closed ones.'),
+    contractType: z
+      .enum(contractTypes)
+      .optional()
+      .describe(
+        'spot (one delivery, Hedgile makes its call-off) or term (called off over time). Contracts with no type stated never match.'
+      ),
     number: z.string().trim().min(1).optional().describe('Part of a contract number or reference.'),
     partner: z
       .string()
@@ -56,6 +62,9 @@ export const listContractsTool = organisationTool({
     );
     if (input.open !== undefined) {
       contracts = contracts.filter((c) => (c.status === 'open') === input.open);
+    }
+    if (input.contractType) {
+      contracts = contracts.filter((c) => c.contractType === input.contractType);
     }
     const number = input.number;
     if (number) {

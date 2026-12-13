@@ -110,6 +110,13 @@ export interface CallOff {
   quantityBasis: QuantityBasis | null;
   quantityBasisElement: string | null;
   callOffDate: string;
+  /** Made and kept in step by Hedgile for an item of a spot contract (auto-call-off.server.ts). The server always fills these four fields; optional so older fixtures stay valid. */
+  automatic?: boolean;
+  /** The item's tolerance, read from the item (a call-off keeps no copy): +/- percent and who may use it. */
+  tolerancePct?: string | null;
+  toleranceOption?: 'buyer' | 'seller' | null;
+  /** An automatic call-off that no longer matches its item (it has deliveries, so it was not changed). */
+  changeFlagged?: boolean;
   systemDate: string;
   postingDate: string;
 }
