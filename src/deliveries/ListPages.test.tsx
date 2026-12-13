@@ -305,7 +305,7 @@ describe('New call-off and new delivery pages', () => {
     const user = userEvent.setup();
     renderAt(
       '/process/sales/deliveries/new',
-      <DeliveryForm direction="sales" callOffs={callOffs} />,
+      <DeliveryForm direction="sales" callOffs={callOffs} stages={[]} />,
       ['/process/sales/deliveries']
     );
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('New delivery');
@@ -316,7 +316,7 @@ describe('New call-off and new delivery pages', () => {
   it('AC4: Inbound Delivery stays Inbound Delivery: Cancel and the breadcrumb point to it', () => {
     renderAt(
       '/process/purchasing/inbound-delivery/new',
-      <DeliveryForm direction="purchase" callOffs={callOffs} />
+      <DeliveryForm direction="purchase" callOffs={callOffs} stages={[]} />
     );
     expect(screen.getByRole('link', { name: 'Cancel' })).toHaveAttribute(
       'href',

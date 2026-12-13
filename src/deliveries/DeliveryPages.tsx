@@ -1,4 +1,4 @@
-import { useLocation } from 'react-router';
+import { useLocation, useParams } from 'react-router';
 import type { Direction } from '../contracts/contracts';
 import { isBackdated, today } from '../posting/dates';
 import { StatusChip, type Column } from '../ui/DataTable';
@@ -8,7 +8,10 @@ import { FormPage } from '../ui/FormPage';
 import { ListPage } from '../ui/ListPage';
 import { PostingDateField } from '../ui/PostingDateField';
 import { rowClassName } from '../ui/rows';
-import type { CallOff } from './deliveries';
+import type { QualityStage } from '../quality/stages';
+import type { CallOff, Delivery, Totals } from './deliveries';
+import { DECLARED_SOURCE_LABELS, type OutturnRow } from './declared';
+import { DeclaredFields, OutturnSection } from './DeclaredSection';
 import { DELIVERY_STATUS_LABELS, deliveryRules, totalNwwMt, type DeliveryRow } from './list-view';
 import { Select, useErrors, useTestMode } from './ProcessPages';
 import { sideTitle } from './urls';
@@ -17,7 +20,11 @@ const NOUN = { singular: 'delivery', plural: 'deliveries' };
 
 /** Where the page lives: the Inbound Delivery menu entry has no side in its address. */
 function useDeliveryBase() {
-  const path = useLocation().pathname.replace(/\/new\/?$/, '');
+  const { deliveryId } = useParams();
+  const pathname = useLocation().pathname.replace(/\/$/, '');
+  const path = deliveryId
+    ? pathname.slice(0, pathname.lastIndexOf('/'))
+    : pathname.replace(/\/new$/, '');
   return { path, inbound: path.endsWith('/inbound-delivery') };
 }
 
@@ -117,6 +124,7 @@ export function DeliveriesList({
       caption={`${side} ${title.toLowerCase()}`}
       columns={columns}
       rowKey={(d) => d.id}
+      rowHref={(d) => `${path}/${encodeURIComponent(d.id)}`}
       rowClassName={(d) => rowClassName({ backtrading: isBackdated(d.postingDate, d.systemDate) })}
       emptyHint="A delivery is booked against a call-off."
     />
@@ -127,9 +135,11 @@ export function DeliveriesList({
 export function DeliveryForm({
   direction,
   callOffs,
+  stages,
 }: {
   direction: Direction;
   callOffs: CallOff[];
+  stages: QualityStage[];
 }) {
   const errors = useErrors();
   const testMode = useTestMode();
@@ -149,6 +159,7 @@ export function DeliveryForm({
       saveLabel="Save delivery"
       sectionTitle="Delivery"
       hasErrors={Object.keys(errors).length > 0}
+      after={<DeclaredFields declared={null} stages={stages} errors={errors} />}
     >
       <Select
         label="Call-off"
@@ -168,6 +179,72 @@ export function DeliveryForm({
         required
       />
       <Field label="Container type" name="containerType" error={errors.containerType} />
+      <PostingDateField testMode={testMode} error={errors.postingDate} />
+    </FormPage>
+  );
+}
+
+/**
+ * One delivery (`deliveries/:deliveryId`): what it is, its declared figures (edited and saved here) and,
+ * once it has lots, the outturn: declared vs the sum of the lots.
+ */
+export function DeliveryRecord({
+  direction,
+  delivery,
+  totals,
+  outturn,
+  stages,
+}: {
+  direction: Direction;
+  delivery: Delivery;
+  totals: Totals;
+  outturn: OutturnRow[] | null;
+  stages: QualityStage[];
+}) {
+  const errors = useErrors();
+  const testMode = useTestMode();
+  const { path, inbound } = useDeliveryBase();
+  const side = sideTitle(direction);
+  const source = delivery.declared.source;
+  return (
+    <FormPage
+      breadcrumb={[
+        { label: 'Process' },
+        { label: side },
+        { label: inbound ? 'Inbound deliveries' : 'Deliveries', to: path },
+        { label: delivery.number },
+      ]}
+      title={`Delivery ${delivery.number}`}
+      listUrl={path}
+      formId="delivery-declared-form"
+      saveLabel="Save declared figures"
+      sectionTitle="Delivery"
+      hasErrors={Object.keys(errors).length > 0}
+      after={
+        <>
+          <DeclaredFields declared={delivery.declared} stages={stages} errors={errors} />
+          <OutturnSection rows={outturn} lots={totals.lots} />
+        </>
+      }
+    >
+      <div className="field">
+        <span className="form-field__label">Contract · call-off</span>
+        <span>
+          {delivery.contractNumber} · {delivery.callOffNumber}
+        </span>
+      </div>
+      <div className="field">
+        <span className="form-field__label">Delivered</span>
+        <span>{formatDate(delivery.deliveryDate)}</span>
+      </div>
+      <div className="field">
+        <span className="form-field__label">Container type</span>
+        <span>{delivery.containerType ?? '—'}</span>
+      </div>
+      <div className="field">
+        <span className="form-field__label">Declared source</span>
+        <span>{source ? DECLARED_SOURCE_LABELS[source] : 'Not set'}</span>
+      </div>
       <PostingDateField testMode={testMode} error={errors.postingDate} />
     </FormPage>
   );

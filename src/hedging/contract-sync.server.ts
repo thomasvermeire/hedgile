@@ -175,7 +175,8 @@ export async function hedgeContract(
 }
 
 interface LotRow {
-  lotId: string;
+  /** Null: the declared contained metal of a delivery that has no lot yet. */
+  lotId: string | null;
   kg: string;
   deliveryId: string;
   lotDate: string;
@@ -211,15 +212,28 @@ function sharedReads(tenant: Tenant) {
     async lots(itemId: string, symbol: string) {
       let l = lots.get(itemId);
       if (!l) {
+        // The lots, and in the same query (no extra subrequest) the declared contained metal of the
+        // deliveries that have no lot yet (lotId NULL): once a delivery has lots, they replace it.
         l = tenant.db.query<LotRow & { element: string }>(
-          `SELECT l.id AS "lotId", trim_scale(le.kg)::text AS kg, d.id AS "deliveryId",
-                  COALESCE(l.delivery_date, d.delivery_date) AS "lotDate", le.element
-             FROM lots l
-             JOIN deliveries d ON d.id = l.delivery_id AND d.organisation_id = l.organisation_id
-             JOIN call_offs co ON co.id = d.call_off_id AND co.organisation_id = l.organisation_id
-             JOIN lot_elements le ON le.lot_id = l.id AND le.organisation_id = l.organisation_id
-            WHERE l.organisation_id = $1 AND co.item_id = $2 AND le.kg > 0
-            ORDER BY l.number`,
+          `SELECT * FROM (
+             SELECT l.id AS "lotId", trim_scale(le.kg)::text AS kg, d.id AS "deliveryId",
+                    COALESCE(l.delivery_date, d.delivery_date) AS "lotDate", le.element, l.number AS sort
+               FROM lots l
+               JOIN deliveries d ON d.id = l.delivery_id AND d.organisation_id = l.organisation_id
+               JOIN call_offs co ON co.id = d.call_off_id AND co.organisation_id = l.organisation_id
+               JOIN lot_elements le ON le.lot_id = l.id AND le.organisation_id = l.organisation_id
+              WHERE l.organisation_id = $1 AND co.item_id = $2 AND le.kg > 0
+             UNION ALL
+             SELECT NULL AS "lotId", trim_scale(e.kg)::text AS kg, d.id AS "deliveryId",
+                    d.delivery_date AS "lotDate", e.element, d.number AS sort
+               FROM deliveries d
+               JOIN call_offs co ON co.id = d.call_off_id AND co.organisation_id = d.organisation_id
+               JOIN delivery_analyses da ON da.delivery_id = d.id AND da.organisation_id = d.organisation_id
+               JOIN delivery_analysis_elements e ON e.analysis_id = da.id AND e.organisation_id = d.organisation_id
+              WHERE d.organisation_id = $1 AND co.item_id = $2 AND e.kg > 0
+                AND NOT EXISTS (SELECT 1 FROM lots x WHERE x.organisation_id = d.organisation_id
+                                                     AND x.delivery_id = d.id)
+           ) parts ORDER BY "lotId" IS NULL, sort`,
           [org, itemId]
         );
         lots.set(itemId, l);
@@ -271,12 +285,16 @@ async function inputFor(
     return `The item has no ${line.basisElement ?? 'basis element'} in its quality to derive ${metal.symbol} from`;
   if (!/[1-9]/.test(quantityKgMetal)) return `The contained ${metal.symbol} is zero`;
 
-  const lots = await reads.lots(line.itemId, metal.symbol);
+  const parts = await reads.lots(line.itemId, metal.symbol);
+  const lots = parts.flatMap((l) => (l.lotId ? [{ ...l, lotId: l.lotId }] : []));
+  const declared = parts.filter((l) => !l.lotId);
   // Lots drive as before. Only with a quantity basis do lots that add up to more than the contract's
-  // contained metal set the total; without one nothing changes.
-  const inLots = lots.reduce((sum, l) => add(sum, amount(l.kg)), amount('0'));
+  // contained metal set the total; without one nothing changes. A delivery without lots counts like a
+  // lot with its declared contained metal, and when declared deliveries are part of the sum it sets the
+  // total whenever it is larger (with or without a basis), so declaring never fails the line.
+  const inLots = parts.reduce((sum, l) => add(sum, amount(l.kg)), amount('0'));
   const total =
-    line.basis && sub(inLots, amount(quantityKgMetal)).num > 0n
+    (line.basis || declared.length > 0) && sub(inLots, amount(quantityKgMetal)).num > 0n
       ? toDecimalString(inLots, 5)
       : quantityKgMetal;
   return {
@@ -294,6 +312,20 @@ async function inputFor(
             ...(event.perDelivery
               ? {
                   eventDate: l.lotDate,
+                  ...(event.lotDatesEstimated ? { eventEstimated: true } : {}),
+                }
+              : {}),
+          })),
+        }
+      : {}),
+    ...(declared.length > 0
+      ? {
+          declared: declared.map((d) => ({
+            deliveryId: d.deliveryId,
+            quantityKgMetal: d.kg,
+            ...(event.perDelivery
+              ? {
+                  eventDate: d.lotDate,
                   ...(event.lotDatesEstimated ? { eventEstimated: true } : {}),
                 }
               : {}),

@@ -9,6 +9,7 @@ import {
   type Direction,
   type QuantityBasis,
 } from '../contracts/contracts.js';
+import { checkDeclared, declaredFields, type DeclaredFigures } from './declared.js';
 
 const positive = decimalString.refine((v) => Number(v) > 0, { message: 'Enter a number above 0' });
 const isoDate = z.string().trim().refine(isIsoDate, 'Enter a valid date (YYYY-MM-DD)');
@@ -46,14 +47,18 @@ export const callOffInput = z
   });
 export type CallOffInput = z.input<typeof callOffInput>;
 
-export const deliveryInput = z.object({
-  callOffId: z.string().trim().min(1, 'Choose a call-off'),
-  deliveryDate: isoDate,
-  containerType: z
-    .union([z.string().trim().max(40), z.null()])
-    .optional()
-    .transform((v) => (v ? v : null)),
-});
+/** A delivery, optionally with what it is declared with (see declared.ts); unknown stays null. */
+export const deliveryInput = z
+  .object({
+    callOffId: z.string().trim().min(1, 'Choose a call-off'),
+    deliveryDate: isoDate,
+    containerType: z
+      .union([z.string().trim().max(40), z.null()])
+      .optional()
+      .transform((v) => (v ? v : null)),
+    ...declaredFields,
+  })
+  .superRefine(checkDeclared);
 export type DeliveryInput = z.input<typeof deliveryInput>;
 
 export const lotElementInput = z.object({
@@ -133,6 +138,8 @@ export interface Delivery {
   containerType: string | null;
   systemDate: string;
   postingDate: string;
+  /** Declared wet weight, moisture and provisional assays with what follows from them (null = unknown). */
+  declared: DeclaredFigures;
 }
 
 export interface LotElement {

@@ -77,7 +77,14 @@ export const groups: EntityGroup[] = [
     id: 'quality',
     label: 'Quality',
     master: 'inspectors',
-    tables: ['inspection_lots', 'analyses', 'analysis_elements', 'certificates'],
+    tables: [
+      'inspection_lots',
+      'analyses',
+      'analysis_elements',
+      'delivery_analyses',
+      'delivery_analysis_elements',
+      'certificates',
+    ],
   },
   {
     id: 'invoices',

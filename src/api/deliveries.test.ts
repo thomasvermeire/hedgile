@@ -260,4 +260,38 @@ describe('call-offs, deliveries and lots', () => {
     });
     expect((await get('/api/contracts/con_nope/totals')).status).toBe(404);
   });
+
+  it('AC1 / AC4 the delivery page API: declared figures are saved with PUT and the outturn appears once lots exist', async () => {
+    const d = await delivery(await callOff());
+    const empty = await json<Delivery & { outturn: unknown }>(await get(`/api/deliveries/${d}`));
+    expect(empty.declared.quantity).toBeNull();
+    expect(empty.outturn).toBeNull();
+    const put = await call(s.t.app, s.t.env, 'PUT', `/api/deliveries/${d}/declared`, {
+      cookie: s.cookie,
+      body: {
+        declaredQuantity: '100',
+        declaredUnit: 'mt',
+        declaredSource: 'draft_survey',
+        declaredH2oPct: '46',
+        declaredAssays: [{ element: 'Ni', percentage: '40' }],
+      },
+    });
+    expect(put.status).toBe(200);
+    const bad = await call(s.t.app, s.t.env, 'PUT', `/api/deliveries/${d}/declared`, {
+      cookie: s.cookie,
+      body: { declaredQuantity: '100' },
+    });
+    expect(bad.status).toBe(400);
+    expect((await post('/api/lots', lotBody(d))).status).toBe(201);
+    const after = await json<
+      Delivery & { outturn: { label: string; declared: string | null; lots: string }[] }
+    >(await get(`/api/deliveries/${d}`));
+    expect(after.declared).toMatchObject({ source: 'draft_survey', dmt: '54.00000' });
+    expect(after.outturn.map((r) => [r.label, r.declared, r.lots])).toEqual([
+      ['WMT', '100.00000', '50.00000'],
+      ['DMT', '54.00000', '27.00000'],
+      ['Ni', '21.60000', '10.80000'],
+      ['Co', null, '1.08000'],
+    ]);
+  });
 });

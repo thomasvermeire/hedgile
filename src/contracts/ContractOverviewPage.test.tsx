@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ContractOverviewPage } from './ContractOverviewPage';
 import { reviewTabs } from '../laimon/ContractLayout';
 import { overviewFigures, overviewTabs, type ContractOverview } from './overview';
+import { NO_DECLARED_FIGURES } from '../deliveries/declared';
 
 afterEach(() => {
   cleanup();
@@ -119,6 +120,7 @@ const overview: ContractOverview = {
       containerType: null,
       systemDate: '2019-03-01',
       postingDate: '2019-03-01',
+      declared: NO_DECLARED_FIGURES,
     },
   ],
   deliveryTotals: [{ deliveryId: 'dlv_1', totals }],
