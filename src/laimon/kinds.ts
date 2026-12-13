@@ -95,6 +95,27 @@ export const proformaInvoiceKindInfo: ExtractionKindInfo = {
   },
 };
 
+export const provisionalInvoiceKindInfo: ExtractionKindInfo = {
+  id: 'provisional_invoice',
+  label: 'Provisional invoice (a document titled PROVISIONAL INVOICE)',
+  fields: {
+    invoiceNumber: 'Invoice number',
+    invoiceDate: 'Invoice date (YYYY-MM-DD)',
+    dueDate: 'Due date (YYYY-MM-DD)',
+    pricingMonth: 'Pricing month (YYYY-MM)',
+    seller: 'Seller name',
+    billTo: 'Bill to (the buyer)',
+    attention: 'Attention (the person the invoice is for)',
+    material: 'Product / material',
+    countryOfOrigin: 'Country of origin',
+    incoterm: 'Delivery terms: incoterm and place',
+    contractNumber: 'Contract number as printed',
+    contractNumberLabel: 'Label the contract number is printed under (e.g. SALES CONTRACT NO)',
+    currency: 'Currency',
+    paymentReference: 'Payment reference',
+  },
+};
+
 export const certificateOfInspectionKindInfo: ExtractionKindInfo = {
   id: 'certificate_of_inspection',
   label: 'Certificate of inspection (weights)',
@@ -145,6 +166,7 @@ export const extractionKinds: Record<string, ExtractionKindInfo> = {
   [companyKindInfo.id]: companyKindInfo,
   [purchaseContractKindInfo.id]: purchaseContractKindInfo,
   [proformaInvoiceKindInfo.id]: proformaInvoiceKindInfo,
+  [provisionalInvoiceKindInfo.id]: provisionalInvoiceKindInfo,
   [certificateOfInspectionKindInfo.id]: certificateOfInspectionKindInfo,
   [certificateOfAnalysisKindInfo.id]: certificateOfAnalysisKindInfo,
   [finalInvoiceKindInfo.id]: finalInvoiceKindInfo,

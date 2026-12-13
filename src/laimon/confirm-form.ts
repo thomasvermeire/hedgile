@@ -15,6 +15,7 @@ import type { DraftFields } from './kinds';
 export const documentKinds = [
   'purchase_contract',
   'proforma_invoice',
+  'provisional_invoice',
   'final_invoice',
   'certificate_of_inspection',
   'certificate_of_analysis',
@@ -139,6 +140,12 @@ export function prefillFor(kind: DocumentKind, fields: DraftFields): Prefill {
         paymentDaysFinal: value(fields, 'paymentDaysFinal'),
       };
     }
+    case 'provisional_invoice':
+      return {
+        externalNumber: value(fields, 'invoiceNumber'),
+        invoiceDate: date(value(fields, 'invoiceDate')),
+        currency: currency(value(fields, 'currency')),
+      };
     case 'proforma_invoice':
       return {
         externalNumber: value(fields, 'invoiceNumber'),
@@ -243,7 +250,7 @@ export function formErrors(
             positions: filledRows(form, 'container', CONTAINER_FIELDS),
           },
         ]
-      : kind === 'proforma_invoice' || kind === 'final_invoice'
+      : kind === 'proforma_invoice' || kind === 'provisional_invoice' || kind === 'final_invoice'
         ? [{ bodyPrefix: 'lines', positions: filledRows(form, 'line', LINE_FIELDS) }]
         : [];
   const out: Partial<Record<string, string>> = {};
@@ -338,6 +345,7 @@ export function confirmBody(
       };
     }
     case 'proforma_invoice':
+    case 'provisional_invoice':
     case 'final_invoice':
       return {
         ok: true,
@@ -351,7 +359,7 @@ export function confirmBody(
           currency: optional(form, 'currency'),
           nww: optional(form, 'nww'),
           ndw: optional(form, 'ndw'),
-          invoicedPct: kind === 'proforma_invoice' ? optional(form, 'invoicedPct') : undefined,
+          invoicedPct: kind !== 'final_invoice' ? optional(form, 'invoicedPct') : undefined,
           fixedCosts: optional(form, 'fixedCosts'),
           freightReimbursement: optional(form, 'freightReimbursement'),
           postingDate: text(form, 'postingDate'),

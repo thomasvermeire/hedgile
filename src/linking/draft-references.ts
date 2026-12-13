@@ -24,6 +24,12 @@ export function referencesFromDraft(kind: string, fields: DraftFields): LinkRefe
         contractReference: v('contractNumber'),
         counterpartyReference: v('sellerReference'),
       };
+    case 'provisional_invoice':
+      return {
+        kind,
+        partnerName: v('seller'),
+        contractReference: v('contractNumber'),
+      };
     case 'final_invoice':
       return {
         kind,

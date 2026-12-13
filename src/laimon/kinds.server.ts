@@ -5,6 +5,7 @@ import {
   companyKindInfo,
   finalInvoiceKindInfo,
   proformaInvoiceKindInfo,
+  provisionalInvoiceKindInfo,
   purchaseContractKindInfo,
   type DraftFields,
   type ExtractedField,
@@ -68,7 +69,25 @@ export const purchaseContractKind: ExtractionKind = {
   ...documentKind(purchaseContractKindInfo, 'purchase contract'),
   instructions: `Read the purchase contract. ${DOCUMENT_RULES} ${CONTRACT_READING_RULES}`,
 };
-export const proformaInvoiceKind = documentKind(proformaInvoiceKindInfo, 'proforma invoice');
+/** A document titled PROVISIONAL INVOICE is a provisional_invoice, never a proforma_invoice. */
+export const PROVISIONAL_TITLE_RULE =
+  'A document titled PROVISIONAL INVOICE is a provisional_invoice, never a proforma_invoice; proforma_invoice is only for a document titled PROFORMA INVOICE.';
+
+export const PROVISIONAL_READING_RULES = [
+  PROVISIONAL_TITLE_RULE,
+  'Read every header field as printed; the examples here show the format only and are never copied. Dates (invoiceDate, dueDate) are ISO (YYYY-MM-DD); pricingMonth is the month the price is set in, YYYY-MM.',
+  'billTo is the buyer the invoice is addressed to and attention the person named after "Attn" or "Attention"; incoterm is the delivery terms with the place, e.g. "FOB Port of Prony Bay, New Caledonia"; countryOfOrigin is the country of origin of the product.',
+  'contractNumber is the contract number exactly as printed and contractNumberLabel the words it is printed under (e.g. "SALES CONTRACT NO" or "YOUR REFERENCE NO"); the number may be our own reference or the seller\u2019s, Hedgile checks which. paymentReference is the reference to quote when paying, as printed.',
+].join(' ');
+
+export const proformaInvoiceKind: ExtractionKind = {
+  ...documentKind(proformaInvoiceKindInfo, 'proforma invoice'),
+  instructions: `Read the proforma invoice. ${DOCUMENT_RULES} Use this kind only for a document titled PROFORMA INVOICE: a document titled PROVISIONAL INVOICE is a provisional_invoice.`,
+};
+export const provisionalInvoiceKind: ExtractionKind = {
+  ...documentKind(provisionalInvoiceKindInfo, 'provisional invoice'),
+  instructions: `Read the provisional invoice. ${DOCUMENT_RULES} ${PROVISIONAL_READING_RULES}`,
+};
 export const certificateOfInspectionKind = documentKind(
   certificateOfInspectionKindInfo,
   'certificate of inspection'
@@ -83,6 +102,7 @@ export const serverExtractionKinds: Record<string, ExtractionKind> = {
   [companyKind.id]: companyKind,
   [purchaseContractKind.id]: purchaseContractKind,
   [proformaInvoiceKind.id]: proformaInvoiceKind,
+  [provisionalInvoiceKind.id]: provisionalInvoiceKind,
   [certificateOfInspectionKind.id]: certificateOfInspectionKind,
   [certificateOfAnalysisKind.id]: certificateOfAnalysisKind,
   [finalInvoiceKind.id]: finalInvoiceKind,

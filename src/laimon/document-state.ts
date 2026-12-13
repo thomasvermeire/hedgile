@@ -40,7 +40,7 @@ export function documentStateOf(facts: DocumentFacts): DocumentState {
   return 'read';
 }
 
-const INVOICE_KINDS = new Set(['proforma_invoice', 'final_invoice']);
+const INVOICE_KINDS = new Set(['proforma_invoice', 'provisional_invoice', 'final_invoice']);
 const CERTIFICATE_KINDS = new Set(['certificate_of_inspection', 'certificate_of_analysis']);
 
 /** What the record of a kind is called on the buttons: contract, invoice, certificate or company. */

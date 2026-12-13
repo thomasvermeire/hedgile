@@ -282,6 +282,35 @@ describe('confirming Laimon drafts', () => {
     expect(audit?.details.link.agreed).toBe(true);
   });
 
+  it('AC2 a provisional_invoice draft is linked by our contract number and confirmed as a provisional invoice', async () => {
+    await x.db.execute(
+      "UPDATE contracts SET our_reference = 'P118317', external_number = '54917731' WHERE id = $1",
+      [contractId]
+    );
+    const draftId = await draftOf('provisional_invoice');
+    const page = await json<{ draft: { kind: string; fields: Record<string, { value: string }> } }>(
+      await get(`/api/laimon/drafts/${draftId}`)
+    );
+    expect(page.draft.kind).toBe('provisional_invoice');
+    expect(page.draft.fields.dueDate?.value).toBe('2018-12-25');
+    expect(page.draft.fields.pricingMonth?.value).toBe('2018-12');
+    expect(page.draft.fields.incoterm?.value).toBe('FOB Port of Prony Bay, New Caledonia');
+    const links = await json<{
+      result: { status: string; contract: { id: string }; reasons: string[] };
+    }>(await get(`/api/laimon/drafts/${draftId}/links`));
+    expect(links.result).toMatchObject({ status: 'proposed', contract: { id: contractId } });
+    expect(links.result.reasons.join(' ')).toContain('our contract number');
+    const done = await post(
+      `/api/laimon/drafts/${draftId}/confirm`,
+      invoiceBody('2185755.86', { postingDate: '2018-12-20' })
+    );
+    expect(done.status).toBe(201);
+    const invoice = await json<{ id: string }>(done);
+    expect(
+      await json<{ kind: string; externalNumber: string }>(await get(`/api/invoices/${invoice.id}`))
+    ).toMatchObject({ kind: 'provisional', externalNumber: 'GLN-PI-2018-0412' });
+  });
+
   it('asks instead of proposing when the document names no known contract', async () => {
     const pi = await draftOf('proforma_invoice');
     await x.db.execute('UPDATE contracts SET external_number = NULL WHERE id = $1', [contractId]);

@@ -1,0 +1,105 @@
+/**
+ * The provisional_invoice document kind: its fields and reading rules, and that a document titled
+ * PROVISIONAL INVOICE is never routed to proforma_invoice. Claude is faked, as in specimens.test.ts.
+ */
+import { describe, expect, it } from 'vitest';
+import { extractionKinds } from './kinds';
+import { PROVISIONAL_READING_RULES, serverExtractionKinds } from './kinds.server';
+import { compareToReference, fixtureResponse, specimens } from './specimens';
+import { claudeExtractor } from './claude.server';
+import { normaliseFields } from './kinds.server';
+import { confirmBody, prefillFor } from './confirm-form';
+
+const HEADER_FIELDS = [
+  'invoiceNumber',
+  'invoiceDate',
+  'dueDate',
+  'pricingMonth',
+  'seller',
+  'billTo',
+  'attention',
+  'material',
+  'countryOfOrigin',
+  'incoterm',
+  'contractNumber',
+  'contractNumberLabel',
+  'currency',
+  'paymentReference',
+];
+
+describe('the provisional_invoice kind', () => {
+  it('AC1 has every header field, in the browser and server kinds, with reading instructions', () => {
+    const kind = serverExtractionKinds.provisional_invoice!;
+    expect(Object.keys(extractionKinds.provisional_invoice!.fields)).toEqual(HEADER_FIELDS);
+    expect(Object.keys(kind.schema.shape)).toEqual(HEADER_FIELDS);
+    expect(kind.instructions).toContain('PROVISIONAL INVOICE');
+    expect(kind.instructions).toContain('YYYY-MM-DD');
+    expect(kind.instructions).toContain('contractNumberLabel');
+    expect(kind.instructions).toContain(PROVISIONAL_READING_RULES);
+  });
+
+  it('AC2 GLN-PI-2018-0412 is drafted as provisional_invoice with its dates, pricing month and incoterm (modelled on the description, no real PDF in the repo)', async () => {
+    const s = specimens.find((x) => x.kindId === 'provisional_invoice')!;
+    const kind = serverExtractionKinds[s.kindId]!;
+    const answer = fixtureResponse(s.kindId);
+    const extractor = claudeExtractor({
+      config: { ANTHROPIC_API_KEY: 'sk-test', LAIMON_MODEL: 'claude-opus-5-5' },
+      fetch: async () =>
+        new Response(
+          JSON.stringify({
+            id: 'msg_1',
+            type: 'message',
+            role: 'assistant',
+            model: 'claude-opus-5-5',
+            content: [{ type: 'text', text: JSON.stringify(answer) }],
+            stop_reason: 'end_turn',
+            stop_sequence: null,
+            usage: { input_tokens: 1, output_tokens: 1 },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        ),
+    });
+    const pdf = new TextEncoder().encode('%PDF-1.7\nspecimen').buffer as ArrayBuffer;
+    const { fields } = await extractor.extract(kind, pdf);
+    expect(compareToReference(fields, s.reference)).toEqual([]);
+    expect(fields.invoiceDate?.value).toBe('2018-12-20');
+    expect(fields.dueDate?.value).toBe('2018-12-25');
+    expect(fields.pricingMonth?.value).toBe('2018-12');
+    expect(fields.incoterm?.value).toBe('FOB Port of Prony Bay, New Caledonia');
+    // an attention nobody printed stays empty
+    expect(fields.attention?.value).toBeNull();
+    // the confirm form starts from what was read
+    expect(prefillFor('provisional_invoice', fields)).toMatchObject({
+      externalNumber: 'GLN-PI-2018-0412',
+      invoiceDate: '2018-12-20',
+      currency: 'USD',
+    });
+    const body = confirmBody(
+      'provisional_invoice',
+      new FormData() as unknown as Parameters<typeof confirmBody>[1]
+    );
+    expect(body.ok).toBe(true);
+  });
+
+  it('AC2 a wrong date is reported by the comparison', () => {
+    const s = specimens.find((x) => x.kindId === 'provisional_invoice')!;
+    const fields = normaliseFields(
+      extractionKinds.provisional_invoice!,
+      fixtureResponse('provisional_invoice')
+    );
+    fields.dueDate = { value: '2018-12-26', confidence: 0.9, evidence: null };
+    expect(compareToReference(fields, s.reference)[0]).toContain('dueDate');
+  });
+
+  it('AC4 a document titled PROVISIONAL INVOICE is routed to provisional_invoice, proforma_invoice stays for real proformas', () => {
+    const provisional = serverExtractionKinds.provisional_invoice!.instructions;
+    const proforma = serverExtractionKinds.proforma_invoice!.instructions;
+    expect(provisional).toMatch(
+      /titled PROVISIONAL INVOICE is a provisional_invoice, never a proforma_invoice/
+    );
+    expect(proforma).toMatch(/only for a document titled PROFORMA INVOICE/);
+    expect(proforma).toMatch(/titled PROVISIONAL INVOICE is a provisional_invoice/);
+    expect(serverExtractionKinds.proforma_invoice).toBeDefined();
+    expect(Object.keys(extractionKinds.proforma_invoice!.fields)).toContain('advancePercent');
+  });
+});
