@@ -6,11 +6,12 @@ import {
   toleranceHolders,
 } from '../contracts/contracts';
 import { Select } from '../deliveries/ProcessPages';
+import { countryOptions } from '../ui/countries';
 import { Field } from '../ui/Field';
 import { units } from '../units/units';
 import type { ConfirmOptions } from './ConfirmDocumentFields';
 import type { AnalysisDraftLine } from './contract-draft';
-import { allEmpty, limitText, quantityText, toleranceText } from './review-lines';
+import { allEmpty, limitText, originLineText, quantityText, toleranceText } from './review-lines';
 import {
   ReviewCard,
   ReviewLine,
@@ -45,7 +46,14 @@ export interface SavedItem {
   containers: Values[];
 }
 
-const QUALITY_FIELDS = ['element', 'basis', 'percentage', 'minPct', 'maxPct'] as const;
+const QUALITY_FIELDS = [
+  'element',
+  'basis',
+  'percentage',
+  'minPct',
+  'maxPct',
+  'contractualPct',
+] as const;
 
 function Head({ children }: { children: ReactNode }) {
   return <th scope="col">{children}</th>;
@@ -90,6 +98,10 @@ export function ItemTab({
     tolerancePct: start('tolerancePct'),
     toleranceOption: start('toleranceOption'),
   };
+  const originValues: Values = {
+    originCountry: start('originCountry'),
+    originText: start('originText'),
+  };
   const same = (name: string) => ({ [name]: name });
   const materialName = (id: string) => {
     const m = options.materials.find((o) => o.id === id);
@@ -101,9 +113,10 @@ export function ItemTab({
   );
   const containers = useKeyedRows<Values>(saved ? saved.containers.map((l) => ({ ...l })) : []);
   const hasMoisture = quality.rows.some((r) => r.line.element?.toUpperCase() === MOISTURE);
-  const qualityFields = saved ? QUALITY_FIELDS : (['element', 'min', 'max'] as const);
+  const qualityFields = saved ? QUALITY_FIELDS : (['element', 'min', 'max', 'value'] as const);
   const minOf = (v: Values) => (saved ? v.minPct : v.min);
   const maxOf = (v: Values) => (saved ? v.maxPct : v.max);
+  const valueOf = (v: Values) => (saved ? v.contractualPct : v.value);
   const containerPrefix = saved ? 'limit' : 'container';
   const blankQuality = (element: string): Values =>
     saved
@@ -113,8 +126,9 @@ export function ItemTab({
           percentage: '',
           minPct: '',
           maxPct: '',
+          contractualPct: '',
         }
-      : { element, min: '', max: '' };
+      : { element, min: '', max: '', value: '' };
 
   return (
     <>
@@ -225,6 +239,32 @@ export function ItemTab({
             </>
           )}
         />
+        <ReviewLine
+          label="Country of origin"
+          hint="ISO country and the text as printed"
+          names={{ originCountry: 'originCountry', originText: 'originText' }}
+          initial={originValues}
+          openAtStart={flagged(['originCountry'])}
+          errorKeys={['originCountry', 'originText', 'items.0.originCountry', 'items.0.originText']}
+          display={originLineText}
+          edit={(v) => (
+            <>
+              <Select
+                label="Country of origin"
+                name="originCountry"
+                defaultValue={v.originCountry ?? ''}
+                error={env.error('originCountry', 'items.0.originCountry')}
+                options={[{ value: '', label: 'Not set' }, ...countryOptions(v.originCountry)]}
+              />
+              <Field
+                label="Origin as printed"
+                name="originText"
+                defaultValue={v.originText}
+                error={env.error('originText', 'items.0.originText')}
+              />
+            </>
+          )}
+        />
         {saved && (
           <ReviewLine
             label="Quality spec"
@@ -259,6 +299,7 @@ export function ItemTab({
                 <Head>Typical %</Head>
                 <Head>Min %</Head>
                 <Head>Max %</Head>
+                <Head>Value %</Head>
                 <th aria-label="Actions" />
               </tr>
             </thead>
@@ -282,9 +323,11 @@ export function ItemTab({
                       `items.0.quality.${n}.minPct`,
                       `items.0.quality.${n}.maxPct`,
                       `items.0.quality.${n}.percentage`,
+                      `items.0.quality.${n}.contractualPct`,
+                      `analysis.${n}.value`,
                     ]}
                     label={label}
-                    columns={saved ? 6 : 5}
+                    columns={saved ? 7 : 6}
                     cells={(v) => [
                       v.element,
                       ...(saved ? [v.basis || '—'] : []),
@@ -292,6 +335,7 @@ export function ItemTab({
                         '—',
                       limitText(minOf(v)),
                       limitText(maxOf(v)),
+                      limitText(valueOf(v)),
                     ]}
                     edit={(v, nameOf) => (
                       <>
@@ -328,6 +372,15 @@ export function ItemTab({
                           name={nameOf(saved ? 'maxPct' : 'max')}
                           defaultValue={maxOf(v)}
                           error={env.error(`analysis.${n}.max`, `items.0.quality.${n}.maxPct`)}
+                        />
+                        <Field
+                          label="Value %"
+                          name={nameOf(saved ? 'contractualPct' : 'value')}
+                          defaultValue={valueOf(v)}
+                          error={env.error(
+                            `analysis.${n}.value`,
+                            `items.0.quality.${n}.contractualPct`
+                          )}
                         />
                       </>
                     )}

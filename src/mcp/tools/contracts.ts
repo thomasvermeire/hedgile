@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { directionSchema, type ContractSummary } from '../../contracts/contracts.js';
+import { contractTypes, directionSchema, type ContractSummary } from '../../contracts/contracts.js';
 import { listContractItems, listContracts } from '../../contracts/contracts.server.js';
 import { getContractOverview } from '../../contracts/overview.server.js';
 import { listMaterials } from '../../master-data/materials.server.js';
@@ -16,7 +16,12 @@ const contains = (text: string | null | undefined, needle: string) =>
 function describeContract(
   baseUrl: string,
   c: ContractSummary,
-  materials: { code: string; name: string }[]
+  materials: {
+    code: string;
+    name: string;
+    originCountry?: string | null;
+    originText?: string | null;
+  }[]
 ) {
   return { ...c, materials, url: urls(baseUrl).contract(c.direction, c.id) };
 }
@@ -26,6 +31,8 @@ async function materialsOf(tenant: Tenant, contractId: string) {
     id: i.materialId,
     code: i.materialCode,
     name: i.materialName,
+    originCountry: i.originCountry,
+    originText: i.originText,
   }));
 }
 
@@ -33,11 +40,17 @@ export const listContractsTool = organisationTool({
   name: 'list_contracts',
   title: 'Contracts',
   description:
-    'Purchase and sales contracts, with filters. "Open" means the contract is open (not closed). side: purchase or sales. number matches Hedgile numbers (PC000001), the counterparty number (P118317) and their own reference. partner matches a vendor or customer by name or number, material by code or name. Each contract carries its url.',
+    'Purchase and sales contracts, with filters. "Open" means the contract is open (not closed). side: purchase or sales. number matches Hedgile numbers (PC000001), the counterparty number (P118317) and their own reference. partner matches a vendor or customer by name or number, material by code or name. Each contract carries its contractType (spot, term or null when not stated), its url, its incoterm (rule, incotermPlace, incotermVersion; null when not set) and, per material, the country of origin (originCountry code, originText as printed).',
   readOnly: true,
   input: z.object({
     side: directionSchema.optional().describe('purchase or sales'),
     open: z.boolean().optional().describe('true: only open contracts; false: only closed ones.'),
+    contractType: z
+      .enum(contractTypes)
+      .optional()
+      .describe(
+        'spot (one delivery, Hedgile makes its call-off) or term (called off over time). Contracts with no type stated never match.'
+      ),
     number: z.string().trim().min(1).optional().describe('Part of a contract number or reference.'),
     partner: z
       .string()
@@ -56,6 +69,9 @@ export const listContractsTool = organisationTool({
     );
     if (input.open !== undefined) {
       contracts = contracts.filter((c) => (c.status === 'open') === input.open);
+    }
+    if (input.contractType) {
+      contracts = contracts.filter((c) => c.contractType === input.contractType);
     }
     const number = input.number;
     if (number) {
@@ -98,7 +114,7 @@ export const getContractTool = organisationTool({
   name: 'get_contract',
   title: 'One contract in full',
   description:
-    'One contract with its items (quality, pricing conditions), charges, other pricing conditions (lump sums for the whole contract: description, direction deduct|add, amount, currency), call-offs, deliveries, lots, inspection lots, analyses, certificates, the active quality of each lot (final FA, else PA, else TA; null when no analysis is known), invoices and pricing lines. Pass the contract id or its number (e.g. PC000001 or P118317).',
+    'One contract with its delivery terms (contract.incoterm rule, incotermPlace, incotermVersion), its items (country of origin as originCountry ISO code and originText as printed, quality, pricing conditions), charges, other pricing conditions (lump sums for the whole contract: description, direction deduct|add, amount, currency), the impurity penalty schedule in `contract.penalties` (one row per element or element sum such as Pb+Zn: unit pct|ppm|g_per_dmt, freeLimit, step, ratePerStep, currency, rateBasis dmt|wmt, rejectionLimit, proRata, cap; an empty list when the contract has no penalty clause), call-offs, deliveries, lots, inspection lots, analyses, certificates, the active quality of each lot (final FA, else PA, else TA; null when no analysis is known), invoices and pricing lines. Pass the contract id or its number (e.g. PC000001 or P118317).',
   readOnly: true,
   input: z.object({
     contract: z.string().trim().min(1).describe('Contract id or number.'),

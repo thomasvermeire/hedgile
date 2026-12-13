@@ -22,9 +22,11 @@ import {
   metalsWithoutFinal,
   parseAnalysisLines,
   parseChargeLines,
+  parsePenaltyLines,
   parsePricingLines,
   type AnalysisDraftLine,
   type ChargeDraftLine,
+  type PenaltyDraftLine,
   type PricingDraftLine,
 } from './contract-draft';
 import type { ConfirmOptions } from './ConfirmDocumentFields';
@@ -47,6 +49,7 @@ export interface ContractParts {
   charges: ReactNode;
   pricing: ReactNode;
   analysis: ReactNode;
+  penalties: ReactNode;
 }
 
 type ErrorOf = (...keys: string[]) => string | undefined;
@@ -76,7 +79,19 @@ function useRows<T>(start: T[], blank: T) {
 }
 
 const blankCharge: ChargeDraftLine = { name: '', unitCost: '', unitBasis: 'WMT', currency: '' };
-const blankAnalysis: AnalysisDraftLine = { element: '', min: '', max: '' };
+const blankPenalty: PenaltyDraftLine = {
+  elements: '',
+  unit: 'pct',
+  freeLimit: '',
+  step: '',
+  ratePerStep: '',
+  currency: '',
+  rateBasis: 'dmt',
+  rejectionLimit: '',
+  proRata: 'false',
+  cap: '',
+};
+const blankAnalysis: AnalysisDraftLine = { element: '', min: '', max: '', value: '' };
 
 interface PricingRow extends PricingDraftLine {
   /** The metal reference id the line was matched to (or the user chose). */
@@ -123,7 +138,9 @@ export function ContractFields({
   const readCharges = parseChargeLines(fields.charges?.value);
   const readPricing = parsePricingLines(fields.pricingLines?.value);
   const readAnalysis = parseAnalysisLines(fields.contractualAnalysis?.value);
+  const readPenalties = parsePenaltyLines(fields.penalties?.value);
   const charges = useRows<ChargeDraftLine>(readCharges.lines, blankCharge);
+  const penalties = useRows<PenaltyDraftLine>(readPenalties.lines, blankPenalty);
   const analysis = useRows<AnalysisDraftLine>(readAnalysis.lines, blankAnalysis);
   const pricing = useRows<PricingRow>(
     readPricing.lines.length > 0
@@ -141,6 +158,7 @@ export function ContractFields({
   );
   const unreadable = [
     ...readCharges.unreadable,
+    ...readPenalties.unreadable,
     ...readPricing.unreadable,
     ...readAnalysis.unreadable,
   ];
@@ -386,6 +404,44 @@ export function ContractFields({
       </button>
     </>
   );
+  const penaltiesBlock = (
+    <>
+      <p className="muted">
+        Nothing is charged up to the free limit, then the rate for every step above it, in the
+        contract currency. Leave the rows out when the contract has no penalty clause.
+      </p>
+      {penalties.rows.map(({ key, line }, n) => (
+        <Row key={key}>
+          {(
+            [
+              ['elements', 'Penalty element'],
+              ['unit', 'Penalty unit (pct, ppm or g_per_dmt)'],
+              ['freeLimit', 'Free limit'],
+              ['step', 'Step'],
+              ['ratePerStep', 'Rate per step'],
+              ['currency', 'Penalty currency'],
+              ['rateBasis', 'Rate basis (dmt or wmt)'],
+              ['rejectionLimit', 'Rejection limit'],
+              ['proRata', 'Pro rata (true or false)'],
+              ['cap', 'Penalty cap'],
+            ] as const
+          ).map(([field, label]) => (
+            <Field
+              key={field}
+              label={label}
+              name={`penalty.${n}.${field}`}
+              defaultValue={line[field]}
+              error={error(`penalties.${n}.${field}`)}
+            />
+          ))}
+          <RemoveButton label={`Remove penalty ${n + 1}`} onClick={() => penalties.remove(key)} />
+        </Row>
+      ))}
+      <button type="button" className="button" onClick={penalties.add}>
+        Add penalty
+      </button>
+    </>
+  );
   const pricingBlock = (
     <>
       {fields.priceBasis?.value && (
@@ -499,6 +555,12 @@ export function ContractFields({
             defaultValue={line.max}
             error={error(`analysis.${n}.max`)}
           />
+          <Field
+            label="Value %"
+            name={`analysis.${n}.value`}
+            defaultValue={line.value}
+            error={error(`analysis.${n}.value`)}
+          />
           <RemoveButton
             label={`Remove analysis line ${n + 1}`}
             onClick={() => analysis.remove(key)}
@@ -527,6 +589,7 @@ export function ContractFields({
     charges: chargesBlock,
     pricing: pricingBlock,
     analysis: analysisBlock,
+    penalties: penaltiesBlock,
   };
   if (render) return <>{render(parts)}</>;
   return (
@@ -552,6 +615,8 @@ export function ContractFields({
       {parts.pricing}
       <h3>Contractual analysis</h3>
       {parts.analysis}
+      <h3>Impurity penalties</h3>
+      {parts.penalties}
     </>
   );
 }

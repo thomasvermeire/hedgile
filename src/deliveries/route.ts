@@ -125,6 +125,8 @@ export async function callOffsAction({ request, params }: ActionFunctionArgs) {
     itemId,
     quantity: text(form, 'quantity'),
     unit: text(form, 'unit'),
+    quantityBasis: text(form, 'quantityBasis'),
+    quantityBasisElement: text(form, 'quantityBasisElement'),
     callOffDate: text(form, 'callOffDate'),
     postingDate: text(form, 'postingDate'),
   });

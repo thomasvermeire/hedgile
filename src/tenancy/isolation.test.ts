@@ -3,6 +3,7 @@
  * read and write, tried from a second organisation against Hedgile's records.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { syncAutomaticCallOffs } from '../deliveries/auto-call-off.server';
 import { allTools } from '../mcp/tools/index';
 import { toolProbes } from '../mcp/tools/isolation-probes';
 import {
@@ -151,6 +152,7 @@ import {
   listContractItems,
   listContracts,
   listOtherConditions,
+  listPenalties,
   listPricingConditions,
   listPricingLines,
   recordContractEvent,
@@ -763,7 +765,7 @@ describe('AC6 organisation isolation', () => {
   });
 
   it('AC6 quality stages: another organisation sees and changes none of them', async () => {
-    expect(await listQualityStages(hedgile)).toHaveLength(8);
+    expect(await listQualityStages(hedgile)).toHaveLength(9);
     expect(await listQualityStages(other)).toEqual([]);
     expect(await activeQualityStages(other)).toEqual([]);
     expect(await getQualityStage(other, 'qs_ta')).toBeNull();
@@ -776,7 +778,7 @@ describe('AC6 organisation isolation', () => {
     // The same code is free in another organisation, and stays its own.
     await addQualityStage(other, newStageInput.parse({ code: 'TA', name: 'Their TA' }));
     expect((await listQualityStages(other)).map((s) => s.name)).toEqual(['Their TA']);
-    expect(await listQualityStages(hedgile)).toHaveLength(8);
+    expect(await listQualityStages(hedgile)).toHaveLength(9);
   });
   it('AC6 contracts: another organisation sees, changes and uses none of them', async () => {
     const id = await createContract(hedgile, sampleContract(), '2026-12-08');
@@ -819,6 +821,45 @@ describe('AC6 organisation isolation', () => {
     ]);
     expect(await getProvenance(other, 'contract', id, 'other:1')).toBeNull();
     expect((await getProvenance(hedgile, 'contract', id, 'other:1'))?.latest.value).toBe('2500');
+  });
+
+  it("impurity penalties: another organisation cannot read or write a contract's penalty schedule", async () => {
+    const row = {
+      elements: 'As',
+      unit: 'pct',
+      freeLimit: '0.20',
+      step: '0.10',
+      ratePerStep: '3.00',
+      rejectionLimit: '0.50',
+    };
+    const id = await createContract(hedgile, sampleContract({ penalties: [row] }), '2026-12-08');
+    expect(await listPenalties(hedgile, id)).toHaveLength(1);
+    expect(await listPenalties(other, id)).toEqual([]);
+    expect(
+      await updateContract(
+        other,
+        id,
+        sampleContract({ penalties: [{ ...row, ratePerStep: '99' }] })
+      )
+    ).toBe(false);
+    expect((await listPenalties(hedgile, id)).map((p) => [p.elements, p.ratePerStep])).toEqual([
+      ['As', '3'],
+    ]);
+    expect(await getProvenance(other, 'contract', id, 'penalty:1')).toBeNull();
+    expect((await getProvenance(hedgile, 'contract', id, 'penalty:1'))?.latest.value).toBe('3.00');
+  });
+
+  it('contract type: another organisation cannot make or see the automatic call-off of a spot contract', async () => {
+    const id = await createContract(
+      hedgile,
+      sampleContract({ contractType: 'spot' }),
+      '2026-12-08'
+    );
+    expect(await listCallOffs(hedgile, { contractId: id })).toHaveLength(1);
+    expect(await listCallOffs(other, { contractId: id })).toEqual([]);
+    await syncAutomaticCallOffs(other, id);
+    expect(await listCallOffs(hedgile, { contractId: id })).toHaveLength(1);
+    expect(await listCallOffs(other, {})).toEqual([]);
   });
 
   it('AC5 contract events: another organisation cannot record an event date on a contract', async () => {

@@ -83,7 +83,8 @@ function qualityRows(form: FormData) {
     'percentage',
     'minPct',
     'maxPct',
-  ]).filter((l) => l.percentage || l.minPct || l.maxPct);
+    'contractualPct',
+  ]).filter((l) => l.percentage || l.minPct || l.maxPct || l.contractualPct);
   return lines.length > 0 ? lines : undefined;
 }
 
@@ -100,6 +101,10 @@ export function contractBody(form: FormData, direction: Direction) {
     paymentDaysFinal: text(form, 'paymentDaysFinal'),
     freightReimbursementCap: text(form, 'freightReimbursementCap'),
     holdingTitleDate: text(form, 'holdingTitleDate'),
+    incoterm: text(form, 'incoterm'),
+    incotermPlace: text(form, 'incotermPlace'),
+    incotermVersion: text(form, 'incotermVersion'),
+    contractType: text(form, 'contractType'),
     startDate: text(form, 'startDate'),
     endDate: text(form, 'endDate'),
     currency: text(form, 'currency'),
@@ -122,6 +127,20 @@ export function contractBody(form: FormData, direction: Direction) {
     otherConditions: rows(form, 'other', ['description', 'direction', 'amount', 'currency']).filter(
       (o) => o.description || o.amount
     ),
+    // The impurity penalty schedule: a row is sent once it has an element, a free limit or a rate.
+    penalties: rows(form, 'penalty', [
+      'elements',
+      'unit',
+      'freeLimit',
+      'step',
+      'ratePerStep',
+      'currency',
+      'rateBasis',
+      'rejectionLimit',
+      'proRata',
+      'cap',
+      'itemLineNo',
+    ]).filter((p) => p.elements || p.freeLimit || p.ratePerStep),
     containerLimits: rows(form, 'limit', ['containerType', 'maxWmt']),
     items: [
       {
@@ -132,6 +151,8 @@ export function contractBody(form: FormData, direction: Direction) {
         toleranceOption: text(form, 'toleranceOption'),
         quantityBasis: text(form, 'quantityBasis'),
         quantityBasisElement: text(form, 'quantityBasisElement'),
+        originCountry: text(form, 'originCountry'),
+        originText: text(form, 'originText'),
         qualitySpec: text(form, 'qualitySpec'),
         quality: qualityRows(form),
         pricing: rows(form, 'pricing', [

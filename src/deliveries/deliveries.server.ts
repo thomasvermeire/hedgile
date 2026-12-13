@@ -19,7 +19,8 @@ import {
 } from '../units/decimal.js';
 import { getUnitSettings } from '../units/settings.server.js';
 import { convertWith } from '../units/units.js';
-import type { Direction } from '../contracts/contracts.js';
+import type { Direction, QualityLine, QuantityBasis } from '../contracts/contracts.js';
+import { conversionProblem, sameBasis, type BasisChoice } from './call-off-basis.js';
 import {
   callOffInput,
   deliveryInput,
@@ -50,11 +51,18 @@ interface Filter {
 
 const callOffSelect = `o.id, o.contract_id AS "contractId", c.number AS "contractNumber", c.direction,
   o.item_id AS "itemId", o.number, ${num('o.quantity', 'quantity')}, o.unit,
-  o.call_off_date AS "callOffDate", o.system_date AS "systemDate", o.posting_date AS "postingDate"`;
+  o.quantity_basis AS "quantityBasis", o.quantity_basis_element AS "quantityBasisElement",
+  o.call_off_date AS "callOffDate", o.automatic,
+  trim_scale(i.tolerance_pct)::text AS "tolerancePct", i.tolerance_option_holder AS "toleranceOption",
+  (o.automatic AND (o.quantity <> i.quantity OR o.unit <> i.unit
+     OR o.quantity_basis IS DISTINCT FROM i.quantity_basis
+     OR o.quantity_basis_element IS DISTINCT FROM i.quantity_basis_element)) AS "changeFlagged",
+  o.system_date AS "systemDate", o.posting_date AS "postingDate"`;
 
 export async function listCallOffs(tenant: Tenant, filter: Filter = {}): Promise<CallOff[]> {
   return tenant.db.query<CallOff>(
     `SELECT ${callOffSelect} FROM call_offs o JOIN contracts c ON c.id = o.contract_id
+             JOIN contract_items i ON i.id = o.item_id
       WHERE o.organisation_id = $1 AND ($2::text IS NULL OR o.contract_id = $2)
         AND ($3::text IS NULL OR c.direction = $3)
       ORDER BY c.number, o.number`,
@@ -65,6 +73,7 @@ export async function listCallOffs(tenant: Tenant, filter: Filter = {}): Promise
 export async function getCallOff(tenant: Tenant, id: string): Promise<CallOff | null> {
   return tenant.db.first<CallOff>(
     `SELECT ${callOffSelect} FROM call_offs o JOIN contracts c ON c.id = o.contract_id
+             JOIN contract_items i ON i.id = o.item_id
       WHERE o.organisation_id = $1 AND o.id = $2`,
     [tenant.organisationId, id]
   );
@@ -185,17 +194,55 @@ export async function createCallOff(
 ): Promise<string> {
   const input = callOffInput.parse(rawInput);
   const contract = await openContract(tenant, input.contractId, 'contractId');
-  const item = await tenant.db.first<{ id: string }>(
-    'SELECT id FROM contract_items WHERE organisation_id = $1 AND contract_id = $2 AND id = $3',
+  if (contract.contractType === 'spot') {
+    const auto = await tenant.db.query<{ number: string }>(
+      'SELECT number FROM call_offs WHERE organisation_id = $1 AND contract_id = $2 AND automatic ORDER BY number',
+      [tenant.organisationId, contract.id]
+    );
+    throw new DeliveryInputError(
+      'contractId',
+      auto.length > 0
+        ? `${contract.number} is a spot contract: Hedgile made its call-off automatically (${auto.map((a) => a.number).join(', ')}). Post the delivery under it.`
+        : `${contract.number} is a spot contract: Hedgile makes its call-off itself when the contract is saved, so a call-off cannot be added by hand.`
+    );
+  }
+  const item = await tenant.db.first<{
+    id: string;
+    quantityBasis: QuantityBasis | null;
+    quantityBasisElement: string | null;
+  }>(
+    `SELECT id, quantity_basis AS "quantityBasis", quantity_basis_element AS "quantityBasisElement"
+       FROM contract_items WHERE organisation_id = $1 AND contract_id = $2 AND id = $3`,
     [tenant.organisationId, contract.id, input.itemId]
   );
   if (!item) throw new DeliveryInputError('itemId', 'Choose an item of this contract');
+  const itemBasis: BasisChoice = { basis: item.quantityBasis, element: item.quantityBasisElement };
+  // No basis given: the item's. Another basis only when the item's quality can convert it.
+  const basis: BasisChoice = input.quantityBasis
+    ? { basis: input.quantityBasis, element: input.quantityBasisElement ?? null }
+    : itemBasis;
+  if (!sameBasis(basis, itemBasis)) {
+    const quality = await tenant.db.query<QualityLine>(
+      `SELECT element, trim_scale(percentage)::text AS percentage, basis
+         FROM contract_item_quality WHERE organisation_id = $1 AND item_id = $2`,
+      [tenant.organisationId, item.id]
+    );
+    const problem = conversionProblem(itemBasis, basis, quality);
+    if (problem) {
+      throw new DeliveryInputError(
+        basis.basis === 'contained_metal' && !input.quantityBasisElement
+          ? 'quantityBasisElement'
+          : 'quantityBasis',
+        problem
+      );
+    }
+  }
   const id = newId('co');
   await tenant.db.batch([
     sql(
       `INSERT INTO call_offs (id, organisation_id, contract_id, item_id, number, quantity, unit, call_off_date,
-                              posting_date, created_by)
-       SELECT $1, $2, $3, $4, $5 || '/' || lpad((COUNT(*) + 1)::text, 2, '0'), $6, $7, $8, $9, $10
+                              posting_date, created_by, quantity_basis, quantity_basis_element)
+       SELECT $1, $2, $3, $4, $5 || '/' || lpad((COUNT(*) + 1)::text, 2, '0'), $6, $7, $8, $9, $10, $11, $12
          FROM call_offs WHERE contract_id = $3`,
       id,
       tenant.organisationId,
@@ -206,7 +253,9 @@ export async function createCallOff(
       input.unit,
       input.callOffDate,
       postingDate,
-      tenant.userId
+      tenant.userId,
+      basis.basis,
+      basis.basis === 'contained_metal' ? basis.element : null
     ),
     provenanceStatement(tenant, {
       objectType: 'call_off',
@@ -222,7 +271,11 @@ export async function createCallOff(
       action: 'call_off.created',
       objectType: 'call_off',
       objectId: id,
-      details: { contractId: contract.id },
+      details: {
+        contractId: contract.id,
+        quantityBasis: basis.basis,
+        quantityBasisElement: basis.element,
+      },
     }),
   ]);
   return id;

@@ -26,6 +26,10 @@ export function savedStarts(c: ContractDetail): Record<string, string> {
     expectedDeliveryMonth: text(c.expectedDeliveryMonth),
     expectedShipmentMonth: text(c.expectedShipmentMonth),
     holdingTitleDate: text(c.holdingTitleDate),
+    incoterm: text(c.incoterm),
+    incotermPlace: text(c.incotermPlace),
+    incotermVersion: text(c.incotermVersion),
+    contractType: text(c.contractType),
     postingDate: c.postingDate,
     currency: c.currency,
     spotExchangeRate: c.spotExchangeRate || '1',
@@ -42,6 +46,8 @@ export function savedStarts(c: ContractDetail): Record<string, string> {
     quantityBasisElement: text(item?.quantityBasisElement),
     tolerancePct: item?.tolerancePct ?? '0',
     toleranceOption: text(item?.toleranceOption),
+    originCountry: text(item?.originCountry),
+    originText: text(item?.originText),
   };
 }
 
@@ -58,6 +64,7 @@ export function savedParts(c: ContractDetail): SavedParts {
         percentage: q.percentage,
         minPct: text(q.minPct),
         maxPct: text(q.maxPct),
+        contractualPct: text(q.contractualPct),
       })),
       containers: c.containerLimits.map((l) => ({
         containerType: l.containerType,
@@ -71,6 +78,20 @@ export function savedParts(c: ContractDetail): SavedParts {
       unitBasis: x.unitBasis,
       element: text(x.element),
       currency: x.currency,
+    })),
+    penalties: (c.penalties ?? []).map((p) => ({
+      lineNo: String(p.lineNo),
+      itemLineNo: p.itemLineNo === null ? '' : String(p.itemLineNo),
+      elements: p.elements,
+      unit: p.unit,
+      freeLimit: p.freeLimit,
+      step: p.step,
+      ratePerStep: p.ratePerStep,
+      currency: p.currency,
+      rateBasis: p.rateBasis,
+      rejectionLimit: p.rejectionLimit ?? '',
+      proRata: p.proRata ? 'true' : 'false',
+      cap: p.cap ?? '',
     })),
     otherConditions: (c.otherConditions ?? []).map((o) => ({
       lineNo: String(o.lineNo),
@@ -101,6 +122,7 @@ export function newParts(): SavedParts {
     item: { qualitySpec: '', quality: [], containers: [] },
     charges: [],
     otherConditions: [],
+    penalties: [],
   };
 }
 

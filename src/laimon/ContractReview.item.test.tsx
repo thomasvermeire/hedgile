@@ -139,7 +139,7 @@ describe('Contract review: the Item and quality tab', () => {
       within(rows[0]!)
         .getAllByRole('columnheader', { hidden: true })
         .map((h) => h.textContent)
-    ).toEqual(['Element', 'Typical %', 'Min %', 'Max %', '']);
+    ).toEqual(['Element', 'Typical %', 'Min %', 'Max %', 'Value %', '']);
     const sulphur = within(rows[2]!).getAllByRole('cell', { hidden: true });
     expect(sulphur.map((c) => c.textContent).slice(0, 4)).toEqual(['S', '—', '—', '6']);
     const nickel = within(rows[1]!).getAllByRole('cell', { hidden: true });
@@ -276,9 +276,9 @@ describe('Contract review: the Item and quality tab', () => {
       ],
     });
     expect(body.analysis).toEqual([
-      { element: 'Ni', min: '30', max: '40' },
-      { element: 'S', min: '', max: '6' },
-      { element: 'H2O', min: '', max: '50' },
+      { element: 'Ni', min: '30', max: '40', value: '' },
+      { element: 'S', min: '', max: '6', value: '' },
+      { element: 'H2O', min: '', max: '50', value: '' },
     ]);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
   });

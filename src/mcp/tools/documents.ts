@@ -14,6 +14,12 @@ import {
   UNREAD_KIND,
 } from '../../laimon/drafts.server.js';
 import { contractDraftProblems } from '../../laimon/contract-draft.js';
+import {
+  MONEY_FIELDS,
+  invoiceMoneyProblems,
+  normaliseMoneyValue,
+} from '../../laimon/invoice-draft-money.js';
+import { invoiceWeightProblems } from '../../laimon/invoice-draft-weights.js';
 import { listReadings } from '../../laimon/readings.server.js';
 import { DOCUMENT_RULES, documentExtractionKinds } from '../../laimon/kinds.server.js';
 import { referencesFromDraft } from '../../linking/draft-references.js';
@@ -208,6 +214,24 @@ export const createDocumentDraftTool = organisationTool({
         throw new ToolError(
           `fields: the contract fields cannot be read as written. Fix these and call again (formats are in list_document_kinds):\n${problems.join('\n')}`
         );
+      }
+    }
+    if (kind.id === 'provisional_invoice' || kind.id === 'final_invoice') {
+      const weightProblems = invoiceWeightProblems((name) => input.fields[name]?.value);
+      if (weightProblems.length > 0) {
+        throw new ToolError(
+          `fields: the weight fields cannot be read as written. Fix these and call again (formats are in list_document_kinds):\n${weightProblems.join('\n')}`
+        );
+      }
+      const problems = invoiceMoneyProblems((name) => input.fields[name]?.value);
+      if (problems.length > 0) {
+        throw new ToolError(
+          `fields: the invoice money lines cannot be read as written. Fix these and call again (formats are in list_document_kinds):\n${problems.join('\n')}`
+        );
+      }
+      for (const name of MONEY_FIELDS) {
+        const field = input.fields[name];
+        if (field?.value) field.value = normaliseMoneyValue(name, field.value);
       }
     }
     if (input.documentId) await requireOpenDocument(ctx.tenant, input.documentId);

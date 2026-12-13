@@ -3,6 +3,8 @@
  * the summary screen. Safe for the browser; the schemas Laimon fills are in
  * kinds.server.ts. Later modules add kinds (contracts, invoices, CoAs).
  */
+import { INVOICE_WEIGHT_FIELDS } from './invoice-draft-weights';
+
 export interface ExtractedField {
   value: string | null;
   /** 0-1: how sure Laimon is that the value is right. */
@@ -56,13 +58,17 @@ export const purchaseContractKindInfo: ExtractionKindInfo = {
     pricingPeriod: 'Pricing period',
     currency: 'Currency',
     paymentTerms: 'Payment terms',
-    incoterm: 'Incoterm and place',
+    incoterm: 'Incoterm rule (EXW, FCA, FAS, FOB, CFR, CIF, CPT, CIP, DAP, DPU or DDP)',
+    incotermPlace: 'Incoterm named place as printed (e.g. a port or city)',
+    incotermVersion: 'Incoterms version (2020 or 2010)',
+    originCountry: 'Country of origin as printed',
     deliveryPeriod: 'Delivery period',
     startDate: 'Start date (YYYY-MM-DD)',
     endDate: 'End date (YYYY-MM-DD, the latest date in the contract)',
     deliveryDate: 'Delivery date (YYYY-MM-DD)',
     expectedDeliveryMonth: 'Expected delivery month (YYYY-MM)',
     expectedShipmentMonth: 'Expected shipment month (YYYY-MM)',
+    contractType: 'Contract type (spot or term; empty when the contract does not make it clear)',
     quantityBasis: 'Quantity basis (wet_product, dry_product or contained_metal)',
     quantityBasisElement: 'Element of the contained metal (e.g. Ni)',
     tolerancePct: 'Quantity tolerance (%)',
@@ -75,7 +81,9 @@ export const purchaseContractKindInfo: ExtractionKindInfo = {
     pricingLines:
       'Pricing lines: reference | final or provisional | payable % | QP rule | n days | M+ | month or event, one per line',
     contractualAnalysis:
-      'Contractual analysis: element | min % | max %, one per line (H2O for moisture)',
+      'Contractual analysis: element | min % | max % | value %, one per line (H2O for moisture); the value is the figure the contract guarantees or calls typical, empty when it states none',
+    penalties:
+      'Impurity penalties: elements | unit (%, ppm or g/dmt) | free limit | step | rate per step | currency | rate basis (dmt or wmt) | rejection limit | pro rata (yes or no) | cap, one per line',
   },
 };
 
@@ -92,6 +100,35 @@ export const proformaInvoiceKindInfo: ExtractionKindInfo = {
     totalAmount: 'Total amount',
     advancePercent: 'Percentage due now',
     amountDue: 'Amount due',
+  },
+};
+
+export const provisionalInvoiceKindInfo: ExtractionKindInfo = {
+  id: 'provisional_invoice',
+  label: 'Provisional invoice (a document titled PROVISIONAL INVOICE)',
+  fields: {
+    invoiceNumber: 'Invoice number',
+    invoiceDate: 'Invoice date (YYYY-MM-DD)',
+    dueDate: 'Due date (YYYY-MM-DD)',
+    pricingMonth: 'Pricing month (YYYY-MM)',
+    seller: 'Seller name',
+    billTo: 'Bill to (the buyer)',
+    attention: 'Attention (the person the invoice is for)',
+    material: 'Product / material',
+    countryOfOrigin: 'Country of origin',
+    incoterm: 'Delivery terms: incoterm and place',
+    contractNumber: 'Contract number as printed',
+    contractNumberLabel: 'Label the contract number is printed under (e.g. SALES CONTRACT NO)',
+    currency: 'Currency',
+    paymentReference: 'Payment reference',
+    ...INVOICE_WEIGHT_FIELDS,
+    metalLines:
+      'Metal price lines: metal | price unit | unit price | payable % | payable amount, one per line',
+    chargeLines:
+      'Charge and penalty lines: name | unit basis | rate | amount (negative when deducted) | final when settled on the final invoice, one per line',
+    totalValue: 'Total value',
+    provisionalPct: 'Provisional % (the share invoiced now)',
+    provisionalAmountDue: 'Provisional amount due',
   },
 };
 
@@ -138,6 +175,14 @@ export const finalInvoiceKindInfo: ExtractionKindInfo = {
     currency: 'Currency',
     totalAmount: 'Total amount',
     amountDue: 'Amount due',
+    ...INVOICE_WEIGHT_FIELDS,
+    metalLines:
+      'Metal price lines: metal | price unit | unit price | payable % | payable amount, one per line',
+    chargeLines:
+      'Charge and penalty lines: name | unit basis | rate | amount (negative when deducted) | final when settled on the final invoice, one per line',
+    totalValue: 'Total value',
+    provisionalPct: 'Provisional % (the share invoiced now)',
+    provisionalAmountDue: 'Provisional amount due',
   },
 };
 
@@ -145,6 +190,7 @@ export const extractionKinds: Record<string, ExtractionKindInfo> = {
   [companyKindInfo.id]: companyKindInfo,
   [purchaseContractKindInfo.id]: purchaseContractKindInfo,
   [proformaInvoiceKindInfo.id]: proformaInvoiceKindInfo,
+  [provisionalInvoiceKindInfo.id]: provisionalInvoiceKindInfo,
   [certificateOfInspectionKindInfo.id]: certificateOfInspectionKindInfo,
   [certificateOfAnalysisKindInfo.id]: certificateOfAnalysisKindInfo,
   [finalInvoiceKindInfo.id]: finalInvoiceKindInfo,

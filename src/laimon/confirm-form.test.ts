@@ -34,9 +34,15 @@ describe('printed values as the form shows them', () => {
       startDate: '2018-11-18',
       endDate: '2019-04-30',
       deliveryDate: '2018-12-15',
+      contractType: '',
       expectedDeliveryMonth: '2018-12',
       expectedShipmentMonth: '',
       currency: 'USD',
+      incoterm: 'FOB',
+      incotermPlace: 'Port of Prony Bay, New Caledonia',
+      incotermVersion: '2020',
+      originCountry: 'NC',
+      originText: 'New Caledonia',
       quantity: '355',
       unit: 'mt',
       quantityBasis: 'contained_metal',
@@ -218,5 +224,17 @@ describe('server errors on rows land on the row the user typed in', () => {
         'items.0.pricing.0.payablePct': 'At most 100',
       })
     ).toEqual({ 'items.0.pricing.1.payablePct': 'At most 100' });
+  });
+
+  it('AC3 the contract type starts from what was read and is empty when the contract does not make it clear', () => {
+    const read = (value: string | null) =>
+      prefillFor('purchase_contract', {
+        ...fixtureResponse('purchase_contract'),
+        contractType: { value, confidence: 0.9, evidence: null },
+      }).contractType;
+    expect(read('spot')).toBe('spot');
+    expect(read(' Term ')).toBe('term');
+    expect(read(null)).toBe('');
+    expect(read('frame agreement')).toBe('');
   });
 });

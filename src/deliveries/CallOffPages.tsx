@@ -11,6 +11,8 @@ import { ListPage } from '../ui/ListPage';
 import { PostingDateField } from '../ui/PostingDateField';
 import { ProvenanceValue } from '../ui/ProvenanceValue';
 import { rowClassName } from '../ui/rows';
+import { quantityBasisLabels, quantityBases } from '../contracts/contracts';
+import { basisShort } from './call-off-basis';
 import type { CallOff } from './deliveries';
 import { callOffRules } from './list-view';
 import { Select, useErrors, useTestMode } from './ProcessPages';
@@ -41,6 +43,11 @@ export function CallOffsList({
           {o.quantity} {o.unit}
         </ProvenanceValue>
       ),
+    },
+    {
+      key: 'basis',
+      header: 'Basis',
+      render: (o) => basisShort({ basis: o.quantityBasis, element: o.quantityBasisElement }),
     },
     {
       key: 'date',
@@ -127,6 +134,22 @@ export function CallOffForm({
         name="unit"
         defaultValue="mt"
         options={units.map((u) => ({ value: u, label: u }))}
+      />
+      <Select
+        label="Quantity basis"
+        name="quantityBasis"
+        error={errors.quantityBasis}
+        defaultValue=""
+        options={[
+          { value: '', label: 'Same as the item' },
+          ...quantityBases.map((b) => ({ value: b, label: quantityBasisLabels[b] })),
+        ]}
+      />
+      <Field
+        label="Basis element (contained metal)"
+        name="quantityBasisElement"
+        error={errors.quantityBasisElement}
+        placeholder="e.g. Ni"
       />
       <Field
         label="Call-off date"

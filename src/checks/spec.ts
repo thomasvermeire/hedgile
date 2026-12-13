@@ -88,7 +88,7 @@ export interface LotSpecCheck {
   deliveryNumber: string;
   /** Where the compared quality comes from: the stage code, or "none". */
   stageCode: string | null;
-  source: 'analysis' | 'typical' | 'none';
+  source: 'analysis' | 'contractual' | 'typical' | 'none';
   lines: SpecLine[];
   /** True when no line is outside its limits. */
   withinSpec: boolean;

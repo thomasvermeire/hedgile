@@ -451,7 +451,9 @@ export async function proposeLinks(tenant: Tenant, refs: LinkReferences): Promis
     const resolved = await resolveDelivery(
       ctx,
       contract,
-      refs.kind !== 'final_invoice' && refs.kind !== 'proforma_invoice'
+      refs.kind !== 'final_invoice' &&
+        refs.kind !== 'proforma_invoice' &&
+        refs.kind !== 'provisional_invoice'
     );
     if (resolved && 'asking' in resolved) return resolved;
     delivery = resolved;

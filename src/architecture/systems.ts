@@ -101,7 +101,12 @@ export const groups: EntityGroup[] = [
     id: 'hedging',
     label: 'Pricing and hedging lines',
     master: 'hedgile',
-    tables: ['pricing_lines', 'metal_hedging_lines', 'contract_other_conditions'],
+    tables: [
+      'pricing_lines',
+      'metal_hedging_lines',
+      'contract_other_conditions',
+      'contract_penalties',
+    ],
   },
   {
     id: 'valuation',

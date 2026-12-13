@@ -75,7 +75,11 @@ export const contractSources: Record<string, readonly string[]> = {
   deliveryDate: ['deliveryDate', 'deliveryPeriod'],
   expectedDeliveryMonth: ['expectedDeliveryMonth'],
   expectedShipmentMonth: ['expectedShipmentMonth'],
+  contractType: ['contractType'],
   currency: ['currency'],
+  incoterm: ['incoterm'],
+  incotermPlace: ['incotermPlace'],
+  originCountry: ['originCountry'],
   provisionalPct: ['provisionalPct'],
   paymentDaysProvisional: ['paymentDaysProvisional'],
   paymentDaysFinal: ['paymentDaysFinal'],
@@ -89,6 +93,7 @@ export const contractSources: Record<string, readonly string[]> = {
   charges: ['charges'],
   pricing: ['pricingLines', 'priceBasis'],
   analysis: ['contractualAnalysis'],
+  penalties: ['penalties'],
 };
 
 /** The draft field (name and reading) a form field or block starts from; the first candidate when none has a value. */
@@ -162,7 +167,13 @@ export const cardDefs: Record<string, CardDef> = {
   },
   'card:terms': {
     label: 'Commercial terms',
-    names: ['currency', 'provisionalPct', 'paymentDaysProvisional', 'paymentDaysFinal'],
+    names: [
+      'contractType',
+      'currency',
+      'provisionalPct',
+      'paymentDaysProvisional',
+      'paymentDaysFinal',
+    ],
     // the payment terms clause is only in the Source panel, never on the page
     printed: ['paymentTerms'],
   },
@@ -180,6 +191,7 @@ export const cardDefs: Record<string, CardDef> = {
   },
   'card:quality': { label: 'Contractual analysis', names: ['analysis'] },
   'card:charges': { label: 'Charges', names: ['charges'] },
+  'card:penalties': { label: 'Impurity penalties', names: ['penalties'] },
   // Laimon is not asked to read fixed costs or freight, so this pill says "Not in PDF"
   'card:costs': { label: 'Fixed costs and other pricing conditions', names: [] },
 };

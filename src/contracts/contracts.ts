@@ -2,6 +2,13 @@
 import { z } from 'zod';
 import { analysisBases, type AnalysisBasis } from '../master-data/materials.js';
 import { isCurrencyCode } from '../currencies/currencies.js';
+import { isCountryCode } from '../ui/countries.js';
+import {
+  incotermRules,
+  incotermVersions,
+  type IncotermRule,
+  type IncotermVersion,
+} from './incoterms.js';
 import { isIsoDate } from '../posting/dates.js';
 import {
   chargeBases,
@@ -11,6 +18,7 @@ import {
 } from './charges.js';
 import { decimalString } from '../units/decimal.js';
 import type { OtherCondition } from './other-conditions.js';
+import { normaliseElements, penaltyRateBases, penaltyUnits, type Penalty } from './penalties.js';
 import { unitSchema, type Unit } from '../units/units.js';
 import { moistureBasisProblem } from '../quality/contractual.js';
 
@@ -198,6 +206,8 @@ export const qualityLineInput = z
     /** The contract's limits for the element (either may be left out): the item's Contractual analysis. */
     minPct: optionalPercentage,
     maxPct: optionalPercentage,
+    /** The figure the contract states for the element (guaranteed or typical); the Contractual stage value. */
+    contractualPct: optionalPercentage,
   })
   .refine((q) => q.minPct === null || q.maxPct === null || Number(q.minPct) <= Number(q.maxPct), {
     path: ['maxPct'],
@@ -225,7 +235,23 @@ export const toleranceHolderLabels: Record<ToleranceHolder, string> = {
   seller: 'Seller',
 };
 
+export const contractTypes = ['spot', 'term'] as const;
+export type ContractType = (typeof contractTypes)[number];
+export const contractTypeLabels: Record<ContractType, string> = { spot: 'Spot', term: 'Term' };
+
 const emptyToNull = (v: unknown) => (v === '' ? null : v);
+const rulesText = incotermRules.join(', ');
+
+/** The quantity basis and its element as typed (shared by contract items and call-offs); empty is not set. */
+export const quantityBasisField = z.preprocess(emptyToNull, z.enum(quantityBases).nullish());
+export const quantityBasisElementField = z.preprocess(
+  emptyToNull,
+  z
+    .string()
+    .trim()
+    .regex(/^[A-Z][a-z]?$/, 'Enter an element symbol such as Ni')
+    .nullish()
+);
 
 export const contractItemInput = z
   .object({
@@ -236,16 +262,18 @@ export const contractItemInput = z
     /** Who may use the tolerance; empty is not set. */
     toleranceOption: z.preprocess(emptyToNull, z.enum(toleranceHolders).nullish()),
     /** What the quantity is stated in; empty is not set. */
-    quantityBasis: z.preprocess(emptyToNull, z.enum(quantityBases).nullish()),
+    quantityBasis: quantityBasisField,
     /** The element when the basis is contained metal (e.g. Ni). */
-    quantityBasisElement: z.preprocess(
-      emptyToNull,
+    quantityBasisElement: quantityBasisElementField,
+    /** Country of origin: ISO 3166 alpha-2 code and the text as printed; empty is not set. */
+    originCountry: z.preprocess(
+      (v) => (typeof v === 'string' ? (v.trim() === '' ? null : v.trim().toUpperCase()) : v),
       z
         .string()
-        .trim()
-        .regex(/^[A-Z][a-z]?$/, 'Enter an element symbol such as Ni')
+        .refine(isCountryCode, 'Choose a country from the list (ISO 3166 code, e.g. NC)')
         .nullish()
     ),
+    originText: optionalText,
     qualitySpec: optionalText,
     /** Left out: the material's typical analysis. An empty list: no quality lines. */
     quality: z.array(qualityLineInput).max(40).optional(),
@@ -314,6 +342,75 @@ export const otherConditionInput = z.object({
     .transform((v) => (v ? v : null)),
 });
 
+const penaltyNumber = (what: string) =>
+  decimalString
+    .refine((v) => !v.startsWith('-'), `${what} cannot be negative`)
+    .refine((v) => /^\d+(\.\d{1,5})?$/.test(v), `${what}: at most 5 decimals`);
+
+/** A form sends the pro rata flag as text. */
+const flag = z
+  .union([z.boolean(), z.enum(['true', 'false', 'on', 'yes', 'no', ''])])
+  .optional()
+  .transform((v) => v === true || v === 'true' || v === 'on' || v === 'yes');
+
+/**
+ * One row of the impurity penalty schedule: an element (or a sum such as Pb+Zn) with its free limit,
+ * the step and the rate per step above it, an optional rejection limit and cap. The currency defaults
+ * to the contract currency and must be that currency. `itemLineNo` ties the row to one item; empty
+ * means the whole contract.
+ */
+export const penaltyInput = z
+  .object({
+    itemLineNo: z
+      .union([z.number().int().min(1), z.string().trim().regex(/^\d+$/), z.literal(''), z.null()])
+      .optional()
+      .transform((v) => (v === '' || v === null || v === undefined ? null : Number(v))),
+    elements: z
+      .string()
+      .trim()
+      .transform((v, ctx) => {
+        const n = normaliseElements(v);
+        if (!n) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'Enter an element symbol such as As, or a sum such as Pb+Zn',
+          });
+          return z.NEVER;
+        }
+        return n;
+      }),
+    unit: z.enum(penaltyUnits, { error: 'Choose %, ppm or g/dmt' }),
+    freeLimit: penaltyNumber('The free limit'),
+    step: penaltyNumber('The step').refine((v) => /[1-9]/.test(v), 'The step must be above 0'),
+    ratePerStep: penaltyNumber('The rate'),
+    currency: z
+      .union([z.string().trim().toUpperCase(), z.literal(''), z.null()])
+      .optional()
+      .transform((v) => (v ? v : null)),
+    rateBasis: z
+      .enum(penaltyRateBases, { error: 'Choose per dmt or per wmt' })
+      .optional()
+      .default('dmt'),
+    rejectionLimit: z
+      .union([penaltyNumber('The rejection limit'), z.literal(''), z.null()])
+      .optional()
+      .transform((v) => (v ? v : null)),
+    proRata: flag,
+    cap: z
+      .union([penaltyNumber('The cap'), z.literal(''), z.null()])
+      .optional()
+      .transform((v) => (v ? v : null)),
+  })
+  .superRefine((p, ctx) => {
+    if (p.rejectionLimit !== null && Number(p.rejectionLimit) <= Number(p.freeLimit)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['rejectionLimit'],
+        message: 'The rejection limit must be above the free limit',
+      });
+    }
+  });
+
 export const containerLimitInput = z.object({
   containerType: z.string().trim().min(1).max(40),
   maxWmt: positive,
@@ -347,6 +444,20 @@ export const contractInput = z
     freightReimbursementCap: optionalNonNegative,
     /** The date of the holding title certificate (an event a QP month can follow). */
     holdingTitleDate: optionalDate,
+    /** Delivery terms: one of the Incoterms rules, the named place as printed, the version (2020 unless 2010). */
+    incoterm: z.preprocess(
+      (v) => (typeof v === 'string' ? (v.trim() === '' ? null : v.trim().toUpperCase()) : v),
+      z.enum(incotermRules, { error: `Choose an Incoterms 2020 rule: ${rulesText}` }).nullish()
+    ),
+    incotermPlace: optionalText,
+    incotermVersion: z.preprocess(
+      emptyToNull,
+      z.enum(incotermVersions, { error: 'The Incoterms version is 2020 or 2010' }).nullish()
+    ),
+    /** Spot (one delivery; Hedgile makes its call-off) or term; empty is not stated. */
+    contractType: z
+      .preprocess(emptyToNull, z.enum(contractTypes).nullish())
+      .transform((v) => v ?? null),
     provisionalPct: percentage.optional().default('90'),
     spotExchangeRate: positive.optional().default('1'),
     deliveryDate: z
@@ -361,10 +472,18 @@ export const contractInput = z
     freightReimbursement: optionalNonNegative,
     charges: z.array(chargeInput).max(20).default([]),
     otherConditions: z.array(otherConditionInput).max(20).default([]),
+    penalties: z.array(penaltyInput).max(20).default([]),
     containerLimits: z.array(containerLimitInput).max(20).default([]),
     items: z.array(contractItemInput).min(1, 'A contract needs at least one item').max(50),
   })
   .superRefine((c, ctx) => {
+    if (!c.incoterm && c.incotermPlace) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['incoterm'],
+        message: 'Choose the Incoterms rule the named place belongs to',
+      });
+    }
     if (isIsoDate(c.startDate) && isIsoDate(c.endDate) && c.endDate < c.startDate) {
       ctx.addIssue({
         code: 'custom',
@@ -408,6 +527,32 @@ export const contractInput = z
         });
       }
     });
+    c.penalties.forEach((penalty, i) => {
+      if (penalty.currency && c.currency && penalty.currency !== c.currency.toUpperCase()) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['penalties', i, 'currency'],
+          message: `Penalties are in the contract currency (${c.currency.toUpperCase()}) until exchange rates exist`,
+        });
+      }
+      if (penalty.itemLineNo !== null && penalty.itemLineNo > c.items.length) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['penalties', i, 'itemLineNo'],
+          message: 'The contract has no such item',
+        });
+      }
+    });
+    const scopes = c.penalties.map((x) => `${x.itemLineNo ?? 0}:${x.elements}`);
+    scopes.forEach((scope, i) => {
+      if (scopes.indexOf(scope) !== i) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['penalties', i, 'elements'],
+          message: 'Each element (or sum) once',
+        });
+      }
+    });
     if (dup(c.containerLimits.map((x) => x.containerType))) {
       ctx.addIssue({
         code: 'custom',
@@ -435,6 +580,8 @@ export interface QualityLine {
   /** The contract's limits (null: none); absent on a typical analysis. */
   minPct?: string | null;
   maxPct?: string | null;
+  /** The figure the contract states (null: none, the cautious bound stands in). */
+  contractualPct?: string | null;
 }
 
 export interface PricingCondition extends QpTerms {
@@ -460,6 +607,9 @@ export interface ContractItem {
   unit: Unit;
   tolerancePct: string;
   toleranceOption: ToleranceHolder | null;
+  /** ISO 3166 alpha-2 code and the text as printed; null on a contract saved before migration 0030. */
+  originCountry?: string | null;
+  originText?: string | null;
   quantityBasis: QuantityBasis | null;
   quantityBasisElement: string | null;
   qualitySpec: string | null;
@@ -501,6 +651,12 @@ export interface ContractSummary {
   externalNumber: string | null;
   counterpartyReference: string | null;
   ourReference: string | null;
+  /** Delivery terms (migration 0030); null when not set. */
+  incoterm?: IncotermRule | null;
+  incotermPlace?: string | null;
+  incotermVersion?: IncotermVersion | null;
+  /** Spot or term; null on a contract saved before the type existed. */
+  contractType?: ContractType | null;
 }
 
 /** A row of the contracts list: the summary and the materials of the contract's items (for the filter). */
@@ -523,6 +679,8 @@ export interface ContractDetail extends ContractSummary {
   charges: Charge[];
   /** Lump sums for the whole contract (see other-conditions.ts); none on a contract saved before them. */
   otherConditions?: OtherCondition[];
+  /** The impurity penalty schedule; empty when the contract has none (optional for older callers). */
+  penalties?: Penalty[];
   containerLimits: ContainerLimit[];
   items: ContractItem[];
 }

@@ -45,6 +45,8 @@ export const callOffs: CallOff[] = [
     number: 'PC000001/01',
     quantity: '100',
     unit: 'mt',
+    quantityBasis: null,
+    quantityBasisElement: null,
     callOffDate: '2026-11-01',
     systemDate: '2026-11-01T09:00:00Z',
     postingDate: '2026-11-01',

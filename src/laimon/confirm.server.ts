@@ -3,7 +3,7 @@
  * checked (never from Laimon's draft alone), the PDF is attached to it and the confirmation is recorded in
  * the audit trail with what Laimon read, what the user changed and where the document was linked.
  *   purchase_contract                              -> contract
- *   proforma_invoice / final_invoice               -> provisional / final invoice
+ *   proforma_invoice / provisional_invoice / final_invoice -> provisional / final invoice
  *   certificate_of_inspection / _of_analysis       -> inspection lot, analyses, certificates
  * The partner of a contract comes from `matchPartner` (the user confirms or creates it first).
  */
@@ -170,7 +170,7 @@ async function qualityWithLimits(tenant: Tenant, materialId: unknown, analysis: 
     typeof materialId === 'string'
       ? ((await defaultQualityFromTypicalAnalysis(tenant, materialId))?.lines ?? [])
       : [];
-  const limits = new Map<string, { min: string; max: string }>();
+  const limits = new Map<string, { min: string; max: string; value: string }>();
   for (const row of analysis as Record<string, unknown>[]) {
     const element = typeof row.element === 'string' ? elementSymbol(row.element) : '';
     if (!element) continue;
@@ -183,14 +183,20 @@ async function qualityWithLimits(tenant: Tenant, materialId: unknown, analysis: 
     limits.set(element, {
       min: typeof row.min === 'string' ? row.min : '',
       max: typeof row.max === 'string' ? row.max : '',
+      value: typeof row.value === 'string' ? row.value : '',
     });
   }
   const lines = typical.map((line) => {
     const limit = limits.get(line.element);
     limits.delete(line.element);
     return limit
-      ? { ...line, minPct: limit.min || null, maxPct: limit.max || null }
-      : { ...line, minPct: null, maxPct: null };
+      ? {
+          ...line,
+          minPct: limit.min || null,
+          maxPct: limit.max || null,
+          contractualPct: limit.value || null,
+        }
+      : { ...line, minPct: null, maxPct: null, contractualPct: null };
   });
   // An element with limits but no typical value: its typical value is not known, the nearer limit stands in
   for (const [element, limit] of limits) {
@@ -200,6 +206,7 @@ async function qualityWithLimits(tenant: Tenant, materialId: unknown, analysis: 
       basis: element === 'H2O' ? 'NWW' : 'NDW',
       minPct: limit.min || null,
       maxPct: limit.max || null,
+      contractualPct: limit.value || null,
     });
   }
   return lines;
@@ -222,7 +229,7 @@ export function confirmContractDraft(
     const vendor = draft.fields.vendor?.value;
     const match = vendor ? await matchPartner(tenant, 'vendor', { name: vendor }) : null;
     const read = (name: string): string | null => draft.fields[name]?.value?.trim() || null;
-    const { analysis, charges, ...rest } = entered;
+    const { analysis, charges, penalties, ...rest } = entered;
     const currency = typeof rest.currency === 'string' ? rest.currency.toUpperCase() : '';
     const items = Array.isArray(rest.items) ? rest.items : [];
     const first = (items[0] ?? {}) as Record<string, unknown>;
@@ -236,6 +243,7 @@ export function confirmContractDraft(
         read('theirReference') ??
         (read('ourReference') ? null : read('contractNumber')),
       charges: chargesToContract(charges, currency),
+      ...(Array.isArray(penalties) ? { penalties } : {}),
       items: [
         {
           ...first,
@@ -261,8 +269,11 @@ export function confirmContractDraft(
           startDate: 'startDate',
           endDate: 'endDate',
           deliveryDate: 'deliveryDate',
+          contractType: 'contractType',
           expectedDeliveryMonth: 'expectedDeliveryMonth',
           expectedShipmentMonth: 'expectedShipmentMonth',
+          incoterm: 'incoterm',
+          incotermPlace: 'incotermPlace',
           provisionalPct: 'provisionalPct',
           paymentDaysProvisional: 'paymentDaysProvisional',
           paymentDaysFinal: 'paymentDaysFinal',
@@ -286,7 +297,7 @@ const sameAmount = (a: string | null | undefined, b: string): boolean => {
 };
 
 /**
- * A proforma or final invoice. The user checked the link Laimon proposed and entered the metal lines;
+ * A proforma, provisional or final invoice (the first two make a provisional invoice). The user checked the link Laimon proposed and entered the metal lines;
  * the invoice is computed by the invoice module. What Laimon read of the totals is compared with it.
  */
 export function confirmInvoiceDraft(
@@ -295,56 +306,62 @@ export function confirmInvoiceDraft(
   rawInput: unknown,
   postingDate: string
 ) {
-  return confirmWith(tenant, draftId, ['proforma_invoice', 'final_invoice'], async (draft) => {
-    const final = draft.kind === 'final_invoice';
-    const entered = body.parse(rawInput);
-    const input = invoiceInput.parse({
-      ...entered,
-      kind: final ? 'final' : 'provisional',
-      externalNumber: entered.externalNumber ?? draft.fields.invoiceNumber?.value ?? null,
-    });
-    const refs = referencesFromDraft(draft.kind, draft.fields);
-    const proposal = refs ? await proposeLinks(tenant, refs) : null;
-    const id = await createInvoice(tenant, input, postingDate);
-    const invoice = await getInvoice(tenant, id);
-    const proposedContract = proposal?.status === 'proposed' ? proposal.contract.id : null;
-    const proposedDelivery =
-      proposal?.status === 'proposed' ? (proposal.delivery?.id ?? null) : null;
-    const proposedSettles = proposal?.status === 'proposed' ? (proposal.settles?.id ?? null) : null;
-    return {
-      confirmed: {
-        objectType: 'invoice',
-        objectId: id,
-        contractId: invoice?.contractId ?? input.contractId,
-        created: [{ objectType: 'invoice', objectId: id }],
-      },
-      details: {
-        changedFields: changedFields(draft, input, { externalNumber: 'invoiceNumber' }),
-        link: {
-          laimon: {
-            status: proposal?.status ?? null,
-            contractId: proposedContract,
-            deliveryId: proposedDelivery,
-            settlesInvoiceId: proposedSettles,
-            reasons: proposal?.reasons ?? [],
-          },
-          confirmed: {
-            contractId: invoice?.contractId ?? input.contractId,
-            deliveryId: invoice?.deliveryId ?? null,
-            settlesInvoiceId: invoice?.settlesInvoiceId ?? null,
-          },
-          agreed:
-            proposedContract === invoice?.contractId &&
-            proposedDelivery === (invoice?.deliveryId ?? null) &&
-            (!final || proposedSettles === (invoice?.settlesInvoiceId ?? null)),
+  return confirmWith(
+    tenant,
+    draftId,
+    ['proforma_invoice', 'provisional_invoice', 'final_invoice'],
+    async (draft) => {
+      const final = draft.kind === 'final_invoice';
+      const entered = body.parse(rawInput);
+      const input = invoiceInput.parse({
+        ...entered,
+        kind: final ? 'final' : 'provisional',
+        externalNumber: entered.externalNumber ?? draft.fields.invoiceNumber?.value ?? null,
+      });
+      const refs = referencesFromDraft(draft.kind, draft.fields);
+      const proposal = refs ? await proposeLinks(tenant, refs) : null;
+      const id = await createInvoice(tenant, input, postingDate);
+      const invoice = await getInvoice(tenant, id);
+      const proposedContract = proposal?.status === 'proposed' ? proposal.contract.id : null;
+      const proposedDelivery =
+        proposal?.status === 'proposed' ? (proposal.delivery?.id ?? null) : null;
+      const proposedSettles =
+        proposal?.status === 'proposed' ? (proposal.settles?.id ?? null) : null;
+      return {
+        confirmed: {
+          objectType: 'invoice',
+          objectId: id,
+          contractId: invoice?.contractId ?? input.contractId,
+          created: [{ objectType: 'invoice', objectId: id }],
         },
-        matchesDocument: {
-          total: sameAmount(draft.fields.totalAmount?.value, invoice?.total ?? ''),
-          amountDue: sameAmount(draft.fields.amountDue?.value, invoice?.amountDue ?? ''),
+        details: {
+          changedFields: changedFields(draft, input, { externalNumber: 'invoiceNumber' }),
+          link: {
+            laimon: {
+              status: proposal?.status ?? null,
+              contractId: proposedContract,
+              deliveryId: proposedDelivery,
+              settlesInvoiceId: proposedSettles,
+              reasons: proposal?.reasons ?? [],
+            },
+            confirmed: {
+              contractId: invoice?.contractId ?? input.contractId,
+              deliveryId: invoice?.deliveryId ?? null,
+              settlesInvoiceId: invoice?.settlesInvoiceId ?? null,
+            },
+            agreed:
+              proposedContract === invoice?.contractId &&
+              proposedDelivery === (invoice?.deliveryId ?? null) &&
+              (!final || proposedSettles === (invoice?.settlesInvoiceId ?? null)),
+          },
+          matchesDocument: {
+            total: sameAmount(draft.fields.totalAmount?.value, invoice?.total ?? ''),
+            amountDue: sameAmount(draft.fields.amountDue?.value, invoice?.amountDue ?? ''),
+          },
         },
-      },
-    };
-  });
+      };
+    }
+  );
 }
 
 /** A certificate of inspection or of analysis against the delivery the user confirmed. */

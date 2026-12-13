@@ -3,7 +3,12 @@ import { z } from 'zod';
 import { isIsoDate } from '../posting/dates.js';
 import { decimalString } from '../units/decimal.js';
 import { unitSchema, type Unit } from '../units/units.js';
-import type { Direction } from '../contracts/contracts.js';
+import {
+  quantityBasisElementField,
+  quantityBasisField,
+  type Direction,
+  type QuantityBasis,
+} from '../contracts/contracts.js';
 
 const positive = decimalString.refine((v) => Number(v) > 0, { message: 'Enter a number above 0' });
 const isoDate = z.string().trim().refine(isIsoDate, 'Enter a valid date (YYYY-MM-DD)');
@@ -12,13 +17,33 @@ const optionalId = z
   .optional()
   .transform((v) => (v ? v : null));
 
-export const callOffInput = z.object({
-  contractId: z.string().trim().min(1, 'Choose a contract'),
-  itemId: z.string().trim().min(1, 'Choose a contract item'),
-  quantity: positive,
-  unit: unitSchema,
-  callOffDate: isoDate,
-});
+export const callOffInput = z
+  .object({
+    contractId: z.string().trim().min(1, 'Choose a contract'),
+    itemId: z.string().trim().min(1, 'Choose a contract item'),
+    quantity: positive,
+    unit: unitSchema,
+    callOffDate: isoDate,
+    /** Left out: the item's basis. Another basis is checked by `conversionProblem` on the server. */
+    quantityBasis: quantityBasisField,
+    quantityBasisElement: quantityBasisElementField,
+  })
+  .superRefine((c, ctx) => {
+    if (c.quantityBasis === 'contained_metal' && !c.quantityBasisElement) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['quantityBasisElement'],
+        message: 'Enter the element of the contained metal',
+      });
+    }
+    if (c.quantityBasis !== 'contained_metal' && c.quantityBasisElement) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['quantityBasisElement'],
+        message: 'An element belongs to the basis Contained metal only',
+      });
+    }
+  });
 export type CallOffInput = z.input<typeof callOffInput>;
 
 export const deliveryInput = z.object({
@@ -81,7 +106,17 @@ export interface CallOff {
   number: string;
   quantity: string;
   unit: Unit;
+  /** What the quantity is stated in; null when not stated (item without a basis). */
+  quantityBasis: QuantityBasis | null;
+  quantityBasisElement: string | null;
   callOffDate: string;
+  /** Made and kept in step by Hedgile for an item of a spot contract (auto-call-off.server.ts). The server always fills these four fields; optional so older fixtures stay valid. */
+  automatic?: boolean;
+  /** The item's tolerance, read from the item (a call-off keeps no copy): +/- percent and who may use it. */
+  tolerancePct?: string | null;
+  toleranceOption?: 'buyer' | 'seller' | null;
+  /** An automatic call-off that no longer matches its item (it has deliveries, so it was not changed). */
+  changeFlagged?: boolean;
   systemDate: string;
   postingDate: string;
 }

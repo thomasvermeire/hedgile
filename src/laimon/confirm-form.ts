@@ -11,10 +11,13 @@ import {
   toleranceHolderOf,
 } from './contract-draft';
 import type { DraftFields } from './kinds';
+import { DEFAULT_INCOTERM_VERSION, incotermRuleOf } from '../contracts/incoterms';
+import { countryCodeOf } from '../ui/countries';
 
 export const documentKinds = [
   'purchase_contract',
   'proforma_invoice',
+  'provisional_invoice',
   'final_invoice',
   'certificate_of_inspection',
   'certificate_of_analysis',
@@ -102,6 +105,29 @@ const date = (text: string): string => (/^\d{4}-\d{2}-\d{2}$/.test(text) ? text 
 const month_ = (text: string): string => (/^\d{4}-(0[1-9]|1[0-2])$/.test(text) ? text : '');
 const currency = (text: string): string => (/^[A-Za-z]{3}$/.test(text) ? text.toUpperCase() : '');
 
+/**
+ * The incoterm fields of a contract draft. An older reading holds rule and place together in `incoterm`
+ * ("FOB Port of Prony Bay"): the first word is the rule when it is one, the rest the place.
+ */
+function incotermPrefill(fields: DraftFields): Record<string, string> {
+  const printed = value(fields, 'incoterm');
+  const first = printed.split(/[\s,;:-]+/)[0] ?? '';
+  const rule = incotermRuleOf(first) ?? '';
+  const place =
+    value(fields, 'incotermPlace') ||
+    (rule ? printed.slice(first.length).replace(/^[\s,;:-]+/, '') : '');
+  const version = value(fields, 'incotermVersion').match(/\b(2010|2020)\b/)?.[1] ?? '';
+  return {
+    incoterm: rule,
+    incotermPlace: rule ? place : '',
+    incotermVersion: rule ? version || DEFAULT_INCOTERM_VERSION : '',
+  };
+}
+const contractTypeOf = (text: string): string => {
+  const t = text.trim().toLowerCase();
+  return t === 'spot' || t === 'term' ? t : '';
+};
+
 /** What a form field starts with: the draft's value as the user can edit it. */
 export type Prefill = Record<string, string>;
 
@@ -125,9 +151,13 @@ export function prefillFor(kind: DocumentKind, fields: DraftFields): Prefill {
         // Only a month is known: the 15th of it.
         deliveryDate:
           date(value(fields, 'deliveryDate')) || (delivery[0] ?? (month ? `${month}-15` : '')),
+        contractType: contractTypeOf(value(fields, 'contractType')),
         expectedDeliveryMonth: month,
         expectedShipmentMonth: month_(value(fields, 'expectedShipmentMonth')),
         currency: currency(value(fields, 'currency')),
+        ...incotermPrefill(fields),
+        originCountry: countryCodeOf(value(fields, 'originCountry')),
+        originText: value(fields, 'originCountry'),
         quantity,
         unit,
         quantityBasis: quantityBasisOf(value(fields, 'quantityBasis')),
@@ -139,6 +169,12 @@ export function prefillFor(kind: DocumentKind, fields: DraftFields): Prefill {
         paymentDaysFinal: value(fields, 'paymentDaysFinal'),
       };
     }
+    case 'provisional_invoice':
+      return {
+        externalNumber: value(fields, 'invoiceNumber'),
+        invoiceDate: date(value(fields, 'invoiceDate')),
+        currency: currency(value(fields, 'currency')),
+      };
     case 'proforma_invoice':
       return {
         externalNumber: value(fields, 'invoiceNumber'),
@@ -215,7 +251,22 @@ const PRICING_FIELDS = [
 const PRICING_FILL = PRICING_FIELDS.filter((f) => f !== 'kind');
 const CHARGE_FIELDS = ['name', 'unitCost', 'unitBasis', 'currency'];
 const CHARGE_FILL = ['name', 'unitCost'];
-const ANALYSIS_FIELDS = ['element', 'min', 'max'];
+const PENALTY_FIELDS = [
+  'elements',
+  'unit',
+  'freeLimit',
+  'step',
+  'ratePerStep',
+  'currency',
+  'rateBasis',
+  'rejectionLimit',
+  'proRata',
+  'cap',
+  'itemLineNo',
+];
+/** A penalty row counts as filled once it has an element, a free limit or a rate. */
+const PENALTY_FILL = ['elements', 'freeLimit', 'ratePerStep'];
+const ANALYSIS_FIELDS = ['element', 'min', 'max', 'value'];
 const CONTAINER_FIELDS = ['containerType', 'maxWmt'];
 const LINE_FIELDS = ['element', 'assayPct', 'payablePct', 'metalPrice'];
 
@@ -237,13 +288,14 @@ export function formErrors(
             positions: filledRows(form, 'pricing', PRICING_FILL),
           },
           { bodyPrefix: 'charges', positions: filledRows(form, 'charge', CHARGE_FILL) },
+          { bodyPrefix: 'penalties', positions: filledRows(form, 'penalty', PENALTY_FILL) },
           { bodyPrefix: 'analysis', positions: filledRows(form, 'analysis', ANALYSIS_FIELDS) },
           {
             bodyPrefix: 'containerLimits',
             positions: filledRows(form, 'container', CONTAINER_FIELDS),
           },
         ]
-      : kind === 'proforma_invoice' || kind === 'final_invoice'
+      : kind === 'proforma_invoice' || kind === 'provisional_invoice' || kind === 'final_invoice'
         ? [{ bodyPrefix: 'lines', positions: filledRows(form, 'line', LINE_FIELDS) }]
         : [];
   const out: Partial<Record<string, string>> = {};
@@ -285,6 +337,7 @@ export function confirmBody(
       // Delivery maximum per container type: sent only when the review screen has rows (the contract
       // module takes them as `containerLimits`), so a body without any is the same as before
       const containerLimits = rows(form, 'container', CONTAINER_FIELDS);
+      const penalties = rows(form, 'penalty', PENALTY_FIELDS, PENALTY_FILL);
       return {
         ok: true,
         body: omitUndefined({
@@ -297,8 +350,12 @@ export function confirmBody(
           currency: text(form, 'currency'),
           provisionalPct: optional(form, 'provisionalPct'),
           deliveryDate: optional(form, 'deliveryDate'),
+          contractType: optional(form, 'contractType'),
           expectedDeliveryMonth: optional(form, 'expectedDeliveryMonth'),
           expectedShipmentMonth: optional(form, 'expectedShipmentMonth'),
+          incoterm: optional(form, 'incoterm'),
+          incotermPlace: optional(form, 'incotermPlace'),
+          incotermVersion: optional(form, 'incotermVersion'),
           paymentDaysProvisional: optional(form, 'paymentDaysProvisional'),
           paymentDaysFinal: optional(form, 'paymentDaysFinal'),
           fixedCosts: optional(form, 'fixedCosts'),
@@ -308,6 +365,9 @@ export function confirmBody(
           // Charge lines as the draft shapes them (name, unit cost, unit basis, currency): the server
           // maps them to what the contract stores today.
           charges: rows(form, 'charge', CHARGE_FIELDS, CHARGE_FILL),
+          // Impurity penalty schedule: sent only when the screen has rows (the contract module takes
+          // them as `penalties`), so a body without any is the same as before
+          penalties: penalties.length > 0 ? penalties : undefined,
           // Contractual analysis limits: laid over the material's typical analysis by the server.
           analysis: rows(form, 'analysis', ANALYSIS_FIELDS),
           containerLimits: containerLimits.length > 0 ? containerLimits : undefined,
@@ -318,6 +378,8 @@ export function confirmBody(
               unit: text(form, 'unit'),
               tolerancePct: optional(form, 'tolerancePct'),
               toleranceOption: optional(form, 'toleranceOption'),
+              originCountry: optional(form, 'originCountry'),
+              originText: optional(form, 'originText'),
               quantityBasis: optional(form, 'quantityBasis'),
               quantityBasisElement: optional(form, 'quantityBasisElement'),
               pricing: pricing.map((p) =>
@@ -338,6 +400,7 @@ export function confirmBody(
       };
     }
     case 'proforma_invoice':
+    case 'provisional_invoice':
     case 'final_invoice':
       return {
         ok: true,
@@ -351,7 +414,7 @@ export function confirmBody(
           currency: optional(form, 'currency'),
           nww: optional(form, 'nww'),
           ndw: optional(form, 'ndw'),
-          invoicedPct: kind === 'proforma_invoice' ? optional(form, 'invoicedPct') : undefined,
+          invoicedPct: kind !== 'final_invoice' ? optional(form, 'invoicedPct') : undefined,
           fixedCosts: optional(form, 'fixedCosts'),
           freightReimbursement: optional(form, 'freightReimbursement'),
           postingDate: text(form, 'postingDate'),

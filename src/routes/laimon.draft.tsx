@@ -21,7 +21,9 @@ import {
   type VendorMatch,
 } from '../laimon/ConfirmDocumentFields';
 import { ContractReview } from '../laimon/ContractReview';
+import { InvoiceMoneyCard } from '../laimon/InvoiceMoneyCard';
 import { DraftCorrections } from '../laimon/DraftCorrections';
+import { InvoiceWeightsCard } from '../laimon/InvoiceWeightsCard';
 import { DraftFileDrop } from '../laimon/DraftFileDrop';
 import { confidenceLevel, type DraftFields } from '../laimon/kinds';
 import { ReadingCompare } from '../laimon/ReadingCompare';
@@ -234,6 +236,15 @@ export default function LaimonDraft() {
           {draft.kind !== 'purchase_contract' && teachMe}
         </>
       )}
+      {(draft.kind === 'provisional_invoice' || draft.kind === 'final_invoice') && (
+        <InvoiceWeightsCard
+          key={JSON.stringify(draft.fields)}
+          draftId={draft.id}
+          fields={draft.fields}
+          disabled={!open}
+          onSaved={reload}
+        />
+      )}
       <DraftCorrections
         draftId={draft.id}
         fields={draft.fields}
@@ -329,6 +340,7 @@ export default function LaimonDraft() {
         onAttached={fileAttached}
       />
       {readingTools}
+      <InvoiceMoneyCard kind={draft.kind} fields={draft.fields} />
       <Form method="post" className="panel-form draft" key={JSON.stringify(draft.fields)}>
         <fieldset disabled={!open || busy}>
           {Object.entries(fieldLabels).map(([name, label]) => {

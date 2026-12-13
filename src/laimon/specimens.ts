@@ -8,7 +8,7 @@
  * own totals differ slightly (provisional total 2,185,755.55, final total 3,084,961.81, NDW 946,830.88).
  * The per-lot impurities (Fe, Cu, Zn) are not in the workbook.
  */
-import type { DraftFields, ExtractedField } from './kinds.js';
+import { purchaseContractKindInfo, type DraftFields, type ExtractedField } from './kinds.js';
 
 export interface Specimen {
   id: string;
@@ -21,6 +21,17 @@ const lotLines = Array.from({ length: 20 }, (_, i) => {
   const n = String(i + 1).padStart(2, '0');
   return `Lot ${n}: Ni 38.26%; Co 2.39%; Fe 0.40%; Cu 0.05%; Zn 0.10%`;
 }).join('\n');
+
+/** The money lines of the GLN-PI-2018-0412 specimen as the reading rules ask for them (brackets -> minus). */
+const provisionalMetalLines = [
+  'Ni | $/MT | 8015.00000 | 70.00 | 2062642.65',
+  'Co | $/lb | 13.83458 | 46.00 | 333203.49',
+].join('\n');
+const provisionalChargeLines = [
+  'Shipping & Handling | $/WMT | 80.00000 | -146149.76 |',
+  'Treatment Charge | $/WMT | 35.00000 | -63940.52 |',
+  'Delivery costs |  |  |  | final',
+].join('\n');
 
 /** Shipping and handling -80 and treatment -35 USD per WMT (deducted, so negative). */
 const glencoreCharges = [
@@ -40,6 +51,18 @@ const glencorePricing = [
   'Metal Bulletin Low Grade Low (MBLL) | provisional | 46 | first_n_business_days | 4 | 0 |',
   'Metal Bulletin Low Grade Low (MBLL) | final | 46 | first_n_business_days | 4 | 1 |',
 ].join('\n');
+
+/** The weights block of GLN-PI-2018-0412 (modelled on the story's description): figures as printed, no thousands separators. */
+const weightFixture = {
+  weightLines: ['HH containers | WMT | 0.00000', 'QNVU/RNOU containers | WMT | 1826.87200'].join(
+    '\n'
+  ),
+  totalWmt: '1826.87200',
+  moisturePct: '48.00',
+  dmt: '949.97344',
+  containedMetals: ['Ni | 38.70 | 367.63972 | MT', 'Co | 2.50 | 52358.32336 | lb'].join('\n'),
+};
+const weightReference: Record<string, string> = weightFixture;
 
 export const specimens: Specimen[] = [
   {
@@ -64,6 +87,10 @@ export const specimens: Specimen[] = [
       quantityBasisElement: 'Ni',
       tolerancePct: '20',
       provisionalPct: '90',
+      incoterm: 'FOB',
+      incotermPlace: 'Port of Prony Bay, New Caledonia',
+      incotermVersion: '2020',
+      originCountry: 'New Caledonia',
       charges: glencoreCharges,
       pricingLines: glencorePricing,
     },
@@ -77,6 +104,28 @@ export const specimens: Specimen[] = [
       totalAmount: '2,185,755.86',
       advancePercent: '90',
       amountDue: '1,967,180.27',
+    },
+  },
+  {
+    // Modelled on the story's description: no real PDF of this document is in the repository.
+    id: 'GLN-PI-2018-0412 (PROVISIONAL INVOICE)',
+    kindId: 'provisional_invoice',
+    reference: {
+      invoiceNumber: 'GLN-PI-2018-0412',
+      invoiceDate: '2018-12-20',
+      dueDate: '2018-12-25',
+      pricingMonth: '2018-12',
+      seller: 'Glencore International AG',
+      countryOfOrigin: 'New Caledonia',
+      incoterm: 'FOB Port of Prony Bay, New Caledonia',
+      contractNumber: 'P118317',
+      contractNumberLabel: 'SALES CONTRACT NO',
+      currency: 'USD',
+      paymentReference: 'GLN-PI-2018-0412 / P118317',
+      ...weightReference,
+      totalValue: '2,185,755.86',
+      provisionalPct: '90',
+      provisionalAmountDue: '1,967,180.27',
     },
   },
   {
@@ -135,7 +184,12 @@ export const fixtures: Record<string, Record<string, string | null>> = {
     pricingPeriod: '2018-12-03 to 2018-12-14',
     currency: 'USD',
     paymentTerms: null,
-    incoterm: null,
+    // The provisional invoice GLN-PI-2018-0412 prints "FOB Port of Prony Bay, New Caledonia" and an origin;
+    // the real contract PDF is not in the repo, so this follows the invoice's print.
+    incoterm: 'FOB',
+    incotermPlace: 'Port of Prony Bay, New Caledonia',
+    incotermVersion: '2020',
+    originCountry: 'New Caledonia',
     deliveryPeriod: 'December 2018',
     startDate: '2018-11-18',
     endDate: '2019-04-30',
@@ -146,6 +200,8 @@ export const fixtures: Record<string, Record<string, string | null>> = {
     quantityBasisElement: 'Ni',
     tolerancePct: '20',
     toleranceOption: null,
+    // The specimen does not say whether it is spot or term (no call-off clause, no single delivery date): not stated.
+    contractType: null,
     provisionalPct: '90',
     paymentDaysProvisional: null,
     paymentDaysFinal: null,
@@ -153,6 +209,8 @@ export const fixtures: Record<string, Record<string, string | null>> = {
     pricingLines: glencorePricing,
     // The contract's quality is its typical analysis only: no limits (owner's decision of 08/12).
     contractualAnalysis: null,
+    // the Glencore specimen has no impurity penalty clause
+    penalties: null,
   },
   proforma_invoice: {
     invoiceNumber: 'GLN-PI-2018-0412',
@@ -164,6 +222,28 @@ export const fixtures: Record<string, Record<string, string | null>> = {
     totalAmount: '2,185,755.86',
     advancePercent: '90',
     amountDue: '1,967,180.27',
+  },
+  provisional_invoice: {
+    invoiceNumber: 'GLN-PI-2018-0412',
+    invoiceDate: '2018-12-20',
+    dueDate: '2018-12-25',
+    pricingMonth: '2018-12',
+    seller: 'Glencore International AG',
+    billTo: 'Hedgile Limited',
+    attention: null,
+    material: 'Intermediate Product of Nickel Metallurgy',
+    countryOfOrigin: 'New Caledonia',
+    incoterm: 'FOB Port of Prony Bay, New Caledonia',
+    contractNumber: 'P118317',
+    contractNumberLabel: 'SALES CONTRACT NO',
+    currency: 'USD',
+    paymentReference: 'GLN-PI-2018-0412 / P118317',
+    ...weightFixture,
+    metalLines: provisionalMetalLines,
+    chargeLines: provisionalChargeLines,
+    totalValue: '2185755.86',
+    provisionalPct: '90',
+    provisionalAmountDue: '1967180.27',
   },
   certificate_of_inspection: {
     certificateNumber: 'MM/52651',
@@ -195,14 +275,38 @@ export const fixtures: Record<string, Record<string, string | null>> = {
     currency: 'USD',
     totalAmount: '3,084,961.91',
     amountDue: '1,117,781.64',
+    // the weights block is not part of the specimen figures: the document prints none here
+    weightLines: null,
+    totalWmt: null,
+    moisturePct: null,
+    dmt: null,
+    containedMetals: null,
+    metalLines: null,
+    chargeLines: null,
+    totalValue: null,
+    provisionalPct: null,
+    provisionalAmountDue: null,
   },
+};
+
+/** What the document prints around the weight figures (the evidence quote of each field). */
+const evidenceFor: Record<string, string> = {
+  weightLines: 'HH containers 0.00000 WMT; QNVU/RNOU containers 1,826.87200 WMT',
+  totalWmt: 'Total 1,826.87200 WMT',
+  moisturePct: 'Moisture 48.00%',
+  dmt: 'Dry weight 949.97344 DMT',
+  containedMetals: 'Ni 38.70% 367.63972 MT; Co 2.50% 52,358.32336 lb',
 };
 
 export function fixtureResponse(kindId: string): Record<string, ExtractedField> {
   return Object.fromEntries(
     Object.entries(fixtures[kindId] ?? {}).map(([name, value]) => [
       name,
-      { value, confidence: value === null ? 0 : 0.95, evidence: value },
+      {
+        value,
+        confidence: value === null ? 0 : 0.95,
+        evidence: value === null ? null : (evidenceFor[name] ?? value),
+      },
     ])
   );
 }
@@ -226,4 +330,52 @@ export function compareToReference(
     if (!same) wrong.push(`${name}: expected ${expected}, got ${got ?? 'nothing'}`);
   }
   return wrong;
+}
+
+/**
+ * The impurity penalty table of the Aurelion specimen contract AMT-CC-2026-0417 / P126418 (clause
+ * "Impurity Penalties"), written as the reading flow writes it: one line per row. The repo holds no
+ * PDF of it; this is modelled on the story's table, as the Glencore fixtures are on their contract.
+ */
+export const aurelionPenalties = [
+  'As | % | 0.20 | 0.10 | 3.00 | USD | dmt | 0.50 | no |',
+  'Sb | % | 0.05 | 0.01 | 1.50 | USD | dmt | 0.10 | no |',
+  'Bi | % | 0.02 | 0.01 | 2.00 | USD | dmt | 0.05 | no |',
+  'Pb+Zn | % | 3.0 | 1.0 | 1.50 | USD | dmt | 5.0 | no |',
+  'Hg | ppm | 10 | 1 | 0.25 | USD | dmt | 30 | no |',
+  'Cl | ppm | 500 | 100 | 1.00 | USD | dmt | 1000 | no |',
+  'F | ppm | 300 | 100 | 1.50 | USD | dmt | 600 | no |',
+  'Cd | % | 0.02 | 0.01 | 1.00 | USD | dmt | 0.05 | no |',
+].join('\n');
+
+/** The Aurelion contract: copper concentrate, 10,000 dmt +/- 10 %, with the impurity penalty clause. */
+export const aurelionSpecimen: Specimen = {
+  id: 'Contract AMT-CC-2026-0417',
+  kindId: 'purchase_contract',
+  reference: {
+    // P126418 is our number (YOUR REFERENCE NO), AMT-CC-2026-0417 the seller's SALES CONTRACT NO.
+    ourReference: 'P126418',
+    theirReference: 'AMT-CC-2026-0417',
+    vendor: 'Aurelion Metals Trading SA',
+    material: 'Copper concentrate',
+    quantity: '10,000 dmt',
+    quantityBasis: 'dry_product',
+    tolerancePct: '10',
+    currency: 'USD',
+    penalties: aurelionPenalties,
+  },
+};
+
+/** What the (faked) model returns for the Aurelion contract, as printed on it. */
+export function aurelionResponse(): Record<string, ExtractedField> {
+  const fields: Record<string, string | null> = Object.fromEntries(
+    Object.keys(purchaseContractKindInfo.fields).map((name) => [name, null])
+  );
+  Object.assign(fields, aurelionSpecimen.reference);
+  return Object.fromEntries(
+    Object.entries(fields).map(([name, value]) => [
+      name,
+      { value, confidence: value === null ? 0 : 0.95, evidence: value },
+    ])
+  );
 }

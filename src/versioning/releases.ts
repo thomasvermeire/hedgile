@@ -20,6 +20,58 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.18',
+    date: '2026-12-13',
+    changes: [
+      {
+        type: 'story',
+        title: 'Contract: add incoterm (rule, named place, version) and country of origin',
+        laimonadeId: '6b1e8c01a7205b203ed79348',
+      },
+      {
+        type: 'story',
+        title: 'Contract type spot/term, with an automatic call-off on spot contracts',
+        laimonadeId: '6b1e8cfaa7205b203ed79d42',
+      },
+      {
+        type: 'story',
+        title: 'Call-off: quantity basis (wet, dry or contained metal)',
+        laimonadeId: '6b1e8cfba7205b203ed79d6d',
+      },
+      {
+        type: 'story',
+        title: "Add 'Contractual' as a quality stage between Typical and Provisional",
+        laimonadeId: '6b1e9159a7205b203ed80c1e',
+      },
+      {
+        type: 'story',
+        title:
+          'Impurity penalty schedule on the contract: data model, UI, contract reading and audit',
+        laimonadeId: '6b1d7e85a7205b203ed2ee87',
+      },
+      {
+        type: 'story',
+        title: 'Provisional invoice document kind with its header fields',
+        laimonadeId: '6b1d7e51a7205b203ed2ecc6',
+      },
+      {
+        type: 'story',
+        title: 'Invoice draft: weights and contained metals',
+        laimonadeId: '6b1d7e5fa7205b203ed2ed3e',
+      },
+      {
+        type: 'story',
+        title: 'Invoice draft: metal price lines, charge lines and totals',
+        laimonadeId: '6b1d7e60a7205b203ed2ed58',
+      },
+      {
+        type: 'story',
+        title: 'Keep the reading rules when resetting demo data',
+        laimonadeId: '6b1e9b14a7205b203ed8462f',
+      },
+    ],
+  },
+  {
     version: '0.3.17',
     date: '2026-12-13',
     changes: [

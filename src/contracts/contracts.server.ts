@@ -6,6 +6,7 @@ import { sql, type Statement } from '../db/client.js';
 import { newId } from '../db/ids.js';
 import { getReference } from '../master-data/references.server.js';
 import { defaultQualityFromTypicalAnalysis, getMaterial } from '../master-data/materials.server.js';
+import { syncAutomaticCallOffs } from '../deliveries/auto-call-off.server.js';
 import { hedgeContract } from '../hedging/contract-sync.server.js';
 import { PROVISIONAL_QP } from '../hedging/input.js';
 import { snapshotAfter } from '../snapshots/snapshots.server.js';
@@ -14,6 +15,8 @@ import { provenanceStatement } from '../provenance/provenance.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import { chargeDirectionLabels } from './charges.js';
 import { otherConditionField, type OtherCondition } from './other-conditions.js';
+import { DEFAULT_INCOTERM_VERSION } from './incoterms.js';
+import { penaltyField, penaltyUnitLabels, type Penalty } from './penalties.js';
 import {
   contractInput,
   eventMonth,
@@ -52,7 +55,8 @@ const summarySelect = `c.id, c.direction, c.number, c.partner_id AS "partnerId",
   p.number AS "partnerNumber", c.start_date AS "startDate", c.end_date AS "endDate", c.currency,
   c.status, c.system_date AS "systemDate", c.posting_date AS "postingDate",
   c.external_number AS "externalNumber", c.counterparty_reference AS "counterpartyReference",
-  c.our_reference AS "ourReference"`;
+  c.our_reference AS "ourReference", c.incoterm, c.incoterm_place AS "incotermPlace",
+  c.incoterm_version AS "incotermVersion", c.contract_type AS "contractType"`;
 
 /** The organisation's contracts by number, with the materials of their items; `direction` narrows to purchase or sales. */
 export async function listContracts(
@@ -115,7 +119,8 @@ export async function listContractItems(
             m.code AS "materialCode", m.name AS "materialName", ${num('i.quantity', 'quantity')},
             i.unit, ${num('i.tolerance_pct', 'tolerancePct')}, i.quality_spec AS "qualitySpec",
             i.tolerance_option_holder AS "toleranceOption", i.quantity_basis AS "quantityBasis",
-            i.quantity_basis_element AS "quantityBasisElement"
+            i.quantity_basis_element AS "quantityBasisElement",
+            i.origin_country AS "originCountry", i.origin_text AS "originText"
        FROM contract_items i JOIN materials m ON m.id = i.material_id AND m.organisation_id = i.organisation_id
       WHERE i.organisation_id = $1 AND i.contract_id = $2 ORDER BY i.line_no`,
     [tenant.organisationId, contractId]
@@ -123,7 +128,8 @@ export async function listContractItems(
   if (items.length === 0) return [];
   const quality = await tenant.db.query<QualityLine & { itemId: string }>(
     `SELECT q.item_id AS "itemId", q.element, ${num('q.percentage', 'percentage')}, q.basis,
-            ${num('q.min_pct', 'minPct')}, ${num('q.max_pct', 'maxPct')}
+            ${num('q.min_pct', 'minPct')}, ${num('q.max_pct', 'maxPct')},
+            ${num('q.contractual_pct', 'contractualPct')}
        FROM contract_item_quality q JOIN contract_items i ON i.id = q.item_id
       WHERE q.organisation_id = $1 AND i.contract_id = $2 ORDER BY q.item_id, q.sort_order`,
     [tenant.organisationId, contractId]
@@ -212,6 +218,7 @@ export async function getContract(tenant: Tenant, id: string): Promise<ContractD
     [tenant.organisationId, id]
   );
   const otherConditions = await listOtherConditions(tenant, id);
+  const penalties = await listPenalties(tenant, id);
   const containerLimits = await tenant.db.query<ContainerLimit>(
     `SELECT container_type AS "containerType", ${num('max_wmt', 'maxWmt')} FROM contract_container_limits
       WHERE organisation_id = $1 AND contract_id = $2 ORDER BY sort_order`,
@@ -232,6 +239,7 @@ export async function getContract(tenant: Tenant, id: string): Promise<ContractD
     holdingTitleDate: header?.holdingTitleDate ?? null,
     charges,
     otherConditions,
+    penalties,
     containerLimits,
     items: await listContractItems(tenant, id),
   };
@@ -248,6 +256,22 @@ export async function listOtherConditions(
   return tenant.db.query<OtherCondition>(
     `SELECT line_no AS "lineNo", description, direction, ${num('amount', 'amount')}, currency
        FROM contract_other_conditions
+      WHERE organisation_id = $1 AND contract_id = $2 ORDER BY line_no`,
+    [tenant.organisationId, contractId]
+  );
+}
+
+/**
+ * The impurity penalty schedule of a contract (see penalties.ts) by line number. Empty for a contract
+ * that is not this organisation's and for one with no penalty clause.
+ */
+export async function listPenalties(tenant: Tenant, contractId: string): Promise<Penalty[]> {
+  return tenant.db.query<Penalty>(
+    `SELECT line_no AS "lineNo", item_line_no AS "itemLineNo", elements, unit,
+            ${num('free_limit', 'freeLimit')}, ${num('step', 'step')},
+            ${num('rate_per_step', 'ratePerStep')}, currency, rate_basis AS "rateBasis",
+            ${num('rejection_limit', 'rejectionLimit')}, pro_rata AS "proRata", ${num('cap', 'cap')}
+       FROM contract_penalties
       WHERE organisation_id = $1 AND contract_id = $2 ORDER BY line_no`,
     [tenant.organisationId, contractId]
   );
@@ -435,6 +459,11 @@ function childStatements(
       org,
       contractId
     ),
+    sql(
+      'DELETE FROM contract_penalties WHERE organisation_id = $1 AND contract_id = $2',
+      org,
+      contractId
+    ),
     // Items that are no longer on the contract go, with their conditions and pricing lines.
     sql(
       'DELETE FROM contract_items WHERE organisation_id = $1 AND contract_id = $2 AND NOT (id = ANY($3::text[]))',
@@ -495,6 +524,47 @@ function childStatements(
       })
     )
   );
+  penaltiesAudit(input).forEach((p) =>
+    out.push(
+      sql(
+        `INSERT INTO contract_penalties (id, organisation_id, contract_id, line_no, item_line_no, elements, unit,
+                                         free_limit, step, rate_per_step, currency, rate_basis, rejection_limit,
+                                         pro_rata, cap, posting_date)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+        newId('cpn'),
+        org,
+        contractId,
+        p.lineNo,
+        p.itemLineNo,
+        p.elements,
+        p.unit,
+        p.freeLimit,
+        p.step,
+        p.ratePerStep,
+        p.currency,
+        p.rateBasis,
+        p.rejectionLimit,
+        p.proRata,
+        p.cap,
+        postingDate
+      ),
+      provenanceStatement(tenant, {
+        objectType: 'contract',
+        objectId: contractId,
+        field: penaltyField(p.lineNo),
+        value: p.ratePerStep,
+        trigger: 'pricing_conditions',
+        mode: 'manual',
+        formula: `impurity penalty for ${p.elements}: rate per step above the free limit`,
+        inputs: [
+          { name: 'elements', value: p.elements },
+          { name: 'free limit', value: `${p.freeLimit} ${penaltyUnitLabels[p.unit]}` },
+          { name: 'step', value: `${p.step} ${penaltyUnitLabels[p.unit]}` },
+          { name: 'currency', value: p.currency },
+        ],
+      })
+    )
+  );
   input.containerLimits.forEach((limit, i) =>
     out.push(
       sql(
@@ -515,7 +585,8 @@ function childStatements(
       item.existing
         ? sql(
             `UPDATE contract_items SET material_id = $1, quantity = $2, unit = $3, tolerance_pct = $4, quality_spec = $5,
-                    tolerance_option_holder = $8, quantity_basis = $9, quantity_basis_element = $10
+                    tolerance_option_holder = $8, quantity_basis = $9, quantity_basis_element = $10,
+                    origin_country = $11, origin_text = $12
               WHERE organisation_id = $6 AND id = $7`,
             i.materialId,
             i.quantity,
@@ -526,12 +597,15 @@ function childStatements(
             item.itemId,
             i.toleranceOption ?? null,
             i.quantityBasis ?? null,
-            i.quantityBasisElement ?? null
+            i.quantityBasisElement ?? null,
+            i.originCountry ?? null,
+            i.originText ?? null
           )
         : sql(
             `INSERT INTO contract_items (id, organisation_id, contract_id, line_no, material_id, quantity, unit, tolerance_pct, quality_spec,
-                                         tolerance_option_holder, quantity_basis, quantity_basis_element)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+                                         tolerance_option_holder, quantity_basis, quantity_basis_element,
+                                         origin_country, origin_text)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
             item.itemId,
             org,
             contractId,
@@ -543,7 +617,9 @@ function childStatements(
             i.qualitySpec,
             i.toleranceOption ?? null,
             i.quantityBasis ?? null,
-            i.quantityBasisElement ?? null
+            i.quantityBasisElement ?? null,
+            i.originCountry ?? null,
+            i.originText ?? null
           ),
       sql(
         'DELETE FROM contract_item_quality WHERE organisation_id = $1 AND item_id = $2',
@@ -582,8 +658,8 @@ function childStatements(
     item.quality.forEach((line, n) =>
       out.push(
         sql(
-          `INSERT INTO contract_item_quality (id, organisation_id, item_id, element, percentage, basis, sort_order, min_pct, max_pct)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+          `INSERT INTO contract_item_quality (id, organisation_id, item_id, element, percentage, basis, sort_order, min_pct, max_pct, contractual_pct)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
           newId('ciq'),
           org,
           item.itemId,
@@ -592,7 +668,8 @@ function childStatements(
           line.basis,
           n,
           line.minPct ?? null,
-          line.maxPct ?? null
+          line.maxPct ?? null,
+          line.contractualPct ?? null
         )
       )
     );
@@ -688,6 +765,18 @@ function childStatements(
   return out;
 }
 
+/** The three incoterm columns of a parsed input: the version defaults to 2020 when a rule is given. */
+function incotermColumns(
+  input: ParsedContractInput
+): [string | null, string | null, string | null] {
+  if (!input.incoterm) return [null, null, null];
+  return [
+    input.incoterm,
+    input.incotermPlace ?? null,
+    input.incotermVersion ?? DEFAULT_INCOTERM_VERSION,
+  ];
+}
+
 /** Provenance of the figures typed on the contract header, charges and limits (all manual). */
 function headerProvenance(
   tenant: Tenant,
@@ -729,6 +818,52 @@ function otherConditionsAudit(input: ParsedContractInput) {
   }));
 }
 
+/** The penalty schedule as saved, for the rows and the audit rows of the save. */
+function penaltiesAudit(input: ParsedContractInput): Penalty[] {
+  return input.penalties.map((p, i) => ({
+    lineNo: i + 1,
+    itemLineNo: p.itemLineNo,
+    elements: p.elements,
+    unit: p.unit,
+    freeLimit: p.freeLimit,
+    step: p.step,
+    ratePerStep: p.ratePerStep,
+    currency: p.currency ?? input.currency,
+    rateBasis: p.rateBasis,
+    rejectionLimit: p.rejectionLimit,
+    proRata: p.proRata,
+    cap: p.cap,
+  }));
+}
+
+/**
+ * The audit row of a change to the penalty schedule (who and when come with the audit row itself):
+ * the schedule before and after. Nothing when the schedule is the same as before.
+ */
+function penaltiesChangeAudit(
+  tenant: Tenant,
+  contractId: string,
+  before: readonly Penalty[],
+  after: readonly Penalty[]
+): Statement[] {
+  // '0.20' typed and '0.2' read back are the same figure
+  const canon = (rows: readonly Penalty[]) =>
+    JSON.stringify(rows, (_key, v: unknown) =>
+      typeof v === 'string' && /^\d+\.\d+$/.test(v) ? v.replace(/0+$/, '').replace(/\.$/, '') : v
+    );
+  if (canon(before) === canon(after)) return [];
+  return [
+    auditStatement({
+      organisationId: tenant.organisationId,
+      userId: tenant.userId,
+      action: 'contract.penalties_changed',
+      objectType: 'contract',
+      objectId: contractId,
+      details: { before, after },
+    }),
+  ];
+}
+
 const numberPrefix: Record<Direction, string> = { purchase: 'PC', sales: 'SC' };
 
 /**
@@ -752,10 +887,10 @@ export async function createContract(
                               spot_exchange_rate, delivery_date, external_number, counterparty_reference,
                               our_reference, expected_delivery_month, expected_shipment_month,
                               payment_days_provisional, payment_days_final, freight_reimbursement_cap,
-                              holding_title_date)
+                              holding_title_date, incoterm, incoterm_place, incoterm_version, contract_type)
        SELECT $1, $2, $3, $4 || lpad((COALESCE(MAX(substr(number, 3)::int), 0) + 1)::text, 6, '0'),
               $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NULLIF($16::text, ''), NULLIF($17::text, ''),
-              NULLIF($18::text, ''), $19, $20, $21, $22, $23, $24
+              NULLIF($18::text, ''), $19, $20, $21, $22, $23, $24, $25, $26, $27, $28
          FROM contracts WHERE organisation_id = $2 AND direction = $3`,
       id,
       tenant.organisationId,
@@ -780,7 +915,9 @@ export async function createContract(
       input.paymentDaysProvisional,
       input.paymentDaysFinal,
       input.freightReimbursementCap,
-      input.holdingTitleDate
+      input.holdingTitleDate,
+      ...incotermColumns(input),
+      input.contractType
     ),
     ...childStatements(
       tenant,
@@ -801,10 +938,13 @@ export async function createContract(
         direction: input.direction,
         items: items.length,
         otherConditions: otherConditionsAudit(input),
+        penalties: penaltiesAudit(input),
       },
     }),
+    ...penaltiesChangeAudit(tenant, id, [], penaltiesAudit(input)),
   ]);
   await hedgeContract(tenant, id);
+  await syncAutomaticCallOffs(tenant, id, input.contractType);
   await snapshotAfter(tenant, id, {
     event: 'contracting',
     objectType: 'contract',
@@ -838,6 +978,7 @@ export async function updateContract(
     'SELECT id, item_id AS "itemId", metal_reference_id || \':\' || kind AS ref FROM pricing_lines WHERE organisation_id = $1 AND contract_id = $2',
     [tenant.organisationId, id]
   );
+  const penaltiesBefore = await listPenalties(tenant, id);
   const items = await resolve(tenant, input, {
     items: new Map(existingItems.map((i) => [i.lineNo, i.id])),
     lines: new Map(existingLines.map((l) => [`${l.itemId}:${l.ref}`, l.id])),
@@ -851,6 +992,8 @@ export async function updateContract(
               our_reference = CASE WHEN $14::text IS NULL THEN our_reference ELSE NULLIF($14::text, '') END,
               expected_delivery_month = $15, expected_shipment_month = $16, payment_days_provisional = $17,
               payment_days_final = $18, freight_reimbursement_cap = $19, holding_title_date = $20,
+              incoterm = $21, incoterm_place = $22, incoterm_version = $23,
+              contract_type = $24,
               updated_at = now_iso()
         WHERE organisation_id = $12 AND id = $13`,
       input.partnerId,
@@ -872,7 +1015,9 @@ export async function updateContract(
       input.paymentDaysProvisional,
       input.paymentDaysFinal,
       input.freightReimbursementCap,
-      input.holdingTitleDate
+      input.holdingTitleDate,
+      ...incotermColumns(input),
+      input.contractType
     ),
     ...childStatements(
       tenant,
@@ -889,10 +1034,16 @@ export async function updateContract(
       action: 'contract.updated',
       objectType: 'contract',
       objectId: id,
-      details: { items: items.length, otherConditions: otherConditionsAudit(input) },
+      details: {
+        items: items.length,
+        otherConditions: otherConditionsAudit(input),
+        penalties: penaltiesAudit(input),
+      },
     }),
+    ...penaltiesChangeAudit(tenant, id, penaltiesBefore, penaltiesAudit(input)),
   ]);
   await hedgeContract(tenant, id);
+  await syncAutomaticCallOffs(tenant, id, input.contractType);
   return true;
 }
 

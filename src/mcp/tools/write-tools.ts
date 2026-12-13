@@ -7,7 +7,12 @@
  */
 import { z } from 'zod';
 import { postingDateOf } from '../../deliveries/api-support.js';
-import { createCallOff, createDelivery, createLot } from '../../deliveries/deliveries.server.js';
+import {
+  createCallOff,
+  createDelivery,
+  createLot,
+  getCallOff,
+} from '../../deliveries/deliveries.server.js';
 import { createContract } from '../../contracts/contracts.server.js';
 import { companyInput } from '../../master-data/companies.js';
 import { createCompany, updateCompany } from '../../master-data/companies.server.js';
@@ -164,7 +169,7 @@ export const createContractTool = organisationTool({
   name: 'create_contract',
   title: 'Register a contract',
   description:
-    'Register a purchase or sales contract exactly as the contract form does; it also builds the pricing lines and hedging lines. contract: { direction: "purchase"|"sales", partnerId (bp_...), externalNumber?, ourReference?, expectedDeliveryMonth? (YYYY-MM), expectedShipmentMonth?, paymentDaysProvisional?, paymentDaysFinal?, freightReimbursementCap?, holdingTitleDate?, startDate, endDate, currency, provisionalPct?, spotExchangeRate?, deliveryDate?, fixedCosts?, freightReimbursement?, postingDate?, charges: [{ code, description?, amountPerWmt }], otherConditions?: [{ description, direction?: "deduct"|"add" (default deduct), amount (positive decimal string, a lump sum for the whole contract, no basis), currency? (the contract currency) }], containerLimits?: [{ containerType, maxWmt }], items: [{ materialId, quantity (decimal string), unit: "kg"|"lb"|"mt", tolerancePct?, toleranceOption?: "buyer"|"seller", quantityBasis?: "wet_product"|"dry_product"|"contained_metal", quantityBasisElement? (with contained_metal), quality?: [{ element, basis: "NWW"|"NDW", percentage, minPct?, maxPct? }], pricing: [{ kind?: "final"|"provisional" (every metal needs a final line), qpEvent?: "holding_title_certificate"|"delivery" (with qpOffset instead of a month), metalReferenceId, payablePct, qpRule: "spot"|"first_n_business_days"|"month_average"|"fixed_month", qpN?, qpOffset?, qpMonth?, quantity?, unit? }] }] }. Dates are ISO.',
+    'Register a purchase or sales contract exactly as the contract form does; it also builds the pricing lines and hedging lines. contract: { direction: "purchase"|"sales", partnerId (bp_...), externalNumber?, ourReference?, expectedDeliveryMonth? (YYYY-MM), expectedShipmentMonth?, paymentDaysProvisional?, paymentDaysFinal?, freightReimbursementCap?, holdingTitleDate?, contractType?: "spot"|"term" (a spot contract gets its call-off automatically, one per item; a manual call-off on it is refused), incoterm? (EXW|FCA|FAS|FOB|CFR|CIF|CPT|CIP|DAP|DPU|DDP), incotermPlace? (named place as printed, needs incoterm), incotermVersion? (2020 default, or 2010), startDate, endDate, currency, provisionalPct?, spotExchangeRate?, deliveryDate?, fixedCosts?, freightReimbursement?, postingDate?, charges: [{ code, description?, amountPerWmt }], otherConditions?: [{ description, direction?: "deduct"|"add" (default deduct), amount (positive decimal string, a lump sum for the whole contract, no basis), currency? (the contract currency) }], penalties?: [{ elements ("As" or a sum "Pb+Zn"), unit: "pct"|"ppm"|"g_per_dmt", freeLimit, step (above 0), ratePerStep (decimal strings), currency? (the contract currency), rateBasis?: "dmt"|"wmt" (default dmt), rejectionLimit? (above freeLimit), proRata? (boolean), cap?, itemLineNo? (the item the row is for; empty = whole contract) }] (the impurity penalty schedule), containerLimits?: [{ containerType, maxWmt }], items: [{ materialId, quantity (decimal string), unit: "kg"|"lb"|"mt", tolerancePct?, toleranceOption?: "buyer"|"seller", quantityBasis?: "wet_product"|"dry_product"|"contained_metal", quantityBasisElement? (with contained_metal), originCountry? (ISO 3166 alpha-2, e.g. NC), originText? (origin as printed), quality?: [{ element, basis: "NWW"|"NDW", percentage, minPct?, maxPct?, contractualPct? (the figure the contract states, the Contractual stage value) }], pricing: [{ kind?: "final"|"provisional" (every metal needs a final line), qpEvent?: "holding_title_certificate"|"delivery" (with qpOffset instead of a month), metalReferenceId, payablePct, qpRule: "spot"|"first_n_business_days"|"month_average"|"fixed_month", qpN?, qpOffset?, qpMonth?, quantity?, unit? }] }] }. Dates are ISO.',
   readOnly: false,
   input: z.object({ contract: body('The contract, as described above.') }),
   run: async (ctx, input) => {
@@ -179,13 +184,19 @@ export const createCallOffTool = organisationTool({
   name: 'create_call_off',
   title: 'Register a call-off',
   description:
-    'Register a call-off of one item of an open contract. callOff: { contractId, itemId, quantity (decimal string), unit: "kg"|"lb"|"mt", callOffDate, postingDate? }.',
+    'Register a call-off of one item of an open contract. callOff: { contractId, itemId, quantity (decimal string), unit: "kg"|"lb"|"mt", callOffDate, quantityBasis?: "wet_product"|"dry_product"|"contained_metal", quantityBasisElement? (e.g. "Ni", only for contained_metal), postingDate? }. Left out, the call-off takes its item\'s quantity basis; another basis is accepted only when the item\'s quality can convert it, else refused with the reason.',
   readOnly: false,
   input: z.object({ callOff: body('The call-off, as described above.') }),
   run: async (ctx, input) => {
     const postingDate = await postingDateOf(ctx.tenant, input.callOff);
     const callOffId = await createCallOff(ctx.tenant, input.callOff, postingDate);
-    return { id: callOffId, contractId: input.callOff.contractId ?? null };
+    const created = await getCallOff(ctx.tenant, callOffId);
+    return {
+      id: callOffId,
+      contractId: input.callOff.contractId ?? null,
+      quantityBasis: created?.quantityBasis ?? null,
+      quantityBasisElement: created?.quantityBasisElement ?? null,
+    };
   },
 });
 

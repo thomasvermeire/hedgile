@@ -44,7 +44,12 @@ INSERT INTO business_partners (id, organisation_id, role, number, name, address_
   ('bp_glencore', 'org_hedgile', 'vendor', 'V000001', 'Glencore International AG',
    'Baarermattstrasse 3', NULL, 'Baar', '6340', 'CH', NULL),
   ('bp_traxys_fe', 'org_hedgile', 'customer', 'C000001', 'Traxys Far East Limited',
-   '15th Floor, Centre Point', '181-185 Gloucester Road', 'Wan Chai', NULL, 'HK', 'Nicholas Nickelby');
+   '15th Floor, Centre Point', '181-185 Gloucester Road', 'Wan Chai', NULL, 'HK', 'Nicholas Nickelby')
+ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, number = EXCLUDED.number, name = EXCLUDED.name,
+  address_line_1 = EXCLUDED.address_line_1, address_line_2 = EXCLUDED.address_line_2,
+  city = EXCLUDED.city, postal_code = EXCLUDED.postal_code, country = EXCLUDED.country,
+  contact_person = EXCLUDED.contact_person, contact_email = NULL, contact_phone = NULL,
+  vat_number = NULL;
 
 -- Settings > Books and Markets: Ni and Co, kg, USD, active from 01/12/2018, open-ended
 INSERT INTO metals (id, organisation_id, symbol, name) VALUES
@@ -221,16 +226,17 @@ FROM (VALUES
 JOIN prices p ON p.id = v.id AND p.organisation_id = 'org_hedgile'
 ON CONFLICT DO NOTHING;
 
--- Settings > Quality stages: TA, PA, FA active; the others locked
+-- Settings > Quality stages: TA, CA, PA, FA active; the others locked
 INSERT INTO quality_stages (id, organisation_id, code, name, description, status, sort_order) VALUES
   ('qs_ta', 'org_hedgile', 'TA', 'Typical', 'Typical analysis, material-based', 'active', 1),
-  ('qs_pa', 'org_hedgile', 'PA', 'Provisional', 'Provisional analysis', 'active', 2),
-  ('qs_la', 'org_hedgile', 'LA', 'Lab', 'Own laboratory analysis', 'locked', 3),
-  ('qs_ex', 'org_hedgile', 'EX', 'Exchange', 'Exchange of results between buyer and seller', 'locked', 4),
-  ('qs_va', 'org_hedgile', 'VA', 'Vendor', 'Vendor analysis', 'locked', 5),
-  ('qs_ua', 'org_hedgile', 'UA', 'Umpire', 'Umpire analysis', 'locked', 6),
-  ('qs_fa', 'org_hedgile', 'FA', 'Final', 'Final analysis', 'active', 7),
-  ('qs_is', 'org_hedgile', 'IS', 'ISO', 'ISO standard analysis', 'locked', 8);
+  ('qs_ca', 'org_hedgile', 'CA', 'Contractual', 'Contractual analysis, contract-based', 'active', 2),
+  ('qs_pa', 'org_hedgile', 'PA', 'Provisional', 'Provisional analysis', 'active', 3),
+  ('qs_la', 'org_hedgile', 'LA', 'Lab', 'Own laboratory analysis', 'locked', 4),
+  ('qs_ex', 'org_hedgile', 'EX', 'Exchange', 'Exchange of results between buyer and seller', 'locked', 5),
+  ('qs_va', 'org_hedgile', 'VA', 'Vendor', 'Vendor analysis', 'locked', 6),
+  ('qs_ua', 'org_hedgile', 'UA', 'Umpire', 'Umpire analysis', 'locked', 7),
+  ('qs_fa', 'org_hedgile', 'FA', 'Final', 'Final analysis', 'active', 8),
+  ('qs_is', 'org_hedgile', 'IS', 'ISO', 'ISO standard analysis', 'locked', 9);
 
 -- Settings > Parameters
 -- Units of measure: kg is the base; the rounding rules (values 2, quantities 5, half up) are the

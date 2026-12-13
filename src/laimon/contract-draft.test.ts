@@ -28,8 +28,8 @@ describe('the lines of a contract draft', () => {
       'Ni | 38 | 42\nH2O |  | 50'
     );
     expect(parseAnalysisLines(analysis).lines).toEqual([
-      { element: 'Ni', min: '38', max: '42' },
-      { element: 'H2O', min: '', max: '50' },
+      { element: 'Ni', min: '38', max: '42', value: '' },
+      { element: 'H2O', min: '', max: '50', value: '' },
     ]);
   });
 
@@ -251,5 +251,27 @@ describe('drafting the Glencore specimen', () => {
       'Metal final',
     ]);
     expect(contractDraftProblems((n) => fields[n]?.value)).toEqual([]);
+  });
+});
+
+describe('contractualAnalysis with a value (AC2)', () => {
+  it('AC2: the fourth part is the value, optional, and older three-part lines still read', () => {
+    const parsed = parseAnalysisLines('Ni | 38 | 42 | 40\nH2O | | 50\nAs | | 0.5 | \nCo | | | 3.5');
+    expect(parsed.unreadable).toEqual([]);
+    expect(parsed.lines).toEqual([
+      { element: 'Ni', min: '38', max: '42', value: '40' },
+      { element: 'H2O', min: '', max: '50', value: '' },
+      { element: 'As', min: '', max: '0.5', value: '' },
+      { element: 'Co', min: '', max: '', value: '3.5' },
+    ]);
+    expect(formatAnalysisLines(parsed.lines)).toBe(
+      'Ni | 38 | 42 | 40\nH2O |  | 50\nAs |  | 0.5\nCo |  |  | 3.5'
+    );
+  });
+
+  it('AC2: a value outside 0-100, a fifth part or a line with nothing is named', () => {
+    expect(parseAnalysisLines('Ni | 38 | 42 | 140').unreadable).toHaveLength(1);
+    expect(parseAnalysisLines('Ni | 38 | 42 | 40 | 1').unreadable).toHaveLength(1);
+    expect(parseAnalysisLines('Ni | | |').unreadable).toHaveLength(1);
   });
 });

@@ -331,4 +331,23 @@ describe('Details tab of the contract record page: contract terms', () => {
       })
     ).toBe('Average of M+2 of the delivery');
   });
+
+  it('AC2 the Details tab shows the contract type and a changed type is posted', async () => {
+    const { sent } = renderPage({ ...glencore, contractType: 'term' });
+    const header = screen.getByRole('tabpanel', { name: 'Header' });
+    expect(lineOf(header, 'Contract type')).toHaveTextContent('Term');
+    await editLine('Contract type', async (box) => {
+      await userEvent.selectOptions(within(box).getByLabelText('Contract type'), 'spot');
+    });
+    await userEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    expect(sent[0]?.contractType).toBe('spot');
+  });
+
+  it('AC2 a contract with no type stated shows Not set and posts an empty type', async () => {
+    const { sent } = renderPage({ ...glencore, contractType: null });
+    const header = screen.getByRole('tabpanel', { name: 'Header' });
+    expect(lineOf(header, 'Contract type')).toHaveTextContent('Not set');
+    await userEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    expect(sent[0]?.contractType).toBe('');
+  });
 });

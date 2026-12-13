@@ -1,14 +1,16 @@
 /** Inspection lots, analyses and certificates as the browser needs them too (data: analysis.server.ts). */
 import { z } from 'zod';
+import type { ContractualValue } from './contractual.js';
 import { analysisBases, type AnalysisBasis } from '../master-data/materials.js';
 import { isIsoDate } from '../posting/dates.js';
 import { decimalString } from '../units/decimal.js';
 
 /**
  * Which stage decides the quality a lot is valued on: the final analysis (FA) if present,
- * otherwise the provisional analysis (PA), otherwise the typical analysis (TA).
+ * otherwise the provisional analysis (PA), otherwise the contractual analysis (CA, the contract's
+ * own table, never an analysis of the lot), otherwise the typical analysis (TA).
  */
-export const QUALITY_PRECEDENCE = ['FA', 'PA', 'TA'] as const;
+export const QUALITY_PRECEDENCE = ['FA', 'PA', 'CA', 'TA'] as const;
 
 /** The code of the stage that wins among the codes that have an analysis; null when none does. */
 export function activeStageCode(codesWithAnalysis: readonly string[]): string | null {
@@ -140,8 +142,13 @@ export interface Certificate {
 /** The quality a lot is valued on, and where it comes from. */
 export interface ActiveQuality {
   stage: { id: string; code: string; name: string } | null;
-  /** `analysis`: a stored analysis; `typical`: the material's typical analysis (no TA analysis stored). */
-  source: 'analysis' | 'typical' | 'none';
+  /**
+   * `analysis`: a stored analysis; `contractual`: the contract item's Contractual analysis (stage CA);
+   * `typical`: the material's typical analysis (no TA analysis stored).
+   */
+  source: 'analysis' | 'contractual' | 'typical' | 'none';
   analysisId: string | null;
   lines: AnalysisLine[];
+  /** With source `contractual`: each line's kind (payable / impurity / moisture) and where its value comes from. */
+  contractual?: ContractualValue[];
 }
