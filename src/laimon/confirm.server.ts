@@ -170,7 +170,7 @@ async function qualityWithLimits(tenant: Tenant, materialId: unknown, analysis: 
     typeof materialId === 'string'
       ? ((await defaultQualityFromTypicalAnalysis(tenant, materialId))?.lines ?? [])
       : [];
-  const limits = new Map<string, { min: string; max: string }>();
+  const limits = new Map<string, { min: string; max: string; value: string }>();
   for (const row of analysis as Record<string, unknown>[]) {
     const element = typeof row.element === 'string' ? elementSymbol(row.element) : '';
     if (!element) continue;
@@ -183,14 +183,20 @@ async function qualityWithLimits(tenant: Tenant, materialId: unknown, analysis: 
     limits.set(element, {
       min: typeof row.min === 'string' ? row.min : '',
       max: typeof row.max === 'string' ? row.max : '',
+      value: typeof row.value === 'string' ? row.value : '',
     });
   }
   const lines = typical.map((line) => {
     const limit = limits.get(line.element);
     limits.delete(line.element);
     return limit
-      ? { ...line, minPct: limit.min || null, maxPct: limit.max || null }
-      : { ...line, minPct: null, maxPct: null };
+      ? {
+          ...line,
+          minPct: limit.min || null,
+          maxPct: limit.max || null,
+          contractualPct: limit.value || null,
+        }
+      : { ...line, minPct: null, maxPct: null, contractualPct: null };
   });
   // An element with limits but no typical value: its typical value is not known, the nearer limit stands in
   for (const [element, limit] of limits) {
@@ -200,6 +206,7 @@ async function qualityWithLimits(tenant: Tenant, materialId: unknown, analysis: 
       basis: element === 'H2O' ? 'NWW' : 'NDW',
       minPct: limit.min || null,
       maxPct: limit.max || null,
+      contractualPct: limit.value || null,
     });
   }
   return lines;

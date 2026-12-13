@@ -56,9 +56,30 @@ describe('/api/contracts', () => {
     });
     // quality defaults to the material's typical analysis
     expect(item?.quality).toEqual([
-      { element: 'H2O', percentage: '46', basis: 'NWW', minPct: null, maxPct: null },
-      { element: 'Ni', percentage: '40', basis: 'NDW', minPct: null, maxPct: null },
-      { element: 'Co', percentage: '4', basis: 'NDW', minPct: null, maxPct: null },
+      {
+        element: 'H2O',
+        percentage: '46',
+        basis: 'NWW',
+        minPct: null,
+        maxPct: null,
+        contractualPct: null,
+      },
+      {
+        element: 'Ni',
+        percentage: '40',
+        basis: 'NDW',
+        minPct: null,
+        maxPct: null,
+        contractualPct: null,
+      },
+      {
+        element: 'Co',
+        percentage: '4',
+        basis: 'NDW',
+        minPct: null,
+        maxPct: null,
+        contractualPct: null,
+      },
     ]);
     expect(item?.pricing).toMatchObject([
       {

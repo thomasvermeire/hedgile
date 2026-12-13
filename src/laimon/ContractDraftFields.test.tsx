@@ -114,7 +114,7 @@ describe('the contract confirm form', () => {
     expect(built.ok).toBe(true);
     if (built.ok) {
       expect(built.body.charges).toMatchObject([{ name: 'Treatment' }, { name: 'Insurance' }]);
-      expect(built.body.analysis).toEqual([{ element: 'H2O', min: '', max: '50' }]);
+      expect(built.body.analysis).toEqual([{ element: 'H2O', min: '', max: '50', value: '' }]);
       const pricing = (built.body.items as { pricing: { kind: string }[] }[])[0]!.pricing;
       expect(pricing.map((p) => p.kind)).toEqual(['final', 'provisional', 'final']);
     }

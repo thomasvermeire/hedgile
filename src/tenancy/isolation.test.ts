@@ -765,7 +765,7 @@ describe('AC6 organisation isolation', () => {
   });
 
   it('AC6 quality stages: another organisation sees and changes none of them', async () => {
-    expect(await listQualityStages(hedgile)).toHaveLength(8);
+    expect(await listQualityStages(hedgile)).toHaveLength(9);
     expect(await listQualityStages(other)).toEqual([]);
     expect(await activeQualityStages(other)).toEqual([]);
     expect(await getQualityStage(other, 'qs_ta')).toBeNull();
@@ -778,7 +778,7 @@ describe('AC6 organisation isolation', () => {
     // The same code is free in another organisation, and stays its own.
     await addQualityStage(other, newStageInput.parse({ code: 'TA', name: 'Their TA' }));
     expect((await listQualityStages(other)).map((s) => s.name)).toEqual(['Their TA']);
-    expect(await listQualityStages(hedgile)).toHaveLength(8);
+    expect(await listQualityStages(hedgile)).toHaveLength(9);
   });
   it('AC6 contracts: another organisation sees, changes and uses none of them', async () => {
     const id = await createContract(hedgile, sampleContract(), '2026-12-08');

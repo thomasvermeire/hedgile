@@ -64,6 +64,7 @@ export function savedParts(c: ContractDetail): SavedParts {
         percentage: q.percentage,
         minPct: text(q.minPct),
         maxPct: text(q.maxPct),
+        contractualPct: text(q.contractualPct),
       })),
       containers: c.containerLimits.map((l) => ({
         containerType: l.containerType,

@@ -83,7 +83,8 @@ function qualityRows(form: FormData) {
     'percentage',
     'minPct',
     'maxPct',
-  ]).filter((l) => l.percentage || l.minPct || l.maxPct);
+    'contractualPct',
+  ]).filter((l) => l.percentage || l.minPct || l.maxPct || l.contractualPct);
   return lines.length > 0 ? lines : undefined;
 }
 

@@ -50,6 +50,9 @@ function sourceText(lot: Lot | null, quality: ActiveQuality | null): string {
   if (quality?.source === 'analysis' && quality.stage) {
     return `${quality.stage.name} (${quality.stage.code}) of this lot`;
   }
+  if (quality?.source === 'contractual' && quality.stage) {
+    return `${quality.stage.name} (${quality.stage.code}), the contract's analysis`;
+  }
   if (quality?.source === 'typical' && quality.stage) {
     return `${quality.stage.name} (${quality.stage.code}), the material's typical analysis`;
   }

@@ -43,8 +43,22 @@ describe('Contractual analysis on the contract', () => {
     const { id } = (await res.json()) as { id: string };
     const contract = await get<ContractDetail>(s, `/api/contracts/${id}`);
     expect(contract.items[0]?.quality).toEqual([
-      { element: 'H2O', percentage: '46', basis: 'NWW', minPct: null, maxPct: '50' },
-      { element: 'Ni', percentage: '40', basis: 'NDW', minPct: '38', maxPct: '42' },
+      {
+        element: 'H2O',
+        percentage: '46',
+        basis: 'NWW',
+        minPct: null,
+        maxPct: '50',
+        contractualPct: null,
+      },
+      {
+        element: 'Ni',
+        percentage: '40',
+        basis: 'NDW',
+        minPct: '38',
+        maxPct: '42',
+        contractualPct: null,
+      },
     ]);
   });
 
@@ -72,7 +86,14 @@ describe('Contractual analysis on the contract', () => {
     expect(replaced.status).toBe(200);
     const contract = await get<ContractDetail>(s, `/api/contracts/${id}`);
     expect(contract.items[0]?.quality).toEqual([
-      { element: 'H2O', percentage: '46', basis: 'NWW', minPct: null, maxPct: '48' },
+      {
+        element: 'H2O',
+        percentage: '46',
+        basis: 'NWW',
+        minPct: null,
+        maxPct: '48',
+        contractualPct: null,
+      },
     ]);
   });
 

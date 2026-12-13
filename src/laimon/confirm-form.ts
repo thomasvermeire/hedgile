@@ -266,7 +266,7 @@ const PENALTY_FIELDS = [
 ];
 /** A penalty row counts as filled once it has an element, a free limit or a rate. */
 const PENALTY_FILL = ['elements', 'freeLimit', 'ratePerStep'];
-const ANALYSIS_FIELDS = ['element', 'min', 'max'];
+const ANALYSIS_FIELDS = ['element', 'min', 'max', 'value'];
 const CONTAINER_FIELDS = ['containerType', 'maxWmt'];
 const LINE_FIELDS = ['element', 'assayPct', 'payablePct', 'metalPrice'];
 

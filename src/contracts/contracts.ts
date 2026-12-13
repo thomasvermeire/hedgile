@@ -206,6 +206,8 @@ export const qualityLineInput = z
     /** The contract's limits for the element (either may be left out): the item's Contractual analysis. */
     minPct: optionalPercentage,
     maxPct: optionalPercentage,
+    /** The figure the contract states for the element (guaranteed or typical); the Contractual stage value. */
+    contractualPct: optionalPercentage,
   })
   .refine((q) => q.minPct === null || q.maxPct === null || Number(q.minPct) <= Number(q.maxPct), {
     path: ['maxPct'],
@@ -578,6 +580,8 @@ export interface QualityLine {
   /** The contract's limits (null: none); absent on a typical analysis. */
   minPct?: string | null;
   maxPct?: string | null;
+  /** The figure the contract states (null: none, the cautious bound stands in). */
+  contractualPct?: string | null;
 }
 
 export interface PricingCondition extends QpTerms {
