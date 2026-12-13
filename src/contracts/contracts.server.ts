@@ -14,6 +14,7 @@ import { provenanceStatement } from '../provenance/provenance.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import { chargeDirectionLabels } from './charges.js';
 import { otherConditionField, type OtherCondition } from './other-conditions.js';
+import { penaltyField, penaltyUnitLabels, type Penalty } from './penalties.js';
 import {
   contractInput,
   eventMonth,
@@ -212,6 +213,7 @@ export async function getContract(tenant: Tenant, id: string): Promise<ContractD
     [tenant.organisationId, id]
   );
   const otherConditions = await listOtherConditions(tenant, id);
+  const penalties = await listPenalties(tenant, id);
   const containerLimits = await tenant.db.query<ContainerLimit>(
     `SELECT container_type AS "containerType", ${num('max_wmt', 'maxWmt')} FROM contract_container_limits
       WHERE organisation_id = $1 AND contract_id = $2 ORDER BY sort_order`,
@@ -232,6 +234,7 @@ export async function getContract(tenant: Tenant, id: string): Promise<ContractD
     holdingTitleDate: header?.holdingTitleDate ?? null,
     charges,
     otherConditions,
+    penalties,
     containerLimits,
     items: await listContractItems(tenant, id),
   };
@@ -248,6 +251,22 @@ export async function listOtherConditions(
   return tenant.db.query<OtherCondition>(
     `SELECT line_no AS "lineNo", description, direction, ${num('amount', 'amount')}, currency
        FROM contract_other_conditions
+      WHERE organisation_id = $1 AND contract_id = $2 ORDER BY line_no`,
+    [tenant.organisationId, contractId]
+  );
+}
+
+/**
+ * The impurity penalty schedule of a contract (see penalties.ts) by line number. Empty for a contract
+ * that is not this organisation's and for one with no penalty clause.
+ */
+export async function listPenalties(tenant: Tenant, contractId: string): Promise<Penalty[]> {
+  return tenant.db.query<Penalty>(
+    `SELECT line_no AS "lineNo", item_line_no AS "itemLineNo", elements, unit,
+            ${num('free_limit', 'freeLimit')}, ${num('step', 'step')},
+            ${num('rate_per_step', 'ratePerStep')}, currency, rate_basis AS "rateBasis",
+            ${num('rejection_limit', 'rejectionLimit')}, pro_rata AS "proRata", ${num('cap', 'cap')}
+       FROM contract_penalties
       WHERE organisation_id = $1 AND contract_id = $2 ORDER BY line_no`,
     [tenant.organisationId, contractId]
   );
@@ -425,6 +444,11 @@ function childStatements(
       org,
       contractId
     ),
+    sql(
+      'DELETE FROM contract_penalties WHERE organisation_id = $1 AND contract_id = $2',
+      org,
+      contractId
+    ),
     // Items that are no longer on the contract go, with their conditions and pricing lines.
     sql(
       'DELETE FROM contract_items WHERE organisation_id = $1 AND contract_id = $2 AND NOT (id = ANY($3::text[]))',
@@ -481,6 +505,47 @@ function childStatements(
           { name: 'description', value: other.description },
           { name: 'effect', value: chargeDirectionLabels[other.direction] },
           { name: 'currency', value: other.currency ?? input.currency },
+        ],
+      })
+    )
+  );
+  penaltiesAudit(input).forEach((p) =>
+    out.push(
+      sql(
+        `INSERT INTO contract_penalties (id, organisation_id, contract_id, line_no, item_line_no, elements, unit,
+                                         free_limit, step, rate_per_step, currency, rate_basis, rejection_limit,
+                                         pro_rata, cap, posting_date)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+        newId('cpn'),
+        org,
+        contractId,
+        p.lineNo,
+        p.itemLineNo,
+        p.elements,
+        p.unit,
+        p.freeLimit,
+        p.step,
+        p.ratePerStep,
+        p.currency,
+        p.rateBasis,
+        p.rejectionLimit,
+        p.proRata,
+        p.cap,
+        postingDate
+      ),
+      provenanceStatement(tenant, {
+        objectType: 'contract',
+        objectId: contractId,
+        field: penaltyField(p.lineNo),
+        value: p.ratePerStep,
+        trigger: 'pricing_conditions',
+        mode: 'manual',
+        formula: `impurity penalty for ${p.elements}: rate per step above the free limit`,
+        inputs: [
+          { name: 'elements', value: p.elements },
+          { name: 'free limit', value: `${p.freeLimit} ${penaltyUnitLabels[p.unit]}` },
+          { name: 'step', value: `${p.step} ${penaltyUnitLabels[p.unit]}` },
+          { name: 'currency', value: p.currency },
         ],
       })
     )
@@ -719,6 +784,52 @@ function otherConditionsAudit(input: ParsedContractInput) {
   }));
 }
 
+/** The penalty schedule as saved, for the rows and the audit rows of the save. */
+function penaltiesAudit(input: ParsedContractInput): Penalty[] {
+  return input.penalties.map((p, i) => ({
+    lineNo: i + 1,
+    itemLineNo: p.itemLineNo,
+    elements: p.elements,
+    unit: p.unit,
+    freeLimit: p.freeLimit,
+    step: p.step,
+    ratePerStep: p.ratePerStep,
+    currency: p.currency ?? input.currency,
+    rateBasis: p.rateBasis,
+    rejectionLimit: p.rejectionLimit,
+    proRata: p.proRata,
+    cap: p.cap,
+  }));
+}
+
+/**
+ * The audit row of a change to the penalty schedule (who and when come with the audit row itself):
+ * the schedule before and after. Nothing when the schedule is the same as before.
+ */
+function penaltiesChangeAudit(
+  tenant: Tenant,
+  contractId: string,
+  before: readonly Penalty[],
+  after: readonly Penalty[]
+): Statement[] {
+  // '0.20' typed and '0.2' read back are the same figure
+  const canon = (rows: readonly Penalty[]) =>
+    JSON.stringify(rows, (_key, v: unknown) =>
+      typeof v === 'string' && /^\d+\.\d+$/.test(v) ? v.replace(/0+$/, '').replace(/\.$/, '') : v
+    );
+  if (canon(before) === canon(after)) return [];
+  return [
+    auditStatement({
+      organisationId: tenant.organisationId,
+      userId: tenant.userId,
+      action: 'contract.penalties_changed',
+      objectType: 'contract',
+      objectId: contractId,
+      details: { before, after },
+    }),
+  ];
+}
+
 const numberPrefix: Record<Direction, string> = { purchase: 'PC', sales: 'SC' };
 
 /**
@@ -791,8 +902,10 @@ export async function createContract(
         direction: input.direction,
         items: items.length,
         otherConditions: otherConditionsAudit(input),
+        penalties: penaltiesAudit(input),
       },
     }),
+    ...penaltiesChangeAudit(tenant, id, [], penaltiesAudit(input)),
   ]);
   await hedgeContract(tenant, id);
   await snapshotAfter(tenant, id, {
@@ -828,6 +941,7 @@ export async function updateContract(
     'SELECT id, item_id AS "itemId", metal_reference_id || \':\' || kind AS ref FROM pricing_lines WHERE organisation_id = $1 AND contract_id = $2',
     [tenant.organisationId, id]
   );
+  const penaltiesBefore = await listPenalties(tenant, id);
   const items = await resolve(tenant, input, {
     items: new Map(existingItems.map((i) => [i.lineNo, i.id])),
     lines: new Map(existingLines.map((l) => [`${l.itemId}:${l.ref}`, l.id])),
@@ -879,8 +993,13 @@ export async function updateContract(
       action: 'contract.updated',
       objectType: 'contract',
       objectId: id,
-      details: { items: items.length, otherConditions: otherConditionsAudit(input) },
+      details: {
+        items: items.length,
+        otherConditions: otherConditionsAudit(input),
+        penalties: penaltiesAudit(input),
+      },
     }),
+    ...penaltiesChangeAudit(tenant, id, penaltiesBefore, penaltiesAudit(input)),
   ]);
   await hedgeContract(tenant, id);
   return true;

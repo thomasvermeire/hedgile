@@ -237,12 +237,13 @@ describe('One layout for a draft and a saved contract', () => {
       'Delivery maximum per container type',
     ]);
     expect(isSubsequence(draft.item.lines, saved.item.lines)).toBe(true);
-    // Pricing conditions: a card per metal, then charges and costs
-    expect(saved.pricing.cards.slice(-2)).toEqual(draft.pricing.cards.slice(-2));
+    // Pricing conditions: a card per metal, then charges, costs and the impurity penalties
+    expect(saved.pricing.cards.slice(-3)).toEqual(draft.pricing.cards.slice(-3));
     expect(saved.pricing.cards).toEqual([
       'Nickel · LME Nickel Cash',
       'Charges',
       'Fixed costs and other pricing conditions',
+      'Impurity penalties',
     ]);
     expect(saved.pricing.lines).toEqual([
       'Fixed costs',

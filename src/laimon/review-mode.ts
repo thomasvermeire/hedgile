@@ -89,6 +89,7 @@ export const contractSources: Record<string, readonly string[]> = {
   charges: ['charges'],
   pricing: ['pricingLines', 'priceBasis'],
   analysis: ['contractualAnalysis'],
+  penalties: ['penalties'],
 };
 
 /** The draft field (name and reading) a form field or block starts from; the first candidate when none has a value. */
@@ -180,6 +181,7 @@ export const cardDefs: Record<string, CardDef> = {
   },
   'card:quality': { label: 'Contractual analysis', names: ['analysis'] },
   'card:charges': { label: 'Charges', names: ['charges'] },
+  'card:penalties': { label: 'Impurity penalties', names: ['penalties'] },
   // Laimon is not asked to read fixed costs or freight, so this pill says "Not in PDF"
   'card:costs': { label: 'Fixed costs and other pricing conditions', names: [] },
 };

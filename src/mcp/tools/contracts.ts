@@ -98,7 +98,7 @@ export const getContractTool = organisationTool({
   name: 'get_contract',
   title: 'One contract in full',
   description:
-    'One contract with its items (quality, pricing conditions), charges, other pricing conditions (lump sums for the whole contract: description, direction deduct|add, amount, currency), call-offs, deliveries, lots, inspection lots, analyses, certificates, the active quality of each lot (final FA, else PA, else TA; null when no analysis is known), invoices and pricing lines. Pass the contract id or its number (e.g. PC000001 or P118317).',
+    'One contract with its items (quality, pricing conditions), charges, other pricing conditions (lump sums for the whole contract: description, direction deduct|add, amount, currency), the impurity penalty schedule in `contract.penalties` (one row per element or element sum such as Pb+Zn: unit pct|ppm|g_per_dmt, freeLimit, step, ratePerStep, currency, rateBasis dmt|wmt, rejectionLimit, proRata, cap; an empty list when the contract has no penalty clause), call-offs, deliveries, lots, inspection lots, analyses, certificates, the active quality of each lot (final FA, else PA, else TA; null when no analysis is known), invoices and pricing lines. Pass the contract id or its number (e.g. PC000001 or P118317).',
   readOnly: true,
   input: z.object({
     contract: z.string().trim().min(1).describe('Contract id or number.'),

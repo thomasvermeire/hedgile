@@ -76,6 +76,8 @@ export const purchaseContractKindInfo: ExtractionKindInfo = {
       'Pricing lines: reference | final or provisional | payable % | QP rule | n days | M+ | month or event, one per line',
     contractualAnalysis:
       'Contractual analysis: element | min % | max %, one per line (H2O for moisture)',
+    penalties:
+      'Impurity penalties: elements | unit (%, ppm or g/dmt) | free limit | step | rate per step | currency | rate basis (dmt or wmt) | rejection limit | pro rata (yes or no) | cap, one per line',
   },
 };
 
