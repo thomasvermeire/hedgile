@@ -76,7 +76,7 @@ function useRows<T>(start: T[], blank: T) {
 }
 
 const blankCharge: ChargeDraftLine = { name: '', unitCost: '', unitBasis: 'WMT', currency: '' };
-const blankAnalysis: AnalysisDraftLine = { element: '', min: '', max: '' };
+const blankAnalysis: AnalysisDraftLine = { element: '', min: '', max: '', value: '' };
 
 interface PricingRow extends PricingDraftLine {
   /** The metal reference id the line was matched to (or the user chose). */
@@ -498,6 +498,12 @@ export function ContractFields({
             name={`analysis.${n}.max`}
             defaultValue={line.max}
             error={error(`analysis.${n}.max`)}
+          />
+          <Field
+            label="Value %"
+            name={`analysis.${n}.value`}
+            defaultValue={line.value}
+            error={error(`analysis.${n}.value`)}
           />
           <RemoveButton
             label={`Remove analysis line ${n + 1}`}

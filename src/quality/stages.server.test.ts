@@ -56,10 +56,11 @@ describe('quality stages', () => {
     return rows.map((r) => r.action);
   }
 
-  it('seeds TA, PA and FA active and the rest locked, in order', async () => {
+  it('seeds TA, CA, PA and FA active and the rest locked, in order', async () => {
     const stages = await listQualityStages(admin);
     expect(stages.map((s) => [s.code, s.status])).toEqual([
       ['TA', 'active'],
+      ['CA', 'active'],
       ['PA', 'active'],
       ['LA', 'locked'],
       ['EX', 'locked'],
@@ -68,13 +69,13 @@ describe('quality stages', () => {
       ['FA', 'active'],
       ['IS', 'locked'],
     ]);
-    expect((await activeQualityStages(admin)).map((s) => s.code)).toEqual(['TA', 'PA', 'FA']);
+    expect((await activeQualityStages(admin)).map((s) => s.code)).toEqual(['TA', 'CA', 'PA', 'FA']);
   });
 
   it('adds a stage that starts active, last in order, and audits it', async () => {
     const id = await addQualityStage(admin, newStageInput.parse({ code: 'zz', name: 'Zed' }));
     const stage = await byCode('ZZ');
-    expect(stage).toMatchObject({ id, name: 'Zed', status: 'active', sortOrder: 9 });
+    expect(stage).toMatchObject({ id, name: 'Zed', status: 'active', sortOrder: 10 });
     expect((await activeQualityStages(admin)).map((s) => s.code)).toContain('ZZ');
     expect(await auditActions()).toEqual(['quality_stage.created']);
   });
@@ -83,7 +84,7 @@ describe('quality stages', () => {
     await expect(
       addQualityStage(admin, newStageInput.parse({ code: 'TA', name: 'Again' }))
     ).rejects.toBeInstanceOf(StageCodeTakenError);
-    expect(await listQualityStages(admin)).toHaveLength(8);
+    expect(await listQualityStages(admin)).toHaveLength(9);
     expect(await auditActions()).toEqual([]);
   });
 
@@ -100,7 +101,7 @@ describe('quality stages', () => {
     const pa = await byCode('PA');
     expect(await setQualityStageActive(admin, pa.id, false)).toBe(true);
     expect((await byCode('PA')).status).toBe('inactive');
-    expect((await activeQualityStages(admin)).map((s) => s.code)).toEqual(['TA', 'FA']);
+    expect((await activeQualityStages(admin)).map((s) => s.code)).toEqual(['TA', 'CA', 'FA']);
     expect(await setQualityStageActive(admin, pa.id, true)).toBe(true);
     expect((await byCode('PA')).status).toBe('active');
     expect(await auditActions()).toEqual(['quality_stage.deactivated', 'quality_stage.activated']);
@@ -146,7 +147,7 @@ describe('quality stages', () => {
       updateQualityStage(user, ta.id, stageInput.parse({ name: 'X' }))
     ).rejects.toBeInstanceOf(ForbiddenError);
     await expect(setQualityStageActive(user, ta.id, false)).rejects.toBeInstanceOf(ForbiddenError);
-    expect((await listQualityStages(user)).length).toBe(8);
+    expect((await listQualityStages(user)).length).toBe(9);
     expect(await auditActions()).toEqual([]);
   });
 });

@@ -6,7 +6,8 @@
  *   charges:             name | unit cost | unit basis | currency        Shipping and handling | -80 | WMT | USD
  *   pricingLines:        reference | kind | payable % | QP rule | n days | M+ | month (YYYY-MM) or event
  *                        LME Nickel Cash Settlement | final | 70 | first_n_business_days | 10 | 1 |
- *   contractualAnalysis: element | min % | max %                          H2O | | 50
+ *   contractualAnalysis: element | min % | max % | value %                H2O | | 50 | 48
+ *                        (the value, the figure the contract states, is optional: Ni | 40 | | 41)
  *
  * Nothing here decides a business rule: the contract module validates what is created. These functions
  * only read the text, so the confirm form and the Claude tool can say which line they cannot read.
@@ -43,6 +44,8 @@ export interface AnalysisDraftLine {
   element: string;
   min: string;
   max: string;
+  /** The figure the contract states for the element (guaranteed or typical); empty when it states none. */
+  value: string;
 }
 
 export interface Parsed<T> {
@@ -159,24 +162,25 @@ export function elementSymbol(text: string): string {
 export function parseAnalysisLines(text: string | null | undefined): Parsed<AnalysisDraftLine> {
   const out: Parsed<AnalysisDraftLine> = { lines: [], unreadable: [] };
   for (const { n, parts, raw } of splitLines(text)) {
-    const [element = '', min = '', max = ''] = parts;
+    const [element = '', min = '', max = '', value = ''] = parts;
     const lo = plain(min);
     const hi = plain(max);
+    const val = plain(value);
     const pct = (v: string) => NUMBER.test(v) && Number(v) >= 0 && Number(v) <= 100;
     const problem =
-      parts.length < 2 || parts.length > 3
-        ? 'write "element | min % | max %" (either limit may be empty)'
+      parts.length < 2 || parts.length > 4
+        ? 'write "element | min % | max % | value %" (limits and value may be empty)'
         : !/^[A-Za-z][A-Za-z0-9]{0,9}$/.test(element)
           ? `element "${element}" is not a symbol such as Ni or H2O`
-          : !lo && !hi
-            ? 'give a minimum, a maximum or both'
-            : (lo && !pct(lo)) || (hi && !pct(hi))
-              ? 'limits are percentages between 0 and 100'
+          : !lo && !hi && !val
+            ? 'give a minimum, a maximum, a value or more'
+            : (lo && !pct(lo)) || (hi && !pct(hi)) || (val && !pct(val))
+              ? 'limits and value are percentages between 0 and 100'
               : lo && hi && Number(lo) > Number(hi)
                 ? 'the minimum is above the maximum'
                 : null;
     if (problem) out.unreadable.push(`Analysis line ${n} (${raw}): ${problem}`);
-    else out.lines.push({ element: elementSymbol(element), min: lo, max: hi });
+    else out.lines.push({ element: elementSymbol(element), min: lo, max: hi, value: val });
   }
   return out;
 }
@@ -196,7 +200,9 @@ export function formatPricingLines(lines: readonly PricingDraftLine[]): string {
 }
 
 export function formatAnalysisLines(lines: readonly AnalysisDraftLine[]): string {
-  return lines.map((l) => [l.element, l.min, l.max].join(' | ')).join('\n');
+  return lines
+    .map((l) => [l.element, l.min, l.max, l.value].join(' | ').replace(/( \| )+$/, ''))
+    .join('\n');
 }
 
 export const quantityBasisWords: Record<string, string> = {

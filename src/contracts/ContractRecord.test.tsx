@@ -296,7 +296,7 @@ describe('Contract record page', () => {
       within(table)
         .getAllByRole('columnheader')
         .map((h) => h.textContent)
-    ).toEqual(['Element', 'Basis', 'Typical %', 'Min %', 'Max %', '']);
+    ).toEqual(['Element', 'Basis', 'Typical %', 'Min %', 'Max %', 'Value %', '']);
     expect(within(table).getAllByRole('row')[1]).toHaveTextContent('NiNDW4038—');
   });
 
@@ -320,8 +320,8 @@ describe('Contract record page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     const body = sent[0] as { items: { quality: Record<string, string>[] }[] };
     expect(body.items[0]?.quality).toEqual([
-      { element: 'Ni', basis: 'NDW', percentage: '40', minPct: '38', maxPct: '42' },
-      { element: 'H2O', basis: 'NWW', percentage: '46', minPct: '', maxPct: '50' },
+      { element: 'Ni', basis: 'NDW', percentage: '40', minPct: '38', maxPct: '42', contractualPct: '' },
+      { element: 'H2O', basis: 'NWW', percentage: '46', minPct: '', maxPct: '50', contractualPct: '' },
     ]);
   });
 

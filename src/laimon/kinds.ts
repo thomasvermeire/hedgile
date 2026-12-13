@@ -75,7 +75,7 @@ export const purchaseContractKindInfo: ExtractionKindInfo = {
     pricingLines:
       'Pricing lines: reference | final or provisional | payable % | QP rule | n days | M+ | month or event, one per line',
     contractualAnalysis:
-      'Contractual analysis: element | min % | max %, one per line (H2O for moisture)',
+      'Contractual analysis: element | min % | max % | value %, one per line (H2O for moisture); the value is the figure the contract guarantees or calls typical, empty when it states none',
   },
 };
 

@@ -1,8 +1,10 @@
+import type { QualityLine } from '../contracts/contracts.js';
 import { FieldInputError } from '../contracts/input-error.js';
 import { auditStatement } from '../db/audit.js';
 import { sql, type Statement } from '../db/client.js';
 import { newId } from '../db/ids.js';
 import { getDelivery, getLot } from '../deliveries/deliveries.server.js';
+import type { AnalysisBasis } from '../master-data/materials.js';
 import { defaultQualityFromTypicalAnalysis } from '../master-data/materials.server.js';
 import { provenanceStatement } from '../provenance/provenance.server.js';
 import { snapshotAfter } from '../snapshots/snapshots.server.js';
@@ -18,6 +20,7 @@ import {
   type Certificate,
   type InspectionLot,
 } from './analysis.js';
+import { contractualStageValues } from './contractual.js';
 import { activeQualityStages, getQualityStage } from './stages.server.js';
 
 /** A delivery, lot, stage or analysis in the input is not this organisation's or does not fit together. */
@@ -27,6 +30,9 @@ export class QualityInputError extends FieldInputError {
     this.name = 'QualityInputError';
   }
 }
+
+/** The code of the quality stage that the contract's Contractual analysis stands for. */
+const CONTRACTUAL_STAGE = 'CA';
 
 const num = (column: string, alias: string) => `trim_scale(${column})::text AS "${alias}"`;
 
@@ -244,8 +250,53 @@ export async function createAnalysis(
 }
 
 /**
- * The quality a lot is valued on: the analysis of stage FA if there is one, else PA, else TA (only
- * active stages count). With no TA analysis stored, the material's typical analysis stands in for TA.
+ * The quality of stage CA for a contract item: one value per element from its Contractual analysis
+ * (the stated value, else the cautious bound: max for impurities and moisture, min for payable
+ * metals), impurities included for the penalty estimates. Null when CA is not an active stage or the
+ * item has no Contractual analysis. Two reads, whatever the number of elements.
+ */
+async function contractualQuality(
+  tenant: Tenant,
+  itemId: string,
+  active: readonly { id: string; code: string; name: string }[]
+): Promise<ActiveQuality | null> {
+  const stage = active.find((s) => s.code === CONTRACTUAL_STAGE);
+  if (!stage) return null;
+  const [quality, payable] = await Promise.all([
+    tenant.db.query<QualityLine>(
+      `SELECT element, trim_scale(percentage)::text AS percentage, basis,
+              trim_scale(min_pct)::text AS "minPct", trim_scale(max_pct)::text AS "maxPct",
+              trim_scale(contractual_pct)::text AS "contractualPct"
+         FROM contract_item_quality WHERE organisation_id = $1 AND item_id = $2 ORDER BY sort_order`,
+      [tenant.organisationId, itemId]
+    ),
+    tenant.db.query<{ symbol: string }>(
+      `SELECT DISTINCT m.symbol FROM contract_pricing_conditions c
+         JOIN metals m ON m.organisation_id = c.organisation_id AND lower(m.name) = lower(c.metal)
+        WHERE c.organisation_id = $1 AND c.item_id = $2`,
+      [tenant.organisationId, itemId]
+    ),
+  ]);
+  const values = contractualStageValues(quality, new Set(payable.map((p) => p.symbol)));
+  const lines = values.flatMap((v) =>
+    v.valuePct === null
+      ? []
+      : [{ element: v.element, percentage: v.valuePct, basis: v.basis as AnalysisBasis }]
+  );
+  if (lines.length === 0) return null;
+  return {
+    stage: { id: stage.id, code: stage.code, name: stage.name },
+    source: 'contractual',
+    analysisId: null,
+    lines,
+    contractual: values,
+  };
+}
+
+/**
+ * The quality a lot is valued on: the analysis of stage FA if there is one, else PA, else the
+ * contract's Contractual analysis (CA), else TA (only active stages count). With no TA analysis
+ * stored, the material's typical analysis stands in for TA.
  * Null when the lot is not this organisation's.
  */
 export async function getActiveQuality(
@@ -268,14 +319,17 @@ export async function getActiveQuality(
       lines: chosen.elements,
     };
   }
-  const material = await tenant.db.first<{ materialId: string }>(
-    `SELECT i.material_id AS "materialId"
+  const item = await tenant.db.first<{ itemId: string; materialId: string }>(
+    `SELECT i.id AS "itemId", i.material_id AS "materialId"
        FROM deliveries d JOIN call_offs o ON o.id = d.call_off_id JOIN contract_items i ON i.id = o.item_id
       WHERE d.organisation_id = $1 AND d.id = $2`,
     [tenant.organisationId, lot.deliveryId]
   );
-  const typical = material
-    ? await defaultQualityFromTypicalAnalysis(tenant, material.materialId)
+  // Stage CA: the contract item's own Contractual analysis, before the material's typical analysis.
+  const contractual = item ? await contractualQuality(tenant, item.itemId, active) : null;
+  if (contractual) return contractual;
+  const typical = item
+    ? await defaultQualityFromTypicalAnalysis(tenant, item.materialId)
     : null;
   if (typical?.stage && typical.lines.length > 0) {
     return { stage: typical.stage, source: 'typical', analysisId: null, lines: typical.lines };

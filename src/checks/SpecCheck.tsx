@@ -15,7 +15,8 @@ export function SpecCheck({ check }: { check: ContractSpecCheck }) {
         <section key={lot.lotId} aria-label={`Spec check of lot ${lot.lotNumber}`}>
           <h4>
             {lot.lotNumber} · {lot.stageCode ? `${lot.stageCode} quality` : 'no quality yet'}
-            {lot.source === 'typical' ? ' (typical analysis)' : ''} ·{' '}
+            {lot.source === 'typical' ? ' (typical analysis)' : ''}
+            {lot.source === 'contractual' ? ' (contractual analysis)' : ''} ·{' '}
             <span className={lot.withinSpec ? 'check-badge' : 'check-badge check-badge--flagged'}>
               {lot.withinSpec ? 'Within spec' : 'Out of spec'}
             </span>

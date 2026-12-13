@@ -123,7 +123,8 @@ export async function listContractItems(
   if (items.length === 0) return [];
   const quality = await tenant.db.query<QualityLine & { itemId: string }>(
     `SELECT q.item_id AS "itemId", q.element, ${num('q.percentage', 'percentage')}, q.basis,
-            ${num('q.min_pct', 'minPct')}, ${num('q.max_pct', 'maxPct')}
+            ${num('q.min_pct', 'minPct')}, ${num('q.max_pct', 'maxPct')},
+            ${num('q.contractual_pct', 'contractualPct')}
        FROM contract_item_quality q JOIN contract_items i ON i.id = q.item_id
       WHERE q.organisation_id = $1 AND i.contract_id = $2 ORDER BY q.item_id, q.sort_order`,
     [tenant.organisationId, contractId]
@@ -572,8 +573,8 @@ function childStatements(
     item.quality.forEach((line, n) =>
       out.push(
         sql(
-          `INSERT INTO contract_item_quality (id, organisation_id, item_id, element, percentage, basis, sort_order, min_pct, max_pct)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+          `INSERT INTO contract_item_quality (id, organisation_id, item_id, element, percentage, basis, sort_order, min_pct, max_pct, contractual_pct)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
           newId('ciq'),
           org,
           item.itemId,
@@ -582,7 +583,8 @@ function childStatements(
           line.basis,
           n,
           line.minPct ?? null,
-          line.maxPct ?? null
+          line.maxPct ?? null,
+          line.contractualPct ?? null
         )
       )
     );

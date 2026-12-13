@@ -215,7 +215,7 @@ const PRICING_FIELDS = [
 const PRICING_FILL = PRICING_FIELDS.filter((f) => f !== 'kind');
 const CHARGE_FIELDS = ['name', 'unitCost', 'unitBasis', 'currency'];
 const CHARGE_FILL = ['name', 'unitCost'];
-const ANALYSIS_FIELDS = ['element', 'min', 'max'];
+const ANALYSIS_FIELDS = ['element', 'min', 'max', 'value'];
 const CONTAINER_FIELDS = ['containerType', 'maxWmt'];
 const LINE_FIELDS = ['element', 'assayPct', 'payablePct', 'metalPrice'];
 

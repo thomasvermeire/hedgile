@@ -47,6 +47,7 @@ describe('/api/quality-stages', () => {
     expect(body.isAdmin).toBe(false);
     expect(body.stages.map((s) => s.code)).toEqual([
       'TA',
+      'CA',
       'PA',
       'LA',
       'EX',
