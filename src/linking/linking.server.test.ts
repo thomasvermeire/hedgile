@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createContract } from '../contracts/contracts.server';
 import { sampleContract } from '../contracts/test-support';
 import { createPartner, partnerInput } from '../partners/partners.server';
+import { referencesFromDraft } from './draft-references';
 import { listOpenContracts, listOpenDeliveries, proposeLinks } from './linking.server';
 import type { LinkProposal, LinkQuestion, LinkResult } from './linking';
 import { addSecondDelivery, linkingFixture, POSTING, type LinkingFixture } from './test-support';
@@ -82,6 +83,24 @@ describe('assisted linking', () => {
     expect(byTheirs.reasons.join(' ')).toContain(
       "is the counterparty's number of contract PC000001"
     );
+  });
+
+  it('AC3 the draft link check of a purchase contract draft finds the existing contract by ourReference', async () => {
+    await f.db.execute(
+      "UPDATE contracts SET our_reference = 'P118317', external_number = '54917731' WHERE id = $1",
+      [f.contractId]
+    );
+    const field = (value: string) => ({ value, confidence: 0.9, evidence: value });
+    const refs = referencesFromDraft('purchase_contract', {
+      vendor: field('Glencore International AG'),
+      ourReference: field('P118317'),
+      contractNumber: field('54917731'),
+      theirReference: field('54917731'),
+    });
+    expect(refs?.contractReference).toBe('P118317');
+    const result = proposed(await proposeLinks(f.tenant, refs!));
+    expect(result.contract).toMatchObject({ id: f.contractId, number: 'PC000001' });
+    expect(result.reasons.join(' ')).not.toContain('No contract has the reference');
   });
 
   it('AC3 provisional invoice: a number that is neither reference asks which contract', async () => {
