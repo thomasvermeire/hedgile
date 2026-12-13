@@ -36,7 +36,17 @@ export function tabOfError(key: string): string {
   if (key === 'pricing' || key.startsWith('items.0.pricing')) return 'pricing-conditions';
   if (key.startsWith('analysis') || key.startsWith('items.0.quality')) return 'item';
   if (key === 'items' || key.startsWith('items.')) return 'item';
-  if (['materialId', 'quantity', 'unit', 'tolerancePct', 'qualitySpec'].includes(key))
+  if (
+    [
+      'materialId',
+      'quantity',
+      'unit',
+      'tolerancePct',
+      'qualitySpec',
+      'originCountry',
+      'originText',
+    ].includes(key)
+  )
     return 'item';
   return 'details';
 }

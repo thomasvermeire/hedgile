@@ -26,6 +26,9 @@ export function savedStarts(c: ContractDetail): Record<string, string> {
     expectedDeliveryMonth: text(c.expectedDeliveryMonth),
     expectedShipmentMonth: text(c.expectedShipmentMonth),
     holdingTitleDate: text(c.holdingTitleDate),
+    incoterm: text(c.incoterm),
+    incotermPlace: text(c.incotermPlace),
+    incotermVersion: text(c.incotermVersion),
     postingDate: c.postingDate,
     currency: c.currency,
     spotExchangeRate: c.spotExchangeRate || '1',
@@ -42,6 +45,8 @@ export function savedStarts(c: ContractDetail): Record<string, string> {
     quantityBasisElement: text(item?.quantityBasisElement),
     tolerancePct: item?.tolerancePct ?? '0',
     toleranceOption: text(item?.toleranceOption),
+    originCountry: text(item?.originCountry),
+    originText: text(item?.originText),
   };
 }
 

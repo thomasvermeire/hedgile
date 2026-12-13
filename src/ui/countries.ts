@@ -41,6 +41,32 @@ function intlName(code: string): string | undefined {
   }
 }
 
+/** True for an ISO 3166 alpha-2 code in the list (any case). */
+export function isCountryCode(code: string | null | undefined): boolean {
+  return CODES.includes((code ?? '').trim().toUpperCase());
+}
+
+/**
+ * The ISO code of a country as printed: a code ("NC"), "New Caledonia", or "New Caledonia (NC)".
+ * Empty when it is none of the list (the person then chooses).
+ */
+export function countryCodeOf(printed: string | null | undefined): string {
+  const t = (printed ?? '').trim();
+  if (!t) return '';
+  const inBrackets = /\(([A-Za-z]{2})\)\s*$/.exec(t)?.[1]?.toUpperCase();
+  if (inBrackets && isCountryCode(inBrackets)) return inBrackets;
+  if (isCountryCode(t) && t.length === 2) return t.toUpperCase();
+  const name = t.toLowerCase();
+  return (
+    CODES.find(
+      (c) =>
+        countryLabel(c)
+          .toLowerCase()
+          .replace(/ \([a-z]{2}\)$/, '') === name
+    ) ?? ''
+  );
+}
+
 /** "Hong Kong (HK)" for "HK"; an unknown code is shown as it is. */
 export function countryLabel(code: string | null | undefined): string {
   const c = (code ?? '').trim().toUpperCase();

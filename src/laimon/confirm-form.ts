@@ -11,6 +11,8 @@ import {
   toleranceHolderOf,
 } from './contract-draft';
 import type { DraftFields } from './kinds';
+import { DEFAULT_INCOTERM_VERSION, incotermRuleOf } from '../contracts/incoterms';
+import { countryCodeOf } from '../ui/countries';
 
 export const documentKinds = [
   'purchase_contract',
@@ -103,6 +105,25 @@ const date = (text: string): string => (/^\d{4}-\d{2}-\d{2}$/.test(text) ? text 
 const month_ = (text: string): string => (/^\d{4}-(0[1-9]|1[0-2])$/.test(text) ? text : '');
 const currency = (text: string): string => (/^[A-Za-z]{3}$/.test(text) ? text.toUpperCase() : '');
 
+/**
+ * The incoterm fields of a contract draft. An older reading holds rule and place together in `incoterm`
+ * ("FOB Port of Prony Bay"): the first word is the rule when it is one, the rest the place.
+ */
+function incotermPrefill(fields: DraftFields): Record<string, string> {
+  const printed = value(fields, 'incoterm');
+  const first = printed.split(/[\s,;:-]+/)[0] ?? '';
+  const rule = incotermRuleOf(first) ?? '';
+  const place =
+    value(fields, 'incotermPlace') ||
+    (rule ? printed.slice(first.length).replace(/^[\s,;:-]+/, '') : '');
+  const version = value(fields, 'incotermVersion').match(/\b(2010|2020)\b/)?.[1] ?? '';
+  return {
+    incoterm: rule,
+    incotermPlace: rule ? place : '',
+    incotermVersion: rule ? version || DEFAULT_INCOTERM_VERSION : '',
+  };
+}
+
 /** What a form field starts with: the draft's value as the user can edit it. */
 export type Prefill = Record<string, string>;
 
@@ -129,6 +150,9 @@ export function prefillFor(kind: DocumentKind, fields: DraftFields): Prefill {
         expectedDeliveryMonth: month,
         expectedShipmentMonth: month_(value(fields, 'expectedShipmentMonth')),
         currency: currency(value(fields, 'currency')),
+        ...incotermPrefill(fields),
+        originCountry: countryCodeOf(value(fields, 'originCountry')),
+        originText: value(fields, 'originCountry'),
         quantity,
         unit,
         quantityBasis: quantityBasisOf(value(fields, 'quantityBasis')),
@@ -306,6 +330,9 @@ export function confirmBody(
           deliveryDate: optional(form, 'deliveryDate'),
           expectedDeliveryMonth: optional(form, 'expectedDeliveryMonth'),
           expectedShipmentMonth: optional(form, 'expectedShipmentMonth'),
+          incoterm: optional(form, 'incoterm'),
+          incotermPlace: optional(form, 'incotermPlace'),
+          incotermVersion: optional(form, 'incotermVersion'),
           paymentDaysProvisional: optional(form, 'paymentDaysProvisional'),
           paymentDaysFinal: optional(form, 'paymentDaysFinal'),
           fixedCosts: optional(form, 'fixedCosts'),
@@ -325,6 +352,8 @@ export function confirmBody(
               unit: text(form, 'unit'),
               tolerancePct: optional(form, 'tolerancePct'),
               toleranceOption: optional(form, 'toleranceOption'),
+              originCountry: optional(form, 'originCountry'),
+              originText: optional(form, 'originText'),
               quantityBasis: optional(form, 'quantityBasis'),
               quantityBasisElement: optional(form, 'quantityBasisElement'),
               pricing: pricing.map((p) =>
