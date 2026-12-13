@@ -20,6 +20,18 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.19',
+    date: '2026-12-13',
+    changes: [
+      {
+        type: 'bug',
+        title:
+          'Claude finds a contract by our reference (e.g. P118317), their contract number or their reference',
+        laimonadeId: '6b1f1137ce43b9a922931f68',
+      },
+    ],
+  },
+  {
     version: '0.3.18',
     date: '2026-12-13',
     changes: [
