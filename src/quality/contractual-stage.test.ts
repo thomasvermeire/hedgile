@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ContractChecks } from '../checks/contract-checks.server';
-import {
-  addAnalysis,
-  createSpecimen,
-  get,
-  setupApp,
-  type Setup,
-} from '../checks/test-support';
+import { addAnalysis, createSpecimen, get, setupApp, type Setup } from '../checks/test-support';
 import { call } from '../test/context';
 import type { ActiveQuality } from './analysis';
 import type { QualityStage } from './stages';
@@ -108,6 +102,22 @@ describe('Contractual (CA) as a quality stage', () => {
       ['Ni', '38', '42', 'below_min'],
       ['Co', '2', '5', 'within'],
       ['As', null, '0.5', 'not_analysed'],
+    ]);
+  });
+});
+
+describe('Contractual value stored with the contract (AC2)', () => {
+  it('AC2: the value is saved next to min and max and read back; none stays null', async () => {
+    const s = await setupApp();
+    const chain = await createSpecimen(s, { quality: quality as never });
+    const detail = await get<{
+      items: { quality: { element: string; contractualPct: string | null }[] }[];
+    }>(s, `/api/contracts/${chain.contractId}`);
+    expect(detail.items[0]?.quality.map((q) => [q.element, q.contractualPct])).toEqual([
+      ['H2O', null],
+      ['Ni', null],
+      ['Co', '3.5'],
+      ['As', null],
     ]);
   });
 });

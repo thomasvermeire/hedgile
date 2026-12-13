@@ -42,7 +42,7 @@ describe('db/reset-demo.sql', () => {
     expect(await count(db, 'book_metal_periods')).toBe(2);
     expect(await count(db, 'publication_calendars')).toBe(2);
     expect(await count(db, 'publication_holidays')).toBe(10);
-    expect(await count(db, 'quality_stages')).toBe(8);
+    expect(await count(db, 'quality_stages')).toBe(9);
     expect(
       (
         await db.first<{ value: string }>(

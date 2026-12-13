@@ -44,7 +44,14 @@ describe('Contractual analysis', () => {
 describe('Contractual analysis as a stage value (CA)', () => {
   const table: QualityLine[] = [
     { element: 'Ni', percentage: '40', basis: 'NDW', minPct: '38', maxPct: '42' },
-    { element: 'Co', percentage: '4', basis: 'NDW', minPct: '2', maxPct: '5', contractualPct: '3.5' },
+    {
+      element: 'Co',
+      percentage: '4',
+      basis: 'NDW',
+      minPct: '2',
+      maxPct: '5',
+      contractualPct: '3.5',
+    },
     { element: 'As', percentage: '0', basis: 'NDW', minPct: null, maxPct: '0.5' },
     { element: 'H2O', percentage: '46', basis: 'NWW', minPct: '40', maxPct: '50' },
     { element: 'Zn', percentage: '1', basis: 'NDW', minPct: '0.1', maxPct: null },
@@ -55,7 +62,14 @@ describe('Contractual analysis as a stage value (CA)', () => {
   it('AC2: a value can sit next to min and max, and a line with only a value is part of the analysis', () => {
     const lines = contractualAnalysis([
       ...table,
-      { element: 'Cu', percentage: '1', basis: 'NDW', minPct: null, maxPct: null, contractualPct: '1.2' },
+      {
+        element: 'Cu',
+        percentage: '1',
+        basis: 'NDW',
+        minPct: null,
+        maxPct: null,
+        contractualPct: '1.2',
+      },
     ]);
     expect(lines.find((l) => l.element === 'Co')).toMatchObject({
       minPct: '2',

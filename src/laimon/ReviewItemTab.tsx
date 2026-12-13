@@ -45,7 +45,14 @@ export interface SavedItem {
   containers: Values[];
 }
 
-const QUALITY_FIELDS = ['element', 'basis', 'percentage', 'minPct', 'maxPct', 'contractualPct'] as const;
+const QUALITY_FIELDS = [
+  'element',
+  'basis',
+  'percentage',
+  'minPct',
+  'maxPct',
+  'contractualPct',
+] as const;
 
 function Head({ children }: { children: ReactNode }) {
   return <th scope="col">{children}</th>;

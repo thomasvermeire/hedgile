@@ -328,9 +328,7 @@ export async function getActiveQuality(
   // Stage CA: the contract item's own Contractual analysis, before the material's typical analysis.
   const contractual = item ? await contractualQuality(tenant, item.itemId, active) : null;
   if (contractual) return contractual;
-  const typical = item
-    ? await defaultQualityFromTypicalAnalysis(tenant, item.materialId)
-    : null;
+  const typical = item ? await defaultQualityFromTypicalAnalysis(tenant, item.materialId) : null;
   if (typical?.stage && typical.lines.length > 0) {
     return { stage: typical.stage, source: 'typical', analysisId: null, lines: typical.lines };
   }

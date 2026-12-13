@@ -320,8 +320,22 @@ describe('Contract record page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     const body = sent[0] as { items: { quality: Record<string, string>[] }[] };
     expect(body.items[0]?.quality).toEqual([
-      { element: 'Ni', basis: 'NDW', percentage: '40', minPct: '38', maxPct: '42', contractualPct: '' },
-      { element: 'H2O', basis: 'NWW', percentage: '46', minPct: '', maxPct: '50', contractualPct: '' },
+      {
+        element: 'Ni',
+        basis: 'NDW',
+        percentage: '40',
+        minPct: '38',
+        maxPct: '42',
+        contractualPct: '',
+      },
+      {
+        element: 'H2O',
+        basis: 'NWW',
+        percentage: '46',
+        minPct: '',
+        maxPct: '50',
+        contractualPct: '',
+      },
     ]);
   });
 
