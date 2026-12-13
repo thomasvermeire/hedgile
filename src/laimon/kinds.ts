@@ -66,6 +66,7 @@ export const purchaseContractKindInfo: ExtractionKindInfo = {
     deliveryDate: 'Delivery date (YYYY-MM-DD)',
     expectedDeliveryMonth: 'Expected delivery month (YYYY-MM)',
     expectedShipmentMonth: 'Expected shipment month (YYYY-MM)',
+    contractType: 'Contract type (spot or term; empty when the contract does not make it clear)',
     quantityBasis: 'Quantity basis (wet_product, dry_product or contained_metal)',
     quantityBasisElement: 'Element of the contained metal (e.g. Ni)',
     tolerancePct: 'Quantity tolerance (%)',

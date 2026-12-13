@@ -173,6 +173,8 @@ export const fixtures: Record<string, Record<string, string | null>> = {
     quantityBasisElement: 'Ni',
     tolerancePct: '20',
     toleranceOption: null,
+    // The specimen does not say whether it is spot or term (no call-off clause, no single delivery date): not stated.
+    contractType: null,
     provisionalPct: '90',
     paymentDaysProvisional: null,
     paymentDaysFinal: null,

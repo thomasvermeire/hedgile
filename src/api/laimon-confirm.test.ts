@@ -106,6 +106,36 @@ describe('confirming Laimon drafts', () => {
     }
   });
 
+  it('AC4 confirming a purchase contract draft of type spot creates the contract and its automatic call-off', async () => {
+    const draftId = await draftOf('purchase_contract');
+    const body = { ...sampleContractConfirmBody(), partnerId: 'bp_glencore', contractType: 'spot' };
+    const res = await post(`/api/laimon/drafts/${draftId}/confirm`, body);
+    expect(res.status).toBe(201);
+    const done = await json<{ id: string }>(res);
+    const contract = await json<{ contractType: string }>(await get(`/api/contracts/${done.id}`));
+    expect(contract.contractType).toBe('spot');
+    const { callOffs } = await json<{
+      callOffs: { number: string; automatic: boolean; callOffDate: string }[];
+    }>(await get(`/api/call-offs?contractId=${done.id}`));
+    expect(callOffs).toHaveLength(1);
+    expect(callOffs[0]).toMatchObject({ number: 'PC000002/01', automatic: true });
+    // a draft confirmed without a type leaves it null and makes no call-off
+    const second = await draftOf('purchase_contract');
+    const plain = await post(`/api/laimon/drafts/${second}/confirm`, {
+      ...sampleContractConfirmBody(),
+      partnerId: 'bp_glencore',
+    });
+    const other = await json<{ id: string }>(plain);
+    expect(
+      (await json<{ contractType: string | null }>(await get(`/api/contracts/${other.id}`)))
+        .contractType
+    ).toBeNull();
+    const none = await json<{ callOffs: unknown[] }>(
+      await get(`/api/call-offs?contractId=${other.id}`)
+    );
+    expect(none.callOffs).toHaveLength(0);
+  });
+
   it('a purchase contract draft becomes a contract with the PDF attached and the confirmation in the audit trail', async () => {
     const draftId = await draftOf('purchase_contract');
     const body = { ...sampleContractConfirmBody(), partnerId: 'bp_glencore' };

@@ -262,6 +262,7 @@ export function confirmContractDraft(
           startDate: 'startDate',
           endDate: 'endDate',
           deliveryDate: 'deliveryDate',
+          contractType: 'contractType',
           expectedDeliveryMonth: 'expectedDeliveryMonth',
           expectedShipmentMonth: 'expectedShipmentMonth',
           incoterm: 'incoterm',

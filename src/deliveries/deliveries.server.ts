@@ -52,11 +52,17 @@ interface Filter {
 const callOffSelect = `o.id, o.contract_id AS "contractId", c.number AS "contractNumber", c.direction,
   o.item_id AS "itemId", o.number, ${num('o.quantity', 'quantity')}, o.unit,
   o.quantity_basis AS "quantityBasis", o.quantity_basis_element AS "quantityBasisElement",
-  o.call_off_date AS "callOffDate", o.system_date AS "systemDate", o.posting_date AS "postingDate"`;
+  o.call_off_date AS "callOffDate", o.automatic,
+  trim_scale(i.tolerance_pct)::text AS "tolerancePct", i.tolerance_option_holder AS "toleranceOption",
+  (o.automatic AND (o.quantity <> i.quantity OR o.unit <> i.unit
+     OR o.quantity_basis IS DISTINCT FROM i.quantity_basis
+     OR o.quantity_basis_element IS DISTINCT FROM i.quantity_basis_element)) AS "changeFlagged",
+  o.system_date AS "systemDate", o.posting_date AS "postingDate"`;
 
 export async function listCallOffs(tenant: Tenant, filter: Filter = {}): Promise<CallOff[]> {
   return tenant.db.query<CallOff>(
     `SELECT ${callOffSelect} FROM call_offs o JOIN contracts c ON c.id = o.contract_id
+             JOIN contract_items i ON i.id = o.item_id
       WHERE o.organisation_id = $1 AND ($2::text IS NULL OR o.contract_id = $2)
         AND ($3::text IS NULL OR c.direction = $3)
       ORDER BY c.number, o.number`,
@@ -67,6 +73,7 @@ export async function listCallOffs(tenant: Tenant, filter: Filter = {}): Promise
 export async function getCallOff(tenant: Tenant, id: string): Promise<CallOff | null> {
   return tenant.db.first<CallOff>(
     `SELECT ${callOffSelect} FROM call_offs o JOIN contracts c ON c.id = o.contract_id
+             JOIN contract_items i ON i.id = o.item_id
       WHERE o.organisation_id = $1 AND o.id = $2`,
     [tenant.organisationId, id]
   );
@@ -187,6 +194,18 @@ export async function createCallOff(
 ): Promise<string> {
   const input = callOffInput.parse(rawInput);
   const contract = await openContract(tenant, input.contractId, 'contractId');
+  if (contract.contractType === 'spot') {
+    const auto = await tenant.db.query<{ number: string }>(
+      'SELECT number FROM call_offs WHERE organisation_id = $1 AND contract_id = $2 AND automatic ORDER BY number',
+      [tenant.organisationId, contract.id]
+    );
+    throw new DeliveryInputError(
+      'contractId',
+      auto.length > 0
+        ? `${contract.number} is a spot contract: Hedgile made its call-off automatically (${auto.map((a) => a.number).join(', ')}). Post the delivery under it.`
+        : `${contract.number} is a spot contract: Hedgile makes its call-off itself when the contract is saved, so a call-off cannot be added by hand.`
+    );
+  }
   const item = await tenant.db.first<{
     id: string;
     quantityBasis: QuantityBasis | null;

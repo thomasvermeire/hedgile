@@ -233,6 +233,10 @@ export const toleranceHolderLabels: Record<ToleranceHolder, string> = {
   seller: 'Seller',
 };
 
+export const contractTypes = ['spot', 'term'] as const;
+export type ContractType = (typeof contractTypes)[number];
+export const contractTypeLabels: Record<ContractType, string> = { spot: 'Spot', term: 'Term' };
+
 const emptyToNull = (v: unknown) => (v === '' ? null : v);
 const rulesText = incotermRules.join(', ');
 
@@ -448,6 +452,10 @@ export const contractInput = z
       emptyToNull,
       z.enum(incotermVersions, { error: 'The Incoterms version is 2020 or 2010' }).nullish()
     ),
+    /** Spot (one delivery; Hedgile makes its call-off) or term; empty is not stated. */
+    contractType: z
+      .preprocess(emptyToNull, z.enum(contractTypes).nullish())
+      .transform((v) => v ?? null),
     provisionalPct: percentage.optional().default('90'),
     spotExchangeRate: positive.optional().default('1'),
     deliveryDate: z
@@ -643,6 +651,8 @@ export interface ContractSummary {
   incoterm?: IncotermRule | null;
   incotermPlace?: string | null;
   incotermVersion?: IncotermVersion | null;
+  /** Spot or term; null on a contract saved before the type existed. */
+  contractType?: ContractType | null;
 }
 
 /** A row of the contracts list: the summary and the materials of the contract's items (for the filter). */

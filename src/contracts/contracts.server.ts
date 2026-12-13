@@ -6,6 +6,7 @@ import { sql, type Statement } from '../db/client.js';
 import { newId } from '../db/ids.js';
 import { getReference } from '../master-data/references.server.js';
 import { defaultQualityFromTypicalAnalysis, getMaterial } from '../master-data/materials.server.js';
+import { syncAutomaticCallOffs } from '../deliveries/auto-call-off.server.js';
 import { hedgeContract } from '../hedging/contract-sync.server.js';
 import { PROVISIONAL_QP } from '../hedging/input.js';
 import { snapshotAfter } from '../snapshots/snapshots.server.js';
@@ -55,7 +56,7 @@ const summarySelect = `c.id, c.direction, c.number, c.partner_id AS "partnerId",
   c.status, c.system_date AS "systemDate", c.posting_date AS "postingDate",
   c.external_number AS "externalNumber", c.counterparty_reference AS "counterpartyReference",
   c.our_reference AS "ourReference", c.incoterm, c.incoterm_place AS "incotermPlace",
-  c.incoterm_version AS "incotermVersion"`;
+  c.incoterm_version AS "incotermVersion", c.contract_type AS "contractType"`;
 
 /** The organisation's contracts by number, with the materials of their items; `direction` narrows to purchase or sales. */
 export async function listContracts(
@@ -884,10 +885,10 @@ export async function createContract(
                               spot_exchange_rate, delivery_date, external_number, counterparty_reference,
                               our_reference, expected_delivery_month, expected_shipment_month,
                               payment_days_provisional, payment_days_final, freight_reimbursement_cap,
-                              holding_title_date, incoterm, incoterm_place, incoterm_version)
+                              holding_title_date, incoterm, incoterm_place, incoterm_version, contract_type)
        SELECT $1, $2, $3, $4 || lpad((COALESCE(MAX(substr(number, 3)::int), 0) + 1)::text, 6, '0'),
               $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NULLIF($16::text, ''), NULLIF($17::text, ''),
-              NULLIF($18::text, ''), $19, $20, $21, $22, $23, $24, $25, $26, $27
+              NULLIF($18::text, ''), $19, $20, $21, $22, $23, $24, $25, $26, $27, $28
          FROM contracts WHERE organisation_id = $2 AND direction = $3`,
       id,
       tenant.organisationId,
@@ -913,7 +914,8 @@ export async function createContract(
       input.paymentDaysFinal,
       input.freightReimbursementCap,
       input.holdingTitleDate,
-      ...incotermColumns(input)
+      ...incotermColumns(input),
+      input.contractType
     ),
     ...childStatements(
       tenant,
@@ -940,6 +942,7 @@ export async function createContract(
     ...penaltiesChangeAudit(tenant, id, [], penaltiesAudit(input)),
   ]);
   await hedgeContract(tenant, id);
+  await syncAutomaticCallOffs(tenant, id, input.contractType);
   await snapshotAfter(tenant, id, {
     event: 'contracting',
     objectType: 'contract',
@@ -988,6 +991,7 @@ export async function updateContract(
               expected_delivery_month = $15, expected_shipment_month = $16, payment_days_provisional = $17,
               payment_days_final = $18, freight_reimbursement_cap = $19, holding_title_date = $20,
               incoterm = $21, incoterm_place = $22, incoterm_version = $23,
+              contract_type = $24,
               updated_at = now_iso()
         WHERE organisation_id = $12 AND id = $13`,
       input.partnerId,
@@ -1010,7 +1014,8 @@ export async function updateContract(
       input.paymentDaysFinal,
       input.freightReimbursementCap,
       input.holdingTitleDate,
-      ...incotermColumns(input)
+      ...incotermColumns(input),
+      input.contractType
     ),
     ...childStatements(
       tenant,
@@ -1036,6 +1041,7 @@ export async function updateContract(
     ...penaltiesChangeAudit(tenant, id, penaltiesBefore, penaltiesAudit(input)),
   ]);
   await hedgeContract(tenant, id);
+  await syncAutomaticCallOffs(tenant, id, input.contractType);
   return true;
 }
 

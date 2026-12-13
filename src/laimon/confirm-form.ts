@@ -123,6 +123,10 @@ function incotermPrefill(fields: DraftFields): Record<string, string> {
     incotermVersion: rule ? version || DEFAULT_INCOTERM_VERSION : '',
   };
 }
+const contractTypeOf = (text: string): string => {
+  const t = text.trim().toLowerCase();
+  return t === 'spot' || t === 'term' ? t : '';
+};
 
 /** What a form field starts with: the draft's value as the user can edit it. */
 export type Prefill = Record<string, string>;
@@ -147,6 +151,7 @@ export function prefillFor(kind: DocumentKind, fields: DraftFields): Prefill {
         // Only a month is known: the 15th of it.
         deliveryDate:
           date(value(fields, 'deliveryDate')) || (delivery[0] ?? (month ? `${month}-15` : '')),
+        contractType: contractTypeOf(value(fields, 'contractType')),
         expectedDeliveryMonth: month,
         expectedShipmentMonth: month_(value(fields, 'expectedShipmentMonth')),
         currency: currency(value(fields, 'currency')),
@@ -345,6 +350,7 @@ export function confirmBody(
           currency: text(form, 'currency'),
           provisionalPct: optional(form, 'provisionalPct'),
           deliveryDate: optional(form, 'deliveryDate'),
+          contractType: optional(form, 'contractType'),
           expectedDeliveryMonth: optional(form, 'expectedDeliveryMonth'),
           expectedShipmentMonth: optional(form, 'expectedShipmentMonth'),
           incoterm: optional(form, 'incoterm'),

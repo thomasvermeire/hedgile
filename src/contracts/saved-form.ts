@@ -29,6 +29,7 @@ export function savedStarts(c: ContractDetail): Record<string, string> {
     incoterm: text(c.incoterm),
     incotermPlace: text(c.incotermPlace),
     incotermVersion: text(c.incotermVersion),
+    contractType: text(c.contractType),
     postingDate: c.postingDate,
     currency: c.currency,
     spotExchangeRate: c.spotExchangeRate || '1',

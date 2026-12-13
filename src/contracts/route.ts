@@ -103,6 +103,7 @@ export function contractBody(form: FormData, direction: Direction) {
     incoterm: text(form, 'incoterm'),
     incotermPlace: text(form, 'incotermPlace'),
     incotermVersion: text(form, 'incotermVersion'),
+    contractType: text(form, 'contractType'),
     startDate: text(form, 'startDate'),
     endDate: text(form, 'endDate'),
     currency: text(form, 'currency'),

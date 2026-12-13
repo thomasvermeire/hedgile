@@ -83,6 +83,7 @@ export function HeaderTab({
   const terms = values('incoterm', 'incotermPlace', 'incotermVersion');
   const posting: Values = { postingDate: start('postingDate') || today() };
   const holding = values('holdingTitleDate');
+  const type = values('contractType');
   const spot = values('spotExchangeRate');
 
   return (
@@ -319,6 +320,30 @@ export function HeaderTab({
         subtitle="Settlement currency, provisional invoicing and payment."
         pill={pills?.terms}
       >
+        <ReviewLine
+          label="Contract type"
+          hint="spot: one delivery, term: called off over time"
+          names={same('contractType')}
+          initial={type}
+          openAtStart={flagged(['contractType'])}
+          errorKeys={['contractType']}
+          display={(v) =>
+            v.contractType === 'spot' ? 'Spot' : v.contractType === 'term' ? 'Term' : ''
+          }
+          edit={(v) => (
+            <Select
+              label="Contract type"
+              name="contractType"
+              defaultValue={v.contractType ?? ''}
+              error={env.error('contractType')}
+              options={[
+                { value: '', label: 'Not stated' },
+                { value: 'spot', label: 'Spot' },
+                { value: 'term', label: 'Term' },
+              ]}
+            />
+          )}
+        />
         <ReviewLine
           label="Currency"
           names={same('currency')}

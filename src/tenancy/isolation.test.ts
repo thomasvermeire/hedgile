@@ -3,6 +3,7 @@
  * read and write, tried from a second organisation against Hedgile's records.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { syncAutomaticCallOffs } from '../deliveries/auto-call-off.server';
 import { allTools } from '../mcp/tools/index';
 import { toolProbes } from '../mcp/tools/isolation-probes';
 import {
@@ -846,6 +847,19 @@ describe('AC6 organisation isolation', () => {
     ]);
     expect(await getProvenance(other, 'contract', id, 'penalty:1')).toBeNull();
     expect((await getProvenance(hedgile, 'contract', id, 'penalty:1'))?.latest.value).toBe('3.00');
+  });
+
+  it('contract type: another organisation cannot make or see the automatic call-off of a spot contract', async () => {
+    const id = await createContract(
+      hedgile,
+      sampleContract({ contractType: 'spot' }),
+      '2026-12-08'
+    );
+    expect(await listCallOffs(hedgile, { contractId: id })).toHaveLength(1);
+    expect(await listCallOffs(other, { contractId: id })).toEqual([]);
+    await syncAutomaticCallOffs(other, id);
+    expect(await listCallOffs(hedgile, { contractId: id })).toHaveLength(1);
+    expect(await listCallOffs(other, {})).toEqual([]);
   });
 
   it('AC5 contract events: another organisation cannot record an event date on a contract', async () => {
