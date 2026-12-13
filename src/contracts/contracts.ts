@@ -81,7 +81,24 @@ export interface QpTerms {
 }
 
 /**
- * "Spot", "First 10 business days of M+1", "Average of M", "Fixed month 2026-03",
+ * The QP month the contract itself names, or null when the month follows a date: `fixed_month`, and a
+ * `month_average` of a stated calendar month with no event (bug 6b1f1136: the calculation stays the month
+ * average, the month is fixed by the contract). An event line's month (filled once the event date is known)
+ * is not a contract month.
+ */
+export function contractQpMonth({
+  qpRule,
+  qpMonth,
+  qpEvent,
+}: Pick<QpTerms, 'qpRule' | 'qpMonth' | 'qpEvent'>): string | null {
+  if (!qpMonth) return null;
+  if (qpRule === 'fixed_month') return qpMonth;
+  if (qpRule === 'month_average' && !qpEvent) return qpMonth;
+  return null;
+}
+
+/**
+ * "Spot", "First 10 business days of M+1", "Average of M", "Average of 2019-04", "Fixed month 2026-03",
  * "Average of M+1 of the holding title certificate" (an event month).
  */
 export function qpRuleText({ qpRule, qpN, qpOffset, qpMonth, qpEvent }: QpTerms): string {
@@ -93,7 +110,7 @@ export function qpRuleText({ qpRule, qpN, qpOffset, qpMonth, qpEvent }: QpTerms)
     case 'first_n_business_days':
       return `First ${qpN ?? '?'} business days of ${month}`;
     case 'month_average':
-      return `Average of ${month}`;
+      return `Average of ${contractQpMonth({ qpRule, qpMonth, qpEvent }) ?? month}`;
     case 'fixed_month':
       return `Fixed month ${qpMonth ?? '?'}`;
   }

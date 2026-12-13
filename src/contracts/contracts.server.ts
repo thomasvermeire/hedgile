@@ -9,6 +9,7 @@ import { defaultQualityFromTypicalAnalysis, getMaterial } from '../master-data/m
 import { syncAutomaticCallOffs } from '../deliveries/auto-call-off.server.js';
 import { hedgeContract } from '../hedging/contract-sync.server.js';
 import { PROVISIONAL_QP } from '../hedging/input.js';
+import { addMonths } from '../hedging/qp.js';
 import { snapshotAfter } from '../snapshots/snapshots.server.js';
 import { pickPartner } from '../partners/partners.server.js';
 import { provenanceStatement } from '../provenance/provenance.server.js';
@@ -366,11 +367,17 @@ async function resolve(
         );
       }
       metalsByKind[condition.kind].add(reference.metal);
+      const qpEvent = condition.qpEvent ?? null;
+      // A month average of a stated month (no event) keeps month_average with that month plus its M+
+      // (bug 6b1f1136); the month is then fixed by the contract, so no offset is kept.
+      const statedMonth =
+        condition.qpRule === 'month_average' && !qpEvent && condition.qpMonth
+          ? addMonths(condition.qpMonth, condition.qpOffset ?? 0)
+          : null;
       const qpOffset =
-        condition.qpRule === 'spot' || condition.qpRule === 'fixed_month'
+        condition.qpRule === 'spot' || condition.qpRule === 'fixed_month' || statedMonth
           ? null
           : (condition.qpOffset ?? 0);
-      const qpEvent = condition.qpEvent ?? null;
       conditions.push({
         conditionId: newId('cpc'),
         lineId: existing.lines.get(`${itemId}:${reference.id}:${condition.kind}`) ?? newId('pl'),
@@ -387,7 +394,7 @@ async function resolve(
           ? eventMonth(qpEvent, qpOffset, eventDates)
           : condition.qpRule === 'fixed_month'
             ? (condition.qpMonth ?? null)
-            : null,
+            : statedMonth,
         quantity: condition.quantity ?? item.quantity,
         unit: condition.unit ?? item.unit,
         quantityFromItem: !condition.quantity,

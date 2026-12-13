@@ -48,7 +48,11 @@ describe('contract form view', () => {
       'Fixed month 2019-03'
     );
     expect(qpFieldsUsed('spot')).toEqual({ n: false, offset: false, month: false });
-    expect(qpFieldsUsed('month_average')).toEqual({ n: false, offset: true, month: false });
+    expect(qpFieldsUsed('month_average')).toEqual({ n: false, offset: true, month: true });
+    // AC1 (bug 6b1f1136): a month average of a stated month reads as that month
+    expect(pricingRowRule({ ...base, qpRule: 'month_average', qpMonth: '2019-04' })).toBe(
+      'Average of 2019-04'
+    );
   });
 
   it('AC6: a row that is left blank is not sent, so the sent index skips it', () => {

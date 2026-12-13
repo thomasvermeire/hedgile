@@ -1,6 +1,6 @@
 import { getCalendar } from '../calendars/calendars.server.js';
 import { publicationDays } from '../calendars/publication-days.js';
-import type { PricingCondition } from '../contracts/contracts.js';
+import { contractQpMonth, type PricingCondition } from '../contracts/contracts.js';
 import { priceOn } from '../prices/prices.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import { add, amount, div, type Amount } from '../units/decimal.js';
@@ -37,7 +37,7 @@ function monthRange(month: string): { from: string; to: string } {
  * provisional invoice is made.
  *   spot                    the price of the delivery date (the latest earlier one when none)
  *   first_n_business_days   the average of the prices of the first n publication days of the month
- *   month_average           the average of the prices of the month
+ *   month_average           the average of the prices of the month (the stated month when the contract names one)
  *   fixed_month             the average of the prices of the fixed month
  * Null when no price is published in the period.
  */
@@ -61,13 +61,16 @@ export async function qpPrice(
   // uses the delivery month itself, as for any other rule.
   const eventBased = Boolean(condition.qpEvent) && context.kind === 'final';
   if (eventBased && !condition.qpMonth) return null;
+  // A month the contract names (fixed_month, or a month average of a stated month: bug 6b1f1136) is used
+  // as it is, for both kinds, like fixed_month always was.
   const month =
-    (eventBased || condition.qpRule === 'fixed_month') && condition.qpMonth
+    eventBased && condition.qpMonth
       ? condition.qpMonth
-      : addMonths(
+      : (contractQpMonth(condition) ??
+        addMonths(
           anchor.slice(0, 7),
           context.kind === 'provisional' ? 0 : (condition.qpOffset ?? 0)
-        );
+        ));
   const { from, to } = monthRange(month);
   const rows = await tenant.db.query<{ date: string; value: string }>(
     `SELECT price_date AS date, value::text AS value FROM prices

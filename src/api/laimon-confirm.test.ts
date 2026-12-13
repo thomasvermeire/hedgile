@@ -4,6 +4,8 @@
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { sampleContract, sampleContractConfirmBody } from '../contracts/test-support';
+import { confirmBody } from '../laimon/confirm-form';
+import { parsePricingLines } from '../laimon/contract-draft';
 import { fixtureResponse } from '../laimon/specimens';
 import { call, seedOrgWithUser, signedInCookie, testApp } from '../test/context';
 import { runSqlFile, type TestDb } from '../test/db';
@@ -134,6 +136,74 @@ describe('confirming Laimon drafts', () => {
       await get(`/api/call-offs?contractId=${other.id}`)
     );
     expect(none.callOffs).toHaveLength(0);
+  });
+
+  it('AC1 AC3 confirming the P118317 draft keeps the cobalt final line as month_average of April 2019', async () => {
+    // Bug 6b1f1136: "Metal Bulletin Low Grade Low (MBLL) | final | 46 | month_average |  |  | 2019-04" was
+    // stored as fixed_month 2019-04 in the pricing conditions and the pricing lines.
+    const read = parsePricingLines(
+      'LME Nickel Cash Settlement | final | 70 | month_average |  | 1 | holding_title_certificate\n' +
+        'Metal Bulletin Low Grade Low (MBLL) | final | 46 | month_average |  |  | 2019-04'
+    );
+    expect(read.unreadable).toEqual([]);
+    const form = new FormData();
+    form.set('partnerId', 'bp_glencore');
+    const refs = ['ref_lme_ni_cash', 'ref_mb_co_mbll'];
+    const metals = ['Nickel', 'Cobalt'];
+    read.lines.forEach((line, n) => {
+      form.set(`pricing.${n}.metalReferenceId`, refs[n] ?? '');
+      form.set(`pricing.${n}.metal`, metals[n] ?? '');
+      for (const field of [
+        'kind',
+        'payablePct',
+        'qpRule',
+        'qpN',
+        'qpOffset',
+        'qpMonth',
+        'qpEvent',
+      ] as const) {
+        form.set(`pricing.${n}.${field}`, line[field]);
+      }
+    });
+    const built = confirmBody('purchase_contract', form);
+    if (!built.ok) throw new Error(JSON.stringify(built.errors));
+    const items = built.body.items as { pricing: unknown }[];
+    const draftId = await draftOf('purchase_contract');
+    const sample = sampleContractConfirmBody();
+    const [item] = sample.items as Record<string, unknown>[];
+    const res = await post(`/api/laimon/drafts/${draftId}/confirm`, {
+      ...sample,
+      partnerId: 'bp_glencore',
+      items: [{ ...item, pricing: items[0]?.pricing }],
+    });
+    expect(res.status).toBe(201);
+    const done = await json<{ id: string }>(res);
+    const contract = await json<{
+      items: {
+        pricing: { metal: string; kind: string; qpRule: string; qpMonth: string | null }[];
+      }[];
+    }>(await get(`/api/contracts/${done.id}`));
+    const cobalt = (rows: { metal: string; kind: string }[]) =>
+      rows.find((r) => r.metal === 'Cobalt' && r.kind === 'final');
+    expect(cobalt(contract.items[0]?.pricing ?? [])).toMatchObject({
+      qpRule: 'month_average',
+      qpMonth: '2019-04',
+    });
+    const lines = await x.db.query<{ qp_rule: string; qp_month: string | null; qp_start: string }>(
+      `SELECT qp_rule, qp_month, qp_start FROM pricing_lines
+        WHERE contract_id = $1 AND metal = 'Cobalt' AND kind = 'final'`,
+      [done.id]
+    );
+    expect(lines).toEqual([
+      { qp_rule: 'month_average', qp_month: '2019-04', qp_start: '2019-04-01' },
+    ]);
+    // AC2: nothing on this contract became fixed_month
+    const fixed = await x.db.query<{ n: number }>(
+      `SELECT COUNT(*)::int AS n FROM contract_pricing_conditions pc JOIN contract_items i ON i.id = pc.item_id
+        WHERE i.contract_id = $1 AND pc.qp_rule = 'fixed_month'`,
+      [done.id]
+    );
+    expect(fixed[0]?.n).toBe(0);
   });
 
   it('a purchase contract draft becomes a contract with the PDF attached and the confirmation in the audit trail', async () => {

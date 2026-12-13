@@ -44,18 +44,70 @@ describe('the lines of a contract draft', () => {
     expect(parseAnalysisLines('Ni | 50 | 40').unreadable[0]).toMatch(/minimum is above/);
   });
 
-  it('a month average of a named month becomes a fixed month, so the month reaches the contract', () => {
-    // Bug: "month_average |  |  | 2019-04" (the fixed calendar month reading rule) lost its month on confirm,
-    // because the contract keeps a month only for fixed_month; cobalt final then priced on the delivery month.
+  it('AC1 a month average of a named month keeps month_average and the month (M+ moves the month)', () => {
+    // Bug 6b1f1136: "month_average |  |  | 2019-04" (the fixed calendar month reading rule) was read as
+    // fixed_month. The calculation stays month_average; the month is the month part, M+ is added to it.
     const read = parsePricingLines(
       'Metal Bulletin Low Grade Low (MBLL) | final | 46 | month_average |  |  | 2019-04\n' +
         'LME Nickel Cash Settlement | final | 70 | month_average |  | 1 | 2018-12'
     );
     expect(read.unreadable).toEqual([]);
     expect(read.lines.map((l) => [l.qpRule, l.qpOffset, l.qpMonth, l.qpEvent])).toEqual([
-      ['fixed_month', '', '2019-04', ''],
-      ['fixed_month', '', '2019-01', ''],
+      ['month_average', '', '2019-04', ''],
+      ['month_average', '', '2019-01', ''],
     ]);
+    // written back as it was read (the M+ is in the month now)
+    expect(formatPricingLines(read.lines)).toBe(
+      'Metal Bulletin Low Grade Low (MBLL) | final | 46 | month_average |  |  | 2019-04\n' +
+        'LME Nickel Cash Settlement | final | 70 | month_average |  |  | 2019-01'
+    );
+  });
+
+  it('AC2 fixed_month is read only when the draft line says fixed_month', () => {
+    const read = parsePricingLines(
+      'Metal Bulletin Low Grade Low (MBLL) | final | 46 | fixed_month |  |  | 2019-04\n' +
+        'Metal Bulletin Low Grade Low (MBLL) | provisional | 46 | month_average |  |  | 2019-04\n' +
+        'LME Nickel Cash Settlement | final | 70 | month_average |  | 1 | holding_title_certificate'
+    );
+    expect(read.unreadable).toEqual([]);
+    expect(read.lines.map((l) => l.qpRule)).toEqual([
+      'fixed_month',
+      'month_average',
+      'month_average',
+    ]);
+    expect(read.lines[2]).toMatchObject({
+      qpOffset: '1',
+      qpMonth: '',
+      qpEvent: 'holding_title_certificate',
+    });
+  });
+
+  it('AC1 the confirm body of a month average of a named month carries month_average and the month', () => {
+    const [line] = parsePricingLines(
+      'Metal Bulletin Low Grade Low (MBLL) | final | 46 | month_average |  |  | 2019-04'
+    ).lines;
+    const form = new FormData();
+    form.set('partnerId', 'bp_glencore');
+    form.set('pricing.0.metalReferenceId', 'ref_mb_co_mbll');
+    form.set('pricing.0.metal', 'Cobalt');
+    for (const field of [
+      'kind',
+      'payablePct',
+      'qpRule',
+      'qpN',
+      'qpOffset',
+      'qpMonth',
+      'qpEvent',
+    ] as const) {
+      form.set(`pricing.0.${field}`, line?.[field] ?? '');
+    }
+    const built = confirmBody('purchase_contract', form);
+    expect(built).toMatchObject({
+      ok: true,
+      body: {
+        items: [{ pricing: [{ kind: 'final', qpRule: 'month_average', qpMonth: '2019-04' }] }],
+      },
+    });
   });
 
   it('a first-n-business-days QP on a month is refused: the contract cannot keep that month', () => {

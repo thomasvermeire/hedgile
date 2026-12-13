@@ -7,7 +7,9 @@
  *   PROVISIONAL QP of the workbook: 03-14/12/2018 for a December event.
  * - `month_average`: the whole QP month. Offset 1 (M+1) is the FINAL QP of nickel (event 13/12/2018
  *   gives January 2019).
- * - `fixed_month`: one named month, e.g. April 2019 (the FINAL QP of cobalt).
+ *   With `month` given (a month the contract names, no event) it is the whole of that month, exactly as
+ *   `fixed_month` (bug 6b1f1136: P118317's cobalt final is the month average of April 2019).
+ * - `fixed_month`: one named month, e.g. April 2019.
  * - `spot`: the price on one day (the event date); the start equals the end.
  * For the first two the QP month is the month of the event date (the delivery / Holding & Title date)
  * plus the offset (M = 0, M+1 = 1, ...).
@@ -62,7 +64,8 @@ function lastDayOf(month: string): string {
   return new Date(Date.UTC(year, m, 0)).toISOString().slice(0, 10);
 }
 
-function addMonths(month: string, offset: number): string {
+/** "2019-03" plus 1 -> "2019-04". */
+export function addMonths(month: string, offset: number): string {
   const [year, m] = month.split('-').map(Number) as [number, number];
   return new Date(Date.UTC(year, m - 1 + offset, 1)).toISOString().slice(0, 7);
 }
@@ -94,7 +97,7 @@ export function resolveQp(rule: QpRule, rawParams: QpParams): ResolvedQp {
       return { type: 'avg', month, start: days[0] as string, end: days[days.length - 1] as string };
     }
     case 'month_average': {
-      const month = relativeMonth();
+      const month = params.month ?? relativeMonth();
       return { type: 'avg', month, start: `${month}-01`, end: lastDayOf(month) };
     }
     case 'fixed_month': {

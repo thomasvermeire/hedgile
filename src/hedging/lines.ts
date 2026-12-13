@@ -54,6 +54,11 @@ export interface MetalPricingLine {
   referenceName: string;
   qpType: 'avg' | 'spot';
   qpRule: QpRule;
+  /**
+   * The QP month is named by the contract (fixed_month, or month_average of a stated month with no event,
+   * bug 6b1f1136): it never moves. Left out by older callers: read from `qpRule` alone.
+   */
+  qpFixed?: boolean;
   /** The QP month as resolved by the engine (YYYY-MM); null until the engine has run. */
   qpMonth: string | null;
   qpStart: string | null;
