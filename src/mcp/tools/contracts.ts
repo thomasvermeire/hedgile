@@ -12,6 +12,14 @@ import { organisationTool, ToolError } from './types.js';
 const contains = (text: string | null | undefined, needle: string) =>
   (text ?? '').toLowerCase().includes(needle.toLowerCase());
 
+/** Every number a contract is known by: ours (PC000001), our reference, their number, their reference. */
+const referencesOf = (c: ContractSummary): (string | null)[] => [
+  c.number,
+  c.ourReference,
+  c.externalNumber,
+  c.counterpartyReference,
+];
+
 /** The contract summary with its address and the materials of its items. */
 function describeContract(
   baseUrl: string,
@@ -40,7 +48,7 @@ export const listContractsTool = organisationTool({
   name: 'list_contracts',
   title: 'Contracts',
   description:
-    'Purchase and sales contracts, with filters. "Open" means the contract is open (not closed). side: purchase or sales. number matches Hedgile numbers (PC000001), the counterparty number (P118317) and their own reference. partner matches a vendor or customer by name or number, material by code or name. Each contract carries its contractType (spot, term or null when not stated), its url, its incoterm (rule, incotermPlace, incotermVersion; null when not set) and, per material, the country of origin (originCountry code, originText as printed).',
+    'Purchase and sales contracts, with filters. "Open" means the contract is open (not closed). side: purchase or sales. number matches part of the Hedgile number (PC000001), our reference (P118317), their contract number (54917731) and their reference, ignoring case. partner matches a vendor or customer by name or number, material by code or name. Each contract carries its contractType (spot, term or null when not stated), its url, its incoterm (rule, incotermPlace, incotermVersion; null when not set) and, per material, the country of origin (originCountry code, originText as printed).',
   readOnly: true,
   input: z.object({
     side: directionSchema.optional().describe('purchase or sales'),
@@ -51,7 +59,14 @@ export const listContractsTool = organisationTool({
       .describe(
         'spot (one delivery, Hedgile makes its call-off) or term (called off over time). Contracts with no type stated never match.'
       ),
-    number: z.string().trim().min(1).optional().describe('Part of a contract number or reference.'),
+    number: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe(
+        'Part of the Hedgile number, our reference, their contract number or their reference (any case).'
+      ),
     partner: z
       .string()
       .trim()
@@ -75,12 +90,7 @@ export const listContractsTool = organisationTool({
     }
     const number = input.number;
     if (number) {
-      contracts = contracts.filter(
-        (c) =>
-          contains(c.number, number) ||
-          contains(c.externalNumber, number) ||
-          contains(c.counterpartyReference, number)
-      );
+      contracts = contracts.filter((c) => referencesOf(c).some((r) => contains(r, number)));
     }
     const partner = input.partner;
     if (partner) {
@@ -114,7 +124,7 @@ export const getContractTool = organisationTool({
   name: 'get_contract',
   title: 'One contract in full',
   description:
-    'One contract with its delivery terms (contract.incoterm rule, incotermPlace, incotermVersion), its items (country of origin as originCountry ISO code and originText as printed, quality, pricing conditions), charges, other pricing conditions (lump sums for the whole contract: description, direction deduct|add, amount, currency), the impurity penalty schedule in `contract.penalties` (one row per element or element sum such as Pb+Zn: unit pct|ppm|g_per_dmt, freeLimit, step, ratePerStep, currency, rateBasis dmt|wmt, rejectionLimit, proRata, cap; an empty list when the contract has no penalty clause), call-offs, deliveries, lots, inspection lots, analyses, certificates, the active quality of each lot (final FA, else PA, else TA; null when no analysis is known), invoices and pricing lines. Pass the contract id or its number (e.g. PC000001 or P118317).',
+    'One contract with its delivery terms (contract.incoterm rule, incotermPlace, incotermVersion), its items (country of origin as originCountry ISO code and originText as printed, quality, pricing conditions), charges, other pricing conditions (lump sums for the whole contract: description, direction deduct|add, amount, currency), the impurity penalty schedule in `contract.penalties` (one row per element or element sum such as Pb+Zn: unit pct|ppm|g_per_dmt, freeLimit, step, ratePerStep, currency, rateBasis dmt|wmt, rejectionLimit, proRata, cap; an empty list when the contract has no penalty clause), call-offs, deliveries, lots, inspection lots, analyses, certificates, the active quality of each lot (final FA, else PA, else TA; null when no analysis is known), invoices and pricing lines. Pass the contract id, its number (PC000001), our reference (P118317), their contract number (54917731) or their reference.',
   readOnly: true,
   input: z.object({
     contract: z.string().trim().min(1).describe('Contract id or number.'),
@@ -125,11 +135,8 @@ export const getContractTool = organisationTool({
     let id = input.contract;
     if (!(await getContractOverview(tenant, id))) {
       const wanted = input.contract.toLowerCase();
-      const found = (await listContracts(tenant)).filter(
-        (c) =>
-          c.number.toLowerCase() === wanted ||
-          c.externalNumber?.toLowerCase() === wanted ||
-          c.counterpartyReference?.toLowerCase() === wanted
+      const found = (await listContracts(tenant)).filter((c) =>
+        referencesOf(c).some((r) => r?.toLowerCase() === wanted)
       );
       if (found.length > 1) {
         throw new ToolError(
