@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { INVOICE_WEIGHT_READING_RULES } from './invoice-draft-weights.js';
 import {
   certificateOfAnalysisKindInfo,
   certificateOfInspectionKindInfo,
@@ -95,7 +96,7 @@ export const proformaInvoiceKind: ExtractionKind = {
 };
 export const provisionalInvoiceKind: ExtractionKind = {
   ...documentKind(provisionalInvoiceKindInfo, 'provisional invoice'),
-  instructions: `Read the provisional invoice. ${DOCUMENT_RULES} ${PROVISIONAL_READING_RULES} ${INVOICE_MONEY_RULES}`,
+  instructions: `Read the provisional invoice. ${DOCUMENT_RULES} ${PROVISIONAL_READING_RULES} ${INVOICE_WEIGHT_READING_RULES} ${INVOICE_MONEY_RULES}`,
 };
 export const certificateOfInspectionKind = documentKind(
   certificateOfInspectionKindInfo,
@@ -107,7 +108,7 @@ export const certificateOfAnalysisKind = documentKind(
 );
 export const finalInvoiceKind: ExtractionKind = {
   ...documentKind(finalInvoiceKindInfo, 'final invoice'),
-  instructions: `Read the final invoice. ${DOCUMENT_RULES} ${INVOICE_MONEY_RULES}`,
+  instructions: `Read the final invoice. ${DOCUMENT_RULES} ${INVOICE_WEIGHT_READING_RULES} ${INVOICE_MONEY_RULES}`,
 };
 
 export const serverExtractionKinds: Record<string, ExtractionKind> = {

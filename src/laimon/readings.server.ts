@@ -4,6 +4,7 @@ import { newId } from '../db/ids.js';
 import type { RuleSnapshot } from '../reading-rules/rules.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import type { DraftFields } from './kinds.js';
+import { invoiceWeightProblems } from './invoice-draft-weights.js';
 import { extractionKinds } from './kinds.js';
 import {
   compareReadings,
@@ -179,6 +180,14 @@ export async function editDraftFields(
   const names = Object.keys(extractionKinds[draft.kind]?.fields ?? {});
   const unknown = Object.keys(values).filter((n) => !names.includes(n));
   if (unknown.length > 0) throw new ReadingError(`Unknown field: ${unknown.join(', ')}`);
+  if (draft.kind === 'provisional_invoice' || draft.kind === 'final_invoice') {
+    const merged = (name: string) =>
+      name in values ? values[name] : (draft.fields[name]?.value ?? null);
+    const problems = invoiceWeightProblems(merged).filter((m) =>
+      Object.keys(values).some((n) => m.startsWith(`${n}:`))
+    );
+    if (problems.length > 0) throw new ReadingError(problems.join('\n'));
+  }
   const fields: DraftFields = { ...draft.fields };
   const changed: Record<string, { from: string | null; to: string | null }> = {};
   for (const [name, raw] of Object.entries(values)) {

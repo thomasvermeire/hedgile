@@ -19,6 +19,7 @@ import {
   invoiceMoneyProblems,
   normaliseMoneyValue,
 } from '../../laimon/invoice-draft-money.js';
+import { invoiceWeightProblems } from '../../laimon/invoice-draft-weights.js';
 import { listReadings } from '../../laimon/readings.server.js';
 import { DOCUMENT_RULES, documentExtractionKinds } from '../../laimon/kinds.server.js';
 import { referencesFromDraft } from '../../linking/draft-references.js';
@@ -216,6 +217,12 @@ export const createDocumentDraftTool = organisationTool({
       }
     }
     if (kind.id === 'provisional_invoice' || kind.id === 'final_invoice') {
+      const weightProblems = invoiceWeightProblems((name) => input.fields[name]?.value);
+      if (weightProblems.length > 0) {
+        throw new ToolError(
+          `fields: the weight fields cannot be read as written. Fix these and call again (formats are in list_document_kinds):\n${weightProblems.join('\n')}`
+        );
+      }
       const problems = invoiceMoneyProblems((name) => input.fields[name]?.value);
       if (problems.length > 0) {
         throw new ToolError(

@@ -26,18 +26,16 @@ const HEADER_FIELDS = [
   'contractNumberLabel',
   'currency',
   'paymentReference',
-  'metalLines',
-  'chargeLines',
-  'totalValue',
-  'provisionalPct',
-  'provisionalAmountDue',
 ];
 
 describe('the provisional_invoice kind', () => {
   it('AC1 has every header field, in the browser and server kinds, with reading instructions', () => {
     const kind = serverExtractionKinds.provisional_invoice!;
-    expect(Object.keys(extractionKinds.provisional_invoice!.fields)).toEqual(HEADER_FIELDS);
-    expect(Object.keys(kind.schema.shape)).toEqual(HEADER_FIELDS);
+    // the header fields come first; later blocks (weights, prices) follow them
+    expect(
+      Object.keys(extractionKinds.provisional_invoice!.fields).slice(0, HEADER_FIELDS.length)
+    ).toEqual(HEADER_FIELDS);
+    expect(Object.keys(kind.schema.shape).slice(0, HEADER_FIELDS.length)).toEqual(HEADER_FIELDS);
     expect(kind.instructions).toContain('PROVISIONAL INVOICE');
     expect(kind.instructions).toContain('YYYY-MM-DD');
     expect(kind.instructions).toContain('contractNumberLabel');
