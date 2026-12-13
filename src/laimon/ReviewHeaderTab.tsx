@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
+import { DEFAULT_INCOTERM_VERSION, incotermRules, incotermVersions } from '../contracts/incoterms';
 import { currencyOptions } from '../currencies/currencies';
 import { Select } from '../deliveries/ProcessPages';
 import { Field } from '../ui/Field';
@@ -10,6 +11,7 @@ import type { ConfirmOptions } from './ConfirmDocumentFields';
 import {
   allEmpty,
   deliveryText,
+  incotermLineText,
   paymentText,
   periodText,
   provisionalText,
@@ -78,6 +80,7 @@ export function HeaderTab({
   const currency: Values = { currency: start('currency') || 'USD' };
   const provisional = values('provisionalPct');
   const payment = values('paymentDaysProvisional', 'paymentDaysFinal');
+  const terms = values('incoterm', 'incotermPlace', 'incotermVersion');
   const posting: Values = { postingDate: start('postingDate') || today() };
   const holding = values('holdingTitleDate');
   const spot = values('spotExchangeRate');
@@ -387,6 +390,42 @@ export function HeaderTab({
                 name="paymentDaysFinal"
                 defaultValue={v.paymentDaysFinal}
                 error={env.error('paymentDaysFinal')}
+              />
+            </>
+          )}
+        />
+        <ReviewLine
+          label="Delivery terms"
+          hint="Incoterm"
+          names={same('incoterm', 'incotermPlace', 'incotermVersion')}
+          initial={terms}
+          openAtStart={flagged(['incoterm', 'incotermPlace'])}
+          errorKeys={['incoterm', 'incotermPlace', 'incotermVersion']}
+          display={incotermLineText}
+          edit={(v) => (
+            <>
+              <Select
+                label="Incoterms rule"
+                name="incoterm"
+                defaultValue={v.incoterm ?? ''}
+                error={env.error('incoterm')}
+                options={[
+                  { value: '', label: 'Not set' },
+                  ...incotermRules.map((r) => ({ value: r, label: r })),
+                ]}
+              />
+              <Field
+                label="Named place (as printed)"
+                name="incotermPlace"
+                defaultValue={v.incotermPlace}
+                error={env.error('incotermPlace')}
+              />
+              <Select
+                label="Incoterms version"
+                name="incotermVersion"
+                defaultValue={v.incotermVersion || DEFAULT_INCOTERM_VERSION}
+                error={env.error('incotermVersion')}
+                options={incotermVersions.map((x) => ({ value: x, label: x }))}
               />
             </>
           )}

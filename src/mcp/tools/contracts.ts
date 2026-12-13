@@ -16,7 +16,12 @@ const contains = (text: string | null | undefined, needle: string) =>
 function describeContract(
   baseUrl: string,
   c: ContractSummary,
-  materials: { code: string; name: string }[]
+  materials: {
+    code: string;
+    name: string;
+    originCountry?: string | null;
+    originText?: string | null;
+  }[]
 ) {
   return { ...c, materials, url: urls(baseUrl).contract(c.direction, c.id) };
 }
@@ -26,6 +31,8 @@ async function materialsOf(tenant: Tenant, contractId: string) {
     id: i.materialId,
     code: i.materialCode,
     name: i.materialName,
+    originCountry: i.originCountry,
+    originText: i.originText,
   }));
 }
 
@@ -33,7 +40,7 @@ export const listContractsTool = organisationTool({
   name: 'list_contracts',
   title: 'Contracts',
   description:
-    'Purchase and sales contracts, with filters. "Open" means the contract is open (not closed). side: purchase or sales. number matches Hedgile numbers (PC000001), the counterparty number (P118317) and their own reference. partner matches a vendor or customer by name or number, material by code or name. Each contract carries its url.',
+    'Purchase and sales contracts, with filters. "Open" means the contract is open (not closed). side: purchase or sales. number matches Hedgile numbers (PC000001), the counterparty number (P118317) and their own reference. partner matches a vendor or customer by name or number, material by code or name. Each contract carries its url, its incoterm (rule, incotermPlace, incotermVersion; null when not set) and, per material, the country of origin (originCountry code, originText as printed).',
   readOnly: true,
   input: z.object({
     side: directionSchema.optional().describe('purchase or sales'),
@@ -98,7 +105,7 @@ export const getContractTool = organisationTool({
   name: 'get_contract',
   title: 'One contract in full',
   description:
-    'One contract with its items (quality, pricing conditions), charges, other pricing conditions (lump sums for the whole contract: description, direction deduct|add, amount, currency), call-offs, deliveries, lots, inspection lots, analyses, certificates, the active quality of each lot (final FA, else PA, else TA; null when no analysis is known), invoices and pricing lines. Pass the contract id or its number (e.g. PC000001 or P118317).',
+    'One contract with its delivery terms (contract.incoterm rule, incotermPlace, incotermVersion), its items (country of origin as originCountry ISO code and originText as printed, quality, pricing conditions), charges, other pricing conditions (lump sums for the whole contract: description, direction deduct|add, amount, currency), call-offs, deliveries, lots, inspection lots, analyses, certificates, the active quality of each lot (final FA, else PA, else TA; null when no analysis is known), invoices and pricing lines. Pass the contract id or its number (e.g. PC000001 or P118317).',
   readOnly: true,
   input: z.object({
     contract: z.string().trim().min(1).describe('Contract id or number.'),

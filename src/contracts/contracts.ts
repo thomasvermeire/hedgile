@@ -2,6 +2,13 @@
 import { z } from 'zod';
 import { analysisBases, type AnalysisBasis } from '../master-data/materials.js';
 import { isCurrencyCode } from '../currencies/currencies.js';
+import { isCountryCode } from '../ui/countries.js';
+import {
+  incotermRules,
+  incotermVersions,
+  type IncotermRule,
+  type IncotermVersion,
+} from './incoterms.js';
 import { isIsoDate } from '../posting/dates.js';
 import {
   chargeBases,
@@ -226,6 +233,7 @@ export const toleranceHolderLabels: Record<ToleranceHolder, string> = {
 };
 
 const emptyToNull = (v: unknown) => (v === '' ? null : v);
+const rulesText = incotermRules.join(', ');
 
 export const contractItemInput = z
   .object({
@@ -246,6 +254,15 @@ export const contractItemInput = z
         .regex(/^[A-Z][a-z]?$/, 'Enter an element symbol such as Ni')
         .nullish()
     ),
+    /** Country of origin: ISO 3166 alpha-2 code and the text as printed; empty is not set. */
+    originCountry: z.preprocess(
+      (v) => (typeof v === 'string' ? (v.trim() === '' ? null : v.trim().toUpperCase()) : v),
+      z
+        .string()
+        .refine(isCountryCode, 'Choose a country from the list (ISO 3166 code, e.g. NC)')
+        .nullish()
+    ),
+    originText: optionalText,
     qualitySpec: optionalText,
     /** Left out: the material's typical analysis. An empty list: no quality lines. */
     quality: z.array(qualityLineInput).max(40).optional(),
@@ -347,6 +364,16 @@ export const contractInput = z
     freightReimbursementCap: optionalNonNegative,
     /** The date of the holding title certificate (an event a QP month can follow). */
     holdingTitleDate: optionalDate,
+    /** Delivery terms: one of the Incoterms rules, the named place as printed, the version (2020 unless 2010). */
+    incoterm: z.preprocess(
+      (v) => (typeof v === 'string' ? (v.trim() === '' ? null : v.trim().toUpperCase()) : v),
+      z.enum(incotermRules, { error: `Choose an Incoterms 2020 rule: ${rulesText}` }).nullish()
+    ),
+    incotermPlace: optionalText,
+    incotermVersion: z.preprocess(
+      emptyToNull,
+      z.enum(incotermVersions, { error: 'The Incoterms version is 2020 or 2010' }).nullish()
+    ),
     provisionalPct: percentage.optional().default('90'),
     spotExchangeRate: positive.optional().default('1'),
     deliveryDate: z
@@ -365,6 +392,13 @@ export const contractInput = z
     items: z.array(contractItemInput).min(1, 'A contract needs at least one item').max(50),
   })
   .superRefine((c, ctx) => {
+    if (!c.incoterm && c.incotermPlace) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['incoterm'],
+        message: 'Choose the Incoterms rule the named place belongs to',
+      });
+    }
     if (isIsoDate(c.startDate) && isIsoDate(c.endDate) && c.endDate < c.startDate) {
       ctx.addIssue({
         code: 'custom',
@@ -460,6 +494,9 @@ export interface ContractItem {
   unit: Unit;
   tolerancePct: string;
   toleranceOption: ToleranceHolder | null;
+  /** ISO 3166 alpha-2 code and the text as printed; null on a contract saved before migration 0030. */
+  originCountry?: string | null;
+  originText?: string | null;
   quantityBasis: QuantityBasis | null;
   quantityBasisElement: string | null;
   qualitySpec: string | null;
@@ -501,6 +538,10 @@ export interface ContractSummary {
   externalNumber: string | null;
   counterpartyReference: string | null;
   ourReference: string | null;
+  /** Delivery terms (migration 0030); null when not set. */
+  incoterm?: IncotermRule | null;
+  incotermPlace?: string | null;
+  incotermVersion?: IncotermVersion | null;
 }
 
 /** A row of the contracts list: the summary and the materials of the contract's items (for the filter). */

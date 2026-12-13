@@ -263,6 +263,8 @@ export function confirmContractDraft(
           deliveryDate: 'deliveryDate',
           expectedDeliveryMonth: 'expectedDeliveryMonth',
           expectedShipmentMonth: 'expectedShipmentMonth',
+          incoterm: 'incoterm',
+          incotermPlace: 'incotermPlace',
           provisionalPct: 'provisionalPct',
           paymentDaysProvisional: 'paymentDaysProvisional',
           paymentDaysFinal: 'paymentDaysFinal',

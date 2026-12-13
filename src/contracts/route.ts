@@ -100,6 +100,9 @@ export function contractBody(form: FormData, direction: Direction) {
     paymentDaysFinal: text(form, 'paymentDaysFinal'),
     freightReimbursementCap: text(form, 'freightReimbursementCap'),
     holdingTitleDate: text(form, 'holdingTitleDate'),
+    incoterm: text(form, 'incoterm'),
+    incotermPlace: text(form, 'incotermPlace'),
+    incotermVersion: text(form, 'incotermVersion'),
     startDate: text(form, 'startDate'),
     endDate: text(form, 'endDate'),
     currency: text(form, 'currency'),
@@ -132,6 +135,8 @@ export function contractBody(form: FormData, direction: Direction) {
         toleranceOption: text(form, 'toleranceOption'),
         quantityBasis: text(form, 'quantityBasis'),
         quantityBasisElement: text(form, 'quantityBasisElement'),
+        originCountry: text(form, 'originCountry'),
+        originText: text(form, 'originText'),
         qualitySpec: text(form, 'qualitySpec'),
         quality: qualityRows(form),
         pricing: rows(form, 'pricing', [

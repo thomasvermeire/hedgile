@@ -14,6 +14,7 @@ import { provenanceStatement } from '../provenance/provenance.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import { chargeDirectionLabels } from './charges.js';
 import { otherConditionField, type OtherCondition } from './other-conditions.js';
+import { DEFAULT_INCOTERM_VERSION } from './incoterms.js';
 import {
   contractInput,
   eventMonth,
@@ -52,7 +53,8 @@ const summarySelect = `c.id, c.direction, c.number, c.partner_id AS "partnerId",
   p.number AS "partnerNumber", c.start_date AS "startDate", c.end_date AS "endDate", c.currency,
   c.status, c.system_date AS "systemDate", c.posting_date AS "postingDate",
   c.external_number AS "externalNumber", c.counterparty_reference AS "counterpartyReference",
-  c.our_reference AS "ourReference"`;
+  c.our_reference AS "ourReference", c.incoterm, c.incoterm_place AS "incotermPlace",
+  c.incoterm_version AS "incotermVersion"`;
 
 /** The organisation's contracts by number, with the materials of their items; `direction` narrows to purchase or sales. */
 export async function listContracts(
@@ -115,7 +117,8 @@ export async function listContractItems(
             m.code AS "materialCode", m.name AS "materialName", ${num('i.quantity', 'quantity')},
             i.unit, ${num('i.tolerance_pct', 'tolerancePct')}, i.quality_spec AS "qualitySpec",
             i.tolerance_option_holder AS "toleranceOption", i.quantity_basis AS "quantityBasis",
-            i.quantity_basis_element AS "quantityBasisElement"
+            i.quantity_basis_element AS "quantityBasisElement",
+            i.origin_country AS "originCountry", i.origin_text AS "originText"
        FROM contract_items i JOIN materials m ON m.id = i.material_id AND m.organisation_id = i.organisation_id
       WHERE i.organisation_id = $1 AND i.contract_id = $2 ORDER BY i.line_no`,
     [tenant.organisationId, contractId]
@@ -505,7 +508,8 @@ function childStatements(
       item.existing
         ? sql(
             `UPDATE contract_items SET material_id = $1, quantity = $2, unit = $3, tolerance_pct = $4, quality_spec = $5,
-                    tolerance_option_holder = $8, quantity_basis = $9, quantity_basis_element = $10
+                    tolerance_option_holder = $8, quantity_basis = $9, quantity_basis_element = $10,
+                    origin_country = $11, origin_text = $12
               WHERE organisation_id = $6 AND id = $7`,
             i.materialId,
             i.quantity,
@@ -516,12 +520,15 @@ function childStatements(
             item.itemId,
             i.toleranceOption ?? null,
             i.quantityBasis ?? null,
-            i.quantityBasisElement ?? null
+            i.quantityBasisElement ?? null,
+            i.originCountry ?? null,
+            i.originText ?? null
           )
         : sql(
             `INSERT INTO contract_items (id, organisation_id, contract_id, line_no, material_id, quantity, unit, tolerance_pct, quality_spec,
-                                         tolerance_option_holder, quantity_basis, quantity_basis_element)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+                                         tolerance_option_holder, quantity_basis, quantity_basis_element,
+                                         origin_country, origin_text)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
             item.itemId,
             org,
             contractId,
@@ -533,7 +540,9 @@ function childStatements(
             i.qualitySpec,
             i.toleranceOption ?? null,
             i.quantityBasis ?? null,
-            i.quantityBasisElement ?? null
+            i.quantityBasisElement ?? null,
+            i.originCountry ?? null,
+            i.originText ?? null
           ),
       sql(
         'DELETE FROM contract_item_quality WHERE organisation_id = $1 AND item_id = $2',
@@ -678,6 +687,18 @@ function childStatements(
   return out;
 }
 
+/** The three incoterm columns of a parsed input: the version defaults to 2020 when a rule is given. */
+function incotermColumns(
+  input: ParsedContractInput
+): [string | null, string | null, string | null] {
+  if (!input.incoterm) return [null, null, null];
+  return [
+    input.incoterm,
+    input.incotermPlace ?? null,
+    input.incotermVersion ?? DEFAULT_INCOTERM_VERSION,
+  ];
+}
+
 /** Provenance of the figures typed on the contract header, charges and limits (all manual). */
 function headerProvenance(
   tenant: Tenant,
@@ -742,10 +763,10 @@ export async function createContract(
                               spot_exchange_rate, delivery_date, external_number, counterparty_reference,
                               our_reference, expected_delivery_month, expected_shipment_month,
                               payment_days_provisional, payment_days_final, freight_reimbursement_cap,
-                              holding_title_date)
+                              holding_title_date, incoterm, incoterm_place, incoterm_version)
        SELECT $1, $2, $3, $4 || lpad((COALESCE(MAX(substr(number, 3)::int), 0) + 1)::text, 6, '0'),
               $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NULLIF($16::text, ''), NULLIF($17::text, ''),
-              NULLIF($18::text, ''), $19, $20, $21, $22, $23, $24
+              NULLIF($18::text, ''), $19, $20, $21, $22, $23, $24, $25, $26, $27
          FROM contracts WHERE organisation_id = $2 AND direction = $3`,
       id,
       tenant.organisationId,
@@ -770,7 +791,8 @@ export async function createContract(
       input.paymentDaysProvisional,
       input.paymentDaysFinal,
       input.freightReimbursementCap,
-      input.holdingTitleDate
+      input.holdingTitleDate,
+      ...incotermColumns(input)
     ),
     ...childStatements(
       tenant,
@@ -841,6 +863,7 @@ export async function updateContract(
               our_reference = CASE WHEN $14::text IS NULL THEN our_reference ELSE NULLIF($14::text, '') END,
               expected_delivery_month = $15, expected_shipment_month = $16, payment_days_provisional = $17,
               payment_days_final = $18, freight_reimbursement_cap = $19, holding_title_date = $20,
+              incoterm = $21, incoterm_place = $22, incoterm_version = $23,
               updated_at = now_iso()
         WHERE organisation_id = $12 AND id = $13`,
       input.partnerId,
@@ -862,7 +885,8 @@ export async function updateContract(
       input.paymentDaysProvisional,
       input.paymentDaysFinal,
       input.freightReimbursementCap,
-      input.holdingTitleDate
+      input.holdingTitleDate,
+      ...incotermColumns(input)
     ),
     ...childStatements(
       tenant,

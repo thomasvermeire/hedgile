@@ -1,3 +1,5 @@
+import { incotermText } from '../contracts/incoterms';
+import { countryLabel } from '../ui/countries';
 import { formatDate } from '../ui/format';
 import { monthName } from './qp-sentence';
 
@@ -73,6 +75,25 @@ export function deliveryText(v: { deliveryDate?: string; expectedDeliveryMonth?:
 export function shipmentText(v: { expectedShipmentMonth?: string }): string {
   const month = (v.expectedShipmentMonth ?? '').trim();
   return month ? `Expected ${monthName(month)}` : '';
+}
+
+/** "FOB Port of Prony Bay, New Caledonia (Incoterms 2020)"; empty without a rule. */
+export function incotermLineText(v: {
+  incoterm?: string;
+  incotermPlace?: string;
+  incotermVersion?: string;
+}): string {
+  return incotermText(v);
+}
+
+/** "New Caledonia (NC)"; the text as printed when it is not that country's name; empty with neither. */
+export function originLineText(v: { originCountry?: string; originText?: string }): string {
+  const code = (v.originCountry ?? '').trim();
+  const printed = (v.originText ?? '').trim();
+  const label = code ? countryLabel(code) : '';
+  if (label && printed && !label.toLowerCase().startsWith(printed.toLowerCase()))
+    return `${label} · printed “${printed}”`;
+  return label || printed;
 }
 
 /** "90% of the commercial invoice"; empty without a percentage. */

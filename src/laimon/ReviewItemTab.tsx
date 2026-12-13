@@ -6,11 +6,12 @@ import {
   toleranceHolders,
 } from '../contracts/contracts';
 import { Select } from '../deliveries/ProcessPages';
+import { countryOptions } from '../ui/countries';
 import { Field } from '../ui/Field';
 import { units } from '../units/units';
 import type { ConfirmOptions } from './ConfirmDocumentFields';
 import type { AnalysisDraftLine } from './contract-draft';
-import { allEmpty, limitText, quantityText, toleranceText } from './review-lines';
+import { allEmpty, limitText, originLineText, quantityText, toleranceText } from './review-lines';
 import {
   ReviewCard,
   ReviewLine,
@@ -89,6 +90,10 @@ export function ItemTab({
   const toleranceValues: Values = {
     tolerancePct: start('tolerancePct'),
     toleranceOption: start('toleranceOption'),
+  };
+  const originValues: Values = {
+    originCountry: start('originCountry'),
+    originText: start('originText'),
   };
   const same = (name: string) => ({ [name]: name });
   const materialName = (id: string) => {
@@ -221,6 +226,32 @@ export function ItemTab({
                   value: h,
                   label: toleranceHolderLabels[h],
                 }))}
+              />
+            </>
+          )}
+        />
+        <ReviewLine
+          label="Country of origin"
+          hint="ISO country and the text as printed"
+          names={{ originCountry: 'originCountry', originText: 'originText' }}
+          initial={originValues}
+          openAtStart={flagged(['originCountry'])}
+          errorKeys={['originCountry', 'originText', 'items.0.originCountry', 'items.0.originText']}
+          display={originLineText}
+          edit={(v) => (
+            <>
+              <Select
+                label="Country of origin"
+                name="originCountry"
+                defaultValue={v.originCountry ?? ''}
+                error={env.error('originCountry', 'items.0.originCountry')}
+                options={[{ value: '', label: 'Not set' }, ...countryOptions(v.originCountry)]}
+              />
+              <Field
+                label="Origin as printed"
+                name="originText"
+                defaultValue={v.originText}
+                error={env.error('originText', 'items.0.originText')}
               />
             </>
           )}

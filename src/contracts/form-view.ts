@@ -15,6 +15,7 @@ export function errorTab(key: string): FormTabId {
   // Quantity basis and tolerance holder are edited with the other contract terms on Details.
   if (/^items\.0\.(quantityBasis|quantityBasisElement|toleranceOption)$/.test(key))
     return 'details';
+  if (key === 'originCountry' || key === 'originText') return 'item';
   if (key === 'items' || key.startsWith('items.')) return 'item';
   if (key.startsWith('charges') || key.startsWith('containerLimits')) return 'charges';
   if (key.startsWith('otherConditions')) return 'pricing-conditions';
