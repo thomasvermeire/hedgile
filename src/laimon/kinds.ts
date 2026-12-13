@@ -3,6 +3,8 @@
  * the summary screen. Safe for the browser; the schemas Laimon fills are in
  * kinds.server.ts. Later modules add kinds (contracts, invoices, CoAs).
  */
+import { INVOICE_WEIGHT_FIELDS } from './invoice-draft-weights';
+
 export interface ExtractedField {
   value: string | null;
   /** 0-1: how sure Laimon is that the value is right. */
@@ -113,6 +115,7 @@ export const provisionalInvoiceKindInfo: ExtractionKindInfo = {
     contractNumberLabel: 'Label the contract number is printed under (e.g. SALES CONTRACT NO)',
     currency: 'Currency',
     paymentReference: 'Payment reference',
+    ...INVOICE_WEIGHT_FIELDS,
   },
 };
 
@@ -159,6 +162,7 @@ export const finalInvoiceKindInfo: ExtractionKindInfo = {
     currency: 'Currency',
     totalAmount: 'Total amount',
     amountDue: 'Amount due',
+    ...INVOICE_WEIGHT_FIELDS,
   },
 };
 

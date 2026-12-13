@@ -41,6 +41,18 @@ const glencorePricing = [
   'Metal Bulletin Low Grade Low (MBLL) | final | 46 | first_n_business_days | 4 | 1 |',
 ].join('\n');
 
+/** The weights block of GLN-PI-2018-0412 (modelled on the story's description): figures as printed, no thousands separators. */
+const weightFixture = {
+  weightLines: ['HH containers | WMT | 0.00000', 'QNVU/RNOU containers | WMT | 1826.87200'].join(
+    '\n'
+  ),
+  totalWmt: '1826.87200',
+  moisturePct: '48.00',
+  dmt: '949.97344',
+  containedMetals: ['Ni | 38.70 | 367.63972 | MT', 'Co | 2.50 | 52358.32336 | lb'].join('\n'),
+};
+const weightReference: Record<string, string> = weightFixture;
+
 export const specimens: Specimen[] = [
   {
     id: 'Contract P118317',
@@ -95,6 +107,7 @@ export const specimens: Specimen[] = [
       contractNumberLabel: 'SALES CONTRACT NO',
       currency: 'USD',
       paymentReference: 'GLN-PI-2018-0412 / P118317',
+      ...weightReference,
     },
   },
   {
@@ -198,6 +211,7 @@ export const fixtures: Record<string, Record<string, string | null>> = {
     contractNumberLabel: 'SALES CONTRACT NO',
     currency: 'USD',
     paymentReference: 'GLN-PI-2018-0412 / P118317',
+    ...weightFixture,
   },
   certificate_of_inspection: {
     certificateNumber: 'MM/52651',
@@ -229,14 +243,33 @@ export const fixtures: Record<string, Record<string, string | null>> = {
     currency: 'USD',
     totalAmount: '3,084,961.91',
     amountDue: '1,117,781.64',
+    // the weights block is not part of the specimen figures: the document prints none here
+    weightLines: null,
+    totalWmt: null,
+    moisturePct: null,
+    dmt: null,
+    containedMetals: null,
   },
+};
+
+/** What the document prints around the weight figures (the evidence quote of each field). */
+const evidenceFor: Record<string, string> = {
+  weightLines: 'HH containers 0.00000 WMT; QNVU/RNOU containers 1,826.87200 WMT',
+  totalWmt: 'Total 1,826.87200 WMT',
+  moisturePct: 'Moisture 48.00%',
+  dmt: 'Dry weight 949.97344 DMT',
+  containedMetals: 'Ni 38.70% 367.63972 MT; Co 2.50% 52,358.32336 lb',
 };
 
 export function fixtureResponse(kindId: string): Record<string, ExtractedField> {
   return Object.fromEntries(
     Object.entries(fixtures[kindId] ?? {}).map(([name, value]) => [
       name,
-      { value, confidence: value === null ? 0 : 0.95, evidence: value },
+      {
+        value,
+        confidence: value === null ? 0 : 0.95,
+        evidence: value === null ? null : (evidenceFor[name] ?? value),
+      },
     ])
   );
 }

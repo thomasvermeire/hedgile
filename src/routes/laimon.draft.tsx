@@ -22,6 +22,7 @@ import {
 } from '../laimon/ConfirmDocumentFields';
 import { ContractReview } from '../laimon/ContractReview';
 import { DraftCorrections } from '../laimon/DraftCorrections';
+import { InvoiceWeightsCard } from '../laimon/InvoiceWeightsCard';
 import { DraftFileDrop } from '../laimon/DraftFileDrop';
 import { confidenceLevel, type DraftFields } from '../laimon/kinds';
 import { ReadingCompare } from '../laimon/ReadingCompare';
@@ -233,6 +234,15 @@ export default function LaimonDraft() {
           {/* A contract draft shows Teach me in the review screen's side column instead */}
           {draft.kind !== 'purchase_contract' && teachMe}
         </>
+      )}
+      {(draft.kind === 'provisional_invoice' || draft.kind === 'final_invoice') && (
+        <InvoiceWeightsCard
+          key={JSON.stringify(draft.fields)}
+          draftId={draft.id}
+          fields={draft.fields}
+          disabled={!open}
+          onSaved={reload}
+        />
       )}
       <DraftCorrections
         draftId={draft.id}
