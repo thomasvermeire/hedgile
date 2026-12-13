@@ -44,7 +44,12 @@ INSERT INTO business_partners (id, organisation_id, role, number, name, address_
   ('bp_glencore', 'org_hedgile', 'vendor', 'V000001', 'Glencore International AG',
    'Baarermattstrasse 3', NULL, 'Baar', '6340', 'CH', NULL),
   ('bp_traxys_fe', 'org_hedgile', 'customer', 'C000001', 'Traxys Far East Limited',
-   '15th Floor, Centre Point', '181-185 Gloucester Road', 'Wan Chai', NULL, 'HK', 'Nicholas Nickelby');
+   '15th Floor, Centre Point', '181-185 Gloucester Road', 'Wan Chai', NULL, 'HK', 'Nicholas Nickelby')
+ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, number = EXCLUDED.number, name = EXCLUDED.name,
+  address_line_1 = EXCLUDED.address_line_1, address_line_2 = EXCLUDED.address_line_2,
+  city = EXCLUDED.city, postal_code = EXCLUDED.postal_code, country = EXCLUDED.country,
+  contact_person = EXCLUDED.contact_person, contact_email = NULL, contact_phone = NULL,
+  vat_number = NULL;
 
 -- Settings > Books and Markets: Ni and Co, kg, USD, active from 01/12/2018, open-ended
 INSERT INTO metals (id, organisation_id, symbol, name) VALUES

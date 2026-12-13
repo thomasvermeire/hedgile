@@ -110,7 +110,7 @@ describe('demo reset', () => {
     expect((await call(s.t.app, s.t.env, 'POST', '/api/settings/reset-demo')).status).toBe(401);
   });
 
-  it('AC3: every table with an organisation_id column has a reset rule, and no rule is stale', async () => {
+  it('AC4: every table with an organisation_id column has a reset rule (reading_rules is kept), and no rule is stale', async () => {
     const tables = await organisationTables(db);
     const ruled = resetRules.map((r) => r.table);
     expect(
@@ -124,7 +124,7 @@ describe('demo reset', () => {
         .filter((r) => r.action === 'keep')
         .map((r) => r.table)
         .sort()
-    ).toEqual(['audit_log', 'memberships']);
+    ).toEqual(['audit_log', 'memberships', 'reading_rules']);
   });
 
   it('AC3: after a reset every ruled table holds only the seeded start data of the organisation', async () => {
@@ -288,6 +288,102 @@ describe('demo reset', () => {
     expect(statements.length).toBe(
       resetRules.filter((r) => r.action === 'reset').length + splitSql(seedSql).length + 1
     );
+  });
+});
+
+describe('demo reset keeps reading rules', () => {
+  let s: Setup;
+  let db: TestDb;
+  const run = () =>
+    resetDemoData(tenantFor(db, ORG, 'u1'), { userId: 'u1', email: 'a@x.test' }, createTestR2());
+  const rulesOf = (org: string) =>
+    db.query(
+      `SELECT r::text AS row FROM reading_rules r WHERE organisation_id = '${org}' ORDER BY id`
+    );
+
+  beforeEach(async () => {
+    s = await setupApp();
+    db = s.t.db as TestDb;
+    await db.exec(`
+      INSERT INTO extraction_drafts (id, organisation_id, user_id, kind, status, r2_key, filename, content_type, size, fields)
+        VALUES ('dr_rule', '${ORG}', 'u1', 'purchase_contract', 'draft', 'hedgile/r.pdf', 'r.pdf', 'application/pdf', 1, '{}');
+      INSERT INTO reading_rules (id, organisation_id, kind, partner_id, instruction, example, active, created_by, source_draft_id, created_at)
+        VALUES ('rul_all', '${ORG}', 'purchase_contract', NULL, 'Our number is the buyer reference', 'P118317', true, 'u1', 'dr_rule', '2026-12-01T10:00:00.000Z'),
+               ('rul_gl', '${ORG}', 'purchase_contract', 'bp_glencore', 'Glencore QP rule', NULL, false, 'u1', NULL, '2026-12-02T10:00:00.000Z');
+    `);
+  });
+
+  it('AC1: every reading rule is still there unchanged after a reset, only its source draft is cleared', async () => {
+    const before = await db.query<{ id: string }>(
+      `SELECT id, kind, instruction, example, partner_id, active, created_by, created_at, source_draft_id
+         FROM reading_rules WHERE organisation_id = '${ORG}' ORDER BY id`
+    );
+    await run();
+    const after = await db.query<Record<string, unknown>>(
+      `SELECT id, kind, instruction, example, partner_id, active, created_by, created_at, source_draft_id
+         FROM reading_rules WHERE organisation_id = '${ORG}' ORDER BY id`
+    );
+    expect(after).toHaveLength(2);
+    expect(after).toEqual(before.map((r) => ({ ...r, source_draft_id: null })));
+    expect(after.find((r) => r['id'] === 'rul_gl')?.['active']).toBe(false);
+    await run(); // and again
+    expect(
+      await db.query(`SELECT id FROM reading_rules WHERE organisation_id = '${ORG}'`)
+    ).toHaveLength(2);
+  });
+
+  it('AC2: a vendor-specific rule still points to its vendor, reseeded to the start values', async () => {
+    await db.exec(
+      `UPDATE business_partners SET name = 'Glencore renamed', city = 'Zug' WHERE id = 'bp_glencore'`
+    );
+    await run();
+    const rule = await db.first<{ partner_id: string }>(
+      `SELECT partner_id FROM reading_rules WHERE id = 'rul_gl'`
+    );
+    expect(rule?.partner_id).toBe('bp_glencore');
+    const partner = await db.first<{ name: string; city: string }>(
+      `SELECT name, city FROM business_partners WHERE id = 'bp_glencore'`
+    );
+    expect(partner).toEqual({ name: 'Glencore International AG', city: 'Baar' });
+  });
+
+  it('AC2: contracts of a kept vendor are deleted, and a partner the user created is kept while a rule points to it', async () => {
+    await createSampleChain(s);
+    await db.exec(`
+      INSERT INTO business_partners (id, organisation_id, role, number, name) VALUES ('bp_mine', '${ORG}', 'vendor', 'V000009', 'My vendor');
+      INSERT INTO business_partners (id, organisation_id, role, number, name) VALUES ('bp_unused', '${ORG}', 'vendor', 'V000010', 'Unused vendor');
+      UPDATE reading_rules SET partner_id = 'bp_mine' WHERE id = 'rul_all';
+    `);
+    await run();
+    expect((await counts(db, ORG)).contracts).toBe(0);
+    const ids = (
+      await db.query<{ id: string }>(
+        `SELECT id FROM business_partners WHERE organisation_id = '${ORG}' ORDER BY id`
+      )
+    ).map((r) => r.id);
+    expect(ids).toContain('bp_mine');
+    expect(ids).not.toContain('bp_unused');
+    expect(ids).toContain('bp_glencore');
+  });
+
+  it('AC5: reading rules of another organisation are untouched', async () => {
+    await seedOrgWithUser(db, {
+      orgId: 'org_rival',
+      orgName: 'Rival',
+      userId: 'u9',
+      email: 'rival@x.test',
+      role: 'admin',
+    });
+    await db.exec(`
+      INSERT INTO business_partners (id, organisation_id, role, number, name) VALUES ('bp_rival', 'org_rival', 'vendor', 'V000001', 'Rival vendor');
+      INSERT INTO reading_rules (id, organisation_id, kind, partner_id, instruction, created_by)
+        VALUES ('rul_rival', 'org_rival', 'invoice', 'bp_rival', 'Rival rule', 'u9');
+    `);
+    const before = await rulesOf('org_rival');
+    expect(before).toHaveLength(1);
+    await run();
+    expect(await rulesOf('org_rival')).toEqual(before);
+    expect(await db.first(`SELECT id FROM business_partners WHERE id = 'bp_rival'`)).toBeTruthy();
   });
 });
 
