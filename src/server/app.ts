@@ -48,6 +48,7 @@ import { createLogger } from '../utils/logger.js';
 import mcp, { wellKnown } from '../mcp/mcp.routes.js';
 import health from './health.js';
 import { requireTenant } from './tenant.js';
+import { explainCause, isTechnicalFailure } from '../notices/notices.js';
 import { createLoggingMailer } from '../mail/mailer.js';
 import type { AppEnv, Deps } from './types.js';
 
@@ -164,7 +165,18 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
       path: new URL(c.req.url).pathname,
       error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
     });
-    return c.json({ error: 'internal' }, 500);
+    // Known technical failures (Worker limits, database unreachable) are named, so the cause is visible
+    // at once; anything else stays generic (it may hold internal details) and is in the Worker log.
+    const raw = error instanceof Error ? error.message : String(error);
+    return c.json(
+      {
+        error: 'internal',
+        message: isTechnicalFailure(raw)
+          ? explainCause(raw)
+          : 'Hedgile could not finish this. The cause is in the Worker log (wrangler tail).',
+      },
+      500
+    );
   });
 
   return app;

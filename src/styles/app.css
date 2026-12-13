@@ -5371,3 +5371,65 @@ rect.arch-source--feed {
   padding: 0;
   font-weight: 600;
 }
+
+/* Notice banner: what an action could not finish and why (src/notices, src/web/NoticeBanner.tsx). */
+.notice-banner {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 60;
+  width: min(440px, calc(100vw - 32px));
+  max-height: 60vh;
+  overflow: auto;
+  padding: 12px 14px;
+  border: 1px solid var(--backtrading-border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+.notice-banner__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: var(--danger);
+}
+.notice-banner__list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.notice-banner__item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--last-known);
+  border-radius: 6px;
+  background: var(--bg);
+}
+.notice-banner__item--error {
+  border-left-color: var(--danger);
+}
+.notice-banner__title {
+  margin: 0;
+  font-weight: 600;
+}
+.notice-banner__cause {
+  margin: 2px 0 0;
+  color: var(--muted);
+}
+.notice-banner__technical code {
+  font-size: 12px;
+  word-break: break-word;
+}
+.notice-banner__close {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}

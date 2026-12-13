@@ -6,6 +6,7 @@ import {
   useMatches,
   useRouteError,
 } from 'react-router';
+import { NoticeBanner } from './NoticeBanner';
 
 const DEFAULT_TITLE = 'Hedgile';
 
@@ -28,6 +29,7 @@ export function Root() {
   return (
     <>
       <Outlet />
+      <NoticeBanner />
       <ScrollRestoration />
     </>
   );
@@ -60,6 +62,9 @@ export function describeError(error: unknown): { title: string; detail: string }
     } else if (error.status === 404) {
       title = 'Page not found';
       detail = 'This page does not exist.';
+    } else if (error.status === 500 && typeof body === 'string' && body !== 'internal') {
+      // The API names known causes (a Worker limit, the database unreachable): show them as they are.
+      detail = body;
     } else if (error.status === 403) {
       title = 'Not allowed';
       detail = typeof body === 'string' ? body : 'You do not have permission to do this.';

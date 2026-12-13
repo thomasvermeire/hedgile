@@ -63,7 +63,9 @@ describe('the lines of a contract draft', () => {
       'LME Nickel Cash Settlement | provisional | 70 | first_n_business_days | 10 | 0 | 2018-12'
     );
     expect(read.lines).toHaveLength(0);
-    expect(read.unreadable[0]).toMatch(/Pricing line 1.*holding_title_certificate.*expectedDeliveryMonth/);
+    expect(read.unreadable[0]).toMatch(
+      /Pricing line 1.*holding_title_certificate.*expectedDeliveryMonth/
+    );
   });
 
   it('AC1: plain fields are checked only when they hold a value', () => {

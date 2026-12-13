@@ -79,6 +79,47 @@ export async function priceOn(
   };
 }
 
+/**
+ * `priceOn` for many dates of one reference in ONE query (each database call is a subrequest of the
+ * Worker, which has a limit per request): the prices from the latest one on or before the earliest
+ * date up to the latest date, then the same rule per date. Returns one result per date, in order.
+ */
+export async function pricesOn(
+  tenant: Tenant,
+  referenceId: string,
+  isoDates: readonly string[]
+): Promise<Array<PriceOn | null>> {
+  if (isoDates.length === 0) return [];
+  const sorted = [...isoDates].sort();
+  const from = sorted[0] as string;
+  const to = sorted[sorted.length - 1] as string;
+  const rows = await tenant.db.query<{ date: string; value: string }>(
+    `SELECT price_date AS date, value::text AS value FROM prices
+     WHERE organisation_id = $1 AND metal_reference_id = $2 AND review_status <> 'flagged'
+       AND price_date <= $4
+       AND price_date >= COALESCE(
+         (SELECT max(price_date) FROM prices
+           WHERE organisation_id = $1 AND metal_reference_id = $2 AND review_status <> 'flagged'
+             AND price_date <= $3),
+         $3)
+     ORDER BY price_date`,
+    [tenant.organisationId, referenceId, from, to]
+  );
+  return isoDates.map((isoDate) => {
+    let row: { date: string; value: string } | undefined;
+    for (const r of rows) {
+      if (r.date > isoDate) break;
+      row = r;
+    }
+    if (!row) return null;
+    return {
+      value: row.value,
+      status: row.date === isoDate ? 'KNOWN' : 'LAST_KNOWN',
+      date: row.date,
+    };
+  });
+}
+
 interface PriceDbRow {
   id: string;
   date: string;

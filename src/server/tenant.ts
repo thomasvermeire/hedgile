@@ -1,6 +1,7 @@
 import { createMiddleware } from 'hono/factory';
 import { clearSession, readSession } from '../auth/session.js';
 import { LAST_SEEN_INTERVAL_MS, loadTenant } from '../tenancy/access-check.server.js';
+import { encodeNotices, NOTICES_HEADER } from '../notices/notices.js';
 import type { AppEnv } from './types.js';
 
 export { LAST_SEEN_INTERVAL_MS };
@@ -25,5 +26,18 @@ export const requireTenant = createMiddleware<AppEnv>(async (c, next) => {
   }
   c.set('tenant', access.tenant);
   await next();
+  // What the request could not finish although it answered (src/notices) goes back with the answer.
+  const notices = access.tenant.notices ?? [];
+  if (notices.length > 0) {
+    const value = encodeNotices(notices);
+    try {
+      c.res.headers.set(NOTICES_HEADER, value);
+    } catch {
+      // Headers of some responses are immutable: copy the response with the header added.
+      const res = new Response(c.res.body, c.res);
+      res.headers.set(NOTICES_HEADER, value);
+      c.res = res;
+    }
+  }
   return undefined;
 });

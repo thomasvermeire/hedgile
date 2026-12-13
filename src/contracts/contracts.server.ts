@@ -300,6 +300,16 @@ async function resolve(
     throw new ContractInputError('partnerId', `Choose one of your ${role}s`);
   }
   const resolved: ResolvedItem[] = [];
+  // One read per reference, not per pricing condition: every database call is a Worker subrequest.
+  const references = new Map<string, ReturnType<typeof getReference>>();
+  const referenceOf = (id: string) => {
+    let r = references.get(id);
+    if (!r) {
+      r = getReference(tenant, id);
+      references.set(id, r);
+    }
+    return r;
+  };
   for (const [index, item] of input.items.entries()) {
     const path = `items.${index}`;
     if (!(await getMaterial(tenant, item.materialId))) {
@@ -318,7 +328,7 @@ async function resolve(
       provisional: new Set(),
     };
     for (const [c, condition] of item.pricing.entries()) {
-      const reference = await getReference(tenant, condition.metalReferenceId);
+      const reference = await referenceOf(condition.metalReferenceId);
       if (!reference) {
         throw new ContractInputError(
           `${path}.pricing.${c}.metalReferenceId`,
