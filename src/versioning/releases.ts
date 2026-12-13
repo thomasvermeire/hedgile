@@ -20,6 +20,24 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.17',
+    date: '2026-12-13',
+    changes: [
+      {
+        type: 'bug',
+        title:
+          'Pricing lines left blank after a contract save (Cloudflare subrequest limit); valuation runs no longer grow past it with the book',
+        laimonadeId: null,
+      },
+      {
+        type: 'improvement',
+        title:
+          'What an action could not finish, and why, is shown on the page and in Claude tool results',
+        laimonadeId: null,
+      },
+    ],
+  },
+  {
     version: '0.3.16',
     date: '2026-12-12',
     changes: [

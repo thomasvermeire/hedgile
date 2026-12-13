@@ -5,6 +5,7 @@
  */
 import type { Db } from '../db/client.js';
 import { loadTenant } from '../tenancy/access-check.server.js';
+import { explainCause, isTechnicalFailure, type Notice } from '../notices/notices.js';
 import type { Logger } from '../utils/logger.js';
 import { describeToolError } from './errors.js';
 import { allTools } from './tools/index.js';
@@ -90,6 +91,31 @@ function toolResult(output: Record<string, unknown> | ContentResult) {
   };
 }
 
+/**
+ * What the call could not finish although it succeeded (src/notices): in the structured result as
+ * `notices` and as one more text item, so Claude can tell the person the cause.
+ */
+function withNotices(result: ReturnType<typeof toolResult>, notices: readonly Notice[]) {
+  if (notices.length === 0) return result;
+  const text = [
+    'Done, but not everything was finished:',
+    ...notices.map((n) => `- ${n.title}: ${n.cause}`),
+  ].join('\n');
+  const structured = { ...((result.structuredContent ?? {}) as Record<string, unknown>), notices };
+  // The notice comes first, so it is read; the JSON copy of a plain result matches the structured one.
+  const copy = JSON.stringify(result.structuredContent ?? null, null, 2);
+  const content = result.content.map((item) =>
+    item.type === 'text' && 'text' in item && item.text === copy
+      ? { ...item, text: JSON.stringify(structured, null, 2) }
+      : item
+  );
+  return {
+    ...result,
+    content: [{ type: 'text', text }, ...content],
+    structuredContent: structured,
+  };
+}
+
 function toolFailure(message: string) {
   return { content: [{ type: 'text', text: message }], isError: true };
 }
@@ -147,7 +173,10 @@ async function callTool(host: McpHost, params: unknown) {
       runInBackground: host.runInBackground,
       bucket: host.bucket,
     };
-    return toolResult(await tool.execute(ctx, body.arguments));
+    return withNotices(
+      toolResult(await tool.execute(ctx, body.arguments)),
+      ctx.tenant.notices ?? []
+    );
   } catch (error) {
     const message = describeToolError(error);
     if (message !== null) return toolFailure(message);
@@ -155,7 +184,12 @@ async function callTool(host: McpHost, params: unknown) {
       tool: tool.name,
       error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
     });
-    return toolFailure('Something went wrong in Hedgile. Try again, or tell the person.');
+    const raw = error instanceof Error ? error.message : String(error);
+    return toolFailure(
+      isTechnicalFailure(raw)
+        ? `Hedgile could not finish this: ${explainCause(raw)}`
+        : 'Something went wrong in Hedgile. Try again, or tell the person.'
+    );
   }
 }
 

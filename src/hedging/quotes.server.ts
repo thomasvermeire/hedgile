@@ -1,6 +1,7 @@
 import { getCalendar } from '../calendars/calendars.server.js';
+import type { ReferenceCalendar } from '../calendars/calendars.server.js';
 import { publicationDays } from '../calendars/publication-days.js';
-import { priceOn } from '../prices/prices.server.js';
+import { pricesOn } from '../prices/prices.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import { quotePriceOf, type QuotePrice } from './quote-price.js';
 import type { ResolvedQp } from './qp.js';
@@ -27,9 +28,12 @@ export class NoQuoteDaysError extends Error {
 export async function quoteDaysOf(
   tenant: Tenant,
   referenceId: string,
-  qp: ResolvedQp
+  qp: ResolvedQp,
+  /** Reads the calendar (a caller that builds several lines passes a memoised one). */
+  calendarOf: (referenceId: string) => Promise<ReferenceCalendar | null> = (id) =>
+    getCalendar(tenant, id)
 ): Promise<{ referenceName: string; days: string[] }> {
-  const calendar = await getCalendar(tenant, referenceId);
+  const calendar = await calendarOf(referenceId);
   if (!calendar) throw new UnknownReferenceError(referenceId);
   if (qp.type === 'spot') return { referenceName: calendar.referenceName, days: [qp.start] };
   const days = publicationDays(calendar, qp.start, qp.end);
@@ -37,13 +41,11 @@ export async function quoteDaysOf(
   return { referenceName: calendar.referenceName, days };
 }
 
-/** The price of each quote day (KNOWN, LAST_KNOWN or UNPRICED), read now. Tenant-scoped. */
+/** The price of each quote day (KNOWN, LAST_KNOWN or UNPRICED), read now in one query. Tenant-scoped. */
 export async function priceQuoteDays(
   tenant: Tenant,
   referenceId: string,
   days: readonly string[]
 ): Promise<QuotePrice[]> {
-  const prices: QuotePrice[] = [];
-  for (const day of days) prices.push(quotePriceOf(await priceOn(tenant, referenceId, day)));
-  return prices;
+  return (await pricesOn(tenant, referenceId, days)).map(quotePriceOf);
 }

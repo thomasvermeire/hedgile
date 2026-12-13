@@ -27,6 +27,7 @@ import { activeQualityStages } from '../quality/stages.server.js';
 import { provenanceStatement } from '../provenance/provenance.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import { createLogger } from '../utils/logger.js';
+import { errorMessage, reportNotice } from '../notices/notices.server.js';
 import { add, amount, div, mul, roundTo, sub, type Amount } from '../units/decimal.js';
 import { convert } from '../units/units.js';
 import {
@@ -482,11 +483,11 @@ export async function snapshotAfter(
   try {
     await recordSnapshot(tenant, contractId, ev);
   } catch (error) {
-    createLogger('error').error('Value snapshot failed', {
-      contractId,
-      event: ev.event,
-      error: error instanceof Error ? error.message : String(error),
-    });
+    reportNotice(
+      tenant,
+      { title: 'Contract value (waterfall) not updated', reason: errorMessage(error) },
+      { message: 'Value snapshot failed', fields: { contractId, event: ev.event } }
+    );
   }
 }
 
@@ -523,8 +524,10 @@ export async function snapshotAfterPrices(
       });
     }
   } catch (error) {
-    createLogger('error').error('Market update snapshots failed', {
-      error: error instanceof Error ? error.message : String(error),
-    });
+    reportNotice(
+      tenant,
+      { title: 'Contract values not updated for the new prices', reason: errorMessage(error) },
+      { message: 'Market update snapshots failed', fields: { referenceIds, eventDate } }
+    );
   }
 }

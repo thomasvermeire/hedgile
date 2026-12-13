@@ -66,6 +66,17 @@ export async function listCalendars(tenant: Tenant): Promise<ReferenceCalendar[]
   return withHolidays(tenant, rows);
 }
 
+/**
+ * Every reference's calendar (active or not) by reference id, in two queries whatever their number: for
+ * code that needs several calendars in one request (each database call is a Worker subrequest).
+ */
+export async function calendarsByReference(
+  tenant: Tenant
+): Promise<Map<string, ReferenceCalendar>> {
+  const rows = await tenant.db.query<CalendarRow>(calendarSelect, [tenant.organisationId]);
+  return new Map((await withHolidays(tenant, rows)).map((c) => [c.referenceId, c]));
+}
+
 /** One reference's calendar; null when the reference is not in this organisation. */
 export async function getCalendar(
   tenant: Tenant,

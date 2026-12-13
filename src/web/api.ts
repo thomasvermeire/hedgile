@@ -4,8 +4,12 @@
  *   calls are answered 401 together).
  * - 400 `{ error: 'invalid', issues }` (or a 409 that carries `issues`): `send` returns `{ ok: false, errors }` for the form to show.
  * - any other failure: throws react-router `data(...)` with the status, for the route ErrorBoundary.
+ * - every answer: notices in the `X-Hedgile-Notices` header (what was not finished, and why) go to the
+ *   page's notice banner (`src/web/notices.ts`).
  */
 import { data } from 'react-router';
+import { decodeNotices, NOTICES_HEADER } from '../notices/notices';
+import { publishNotices } from './notices';
 
 export type FieldErrors = Record<string, string>;
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; errors: FieldErrors };
@@ -40,6 +44,8 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<Ap
     }
     throw data('Signed out', { status: 401 });
   }
+  // What the action could not finish although it answered (src/notices): shown on the page.
+  publishNotices(decodeNotices(response.headers.get(NOTICES_HEADER)));
   const text = await response.text();
   const parsed: unknown = text ? JSON.parse(text) : null;
   if (response.ok) return { ok: true, data: parsed as T };

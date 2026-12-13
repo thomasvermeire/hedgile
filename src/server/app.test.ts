@@ -79,7 +79,12 @@ describe('error mapping', () => {
   it('hides unexpected errors behind a 500', async () => {
     const res = await call(app, env, 'GET', '/t/boom');
     expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ error: 'internal' });
+    const body = (await res.json()) as { error: string; message: string };
+    // The raw error never leaves the Worker; the person is pointed to the log.
+    expect(body).toEqual({
+      error: 'internal',
+      message: 'Hedgile could not finish this. The cause is in the Worker log (wrangler tail).',
+    });
   });
 
   it('answers unknown paths with a 404 JSON body', async () => {

@@ -61,6 +61,8 @@ export async function loadTenant(
       userId: who.userId,
       email: user.email,
       userName: user.name,
+      // Request-scoped: what this request could not finish goes back to the person (src/notices).
+      notices: [],
     },
   };
 }

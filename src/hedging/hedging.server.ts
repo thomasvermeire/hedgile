@@ -16,6 +16,7 @@
 import { auditStatement } from '../db/audit.js';
 import { sql, type Statement } from '../db/client.js';
 import { newId } from '../db/ids.js';
+import { calendarsByReference, type ReferenceCalendar } from '../calendars/calendars.server.js';
 import { getTestMode } from '../posting/test-mode.server.js';
 import { postingDateSchema, today as todayDate } from '../posting/dates.js';
 import { provenanceStatement } from '../provenance/provenance.server.js';
@@ -64,6 +65,19 @@ export class PricingLineNotFoundError extends Error {
 export interface GenerationOptions {
   /** Today (UTC, ISO) for the posting date check; defaults to the clock. */
   today?: string;
+  /** The organisation's test mode when the caller already read it (saves a database call per line). */
+  testMode?: boolean;
+  /**
+   * False: do not read the pricing lines back after the write (`pricingLines` comes back empty). The contract
+   * sync does not use them, and every read is a subrequest of the Worker, which has a limit per request.
+   */
+  readBack?: boolean;
+  /**
+   * When given, a line that cannot be planned or written is reported here and skipped instead of failing
+   * the call: the other lines are still written. They are written in one batch (one database call); only
+   * when that batch fails is each line written on its own.
+   */
+  onLineError?: (pricingLineId: string, error: unknown) => void;
 }
 
 /** A provisional QP priced for the provisional invoice, with the pricing line it belongs to. */
@@ -207,20 +221,26 @@ interface PricingRow {
   quantityKg: string | null;
 }
 
-async function requirePricingRow(tenant: Tenant, id: string): Promise<PricingRow> {
-  const row = await tenant.db.first<PricingRow>(
-    `SELECT l.id, l.contract_id AS "contractId", l.item_id AS "itemId", l.metal,
+const pricingRowSelect = `SELECT l.id, l.contract_id AS "contractId", l.item_id AS "itemId", l.metal,
             l.metal_reference_id AS "referenceId", r.name AS "referenceName", r.source AS market,
             l.qp_rule AS "qpRule", l.qp_n AS "qpN", l.qp_offset AS "qpOffset", l.qp_month AS "qpMonth",
             l.posting_date AS "postingDate", l.kind, l.qp_estimated AS "qpEstimated",
             l.qp_start AS "qpStart", l.qp_end AS "qpEnd", trim_scale(l.quantity_kg)::text AS "quantityKg"
        FROM pricing_lines l
-       JOIN metal_references r ON r.id = l.metal_reference_id AND r.organisation_id = l.organisation_id
-      WHERE l.organisation_id = $1 AND l.id = $2`,
-    [tenant.organisationId, id]
+       JOIN metal_references r ON r.id = l.metal_reference_id AND r.organisation_id = l.organisation_id`;
+
+/** The pricing rows of these ids (of this organisation) in one query, by id. */
+async function pricingRows(
+  tenant: Tenant,
+  ids: readonly string[]
+): Promise<Map<string, PricingRow>> {
+  const wanted = [...new Set(ids.filter((id) => typeof id === 'string'))];
+  if (wanted.length === 0) return new Map();
+  const rows = await tenant.db.query<PricingRow>(
+    `${pricingRowSelect} WHERE l.organisation_id = $1 AND l.id = ANY($2::text[])`,
+    [tenant.organisationId, wanted]
   );
-  if (!row) throw new PricingLineNotFoundError(id);
-  return row;
+  return new Map(rows.map((r) => [r.id, r]));
 }
 
 /** The QP terms of the pricing line itself (what the contract says) for an event date. */
@@ -471,7 +491,9 @@ async function planFinalQp(
   input: ParsedPricingInput,
   postingDate: string,
   terms: { rule: QpRule; params: QpParams },
-  today: string
+  today: string,
+  calendarOf?: (referenceId: string) => Promise<ReferenceCalendar | null>,
+  existing?: HedgingLine[]
 ): Promise<Plan> {
   const resolved = new Map<string, { qp: ResolvedQp; days: string[]; raw: QuotePrice[] }>();
   const parts: PlannedPart[] = [];
@@ -480,7 +502,7 @@ async function planFinalQp(
     let r = resolved.get(eventDate);
     if (!r) {
       const qp = resolveQp(terms.rule, { ...terms.params, eventDate });
-      const { days } = await quoteDaysOf(tenant, row.referenceId, qp);
+      const { days } = await quoteDaysOf(tenant, row.referenceId, qp, calendarOf);
       r = { qp, days, raw: await priceQuoteDays(tenant, row.referenceId, days) };
       resolved.set(eventDate, r);
     }
@@ -521,7 +543,7 @@ async function planFinalQp(
     .map((p) => p.qp.end)
     .sort()
     .reverse()[0] as string;
-  const active = (await hedgingLinesFor(tenant, row.id)).filter(isActive);
+  const active = (existing ?? (await hedgingLinesFor(tenant, row.id))).filter(isActive);
   const diffMode = input.eventDriven;
 
   // What stays, what leaves, what is new. Event-driven lines are compared line by line (a delivery that
@@ -921,21 +943,42 @@ export async function generatePricingLines(
   inputs: readonly PricingInput[],
   options: GenerationOptions = {}
 ): Promise<GenerationResult> {
-  const testMode = await getTestMode(tenant);
+  const testMode = options.testMode ?? (await getTestMode(tenant));
   const dateSchema = postingDateSchema({ testMode, today: options.today ?? todayDate() });
-  const statements: Statement[] = [];
-  const ids: string[] = [];
+  const groups: Array<{ id: string; statements: Statement[] }> = [];
   const provisional: ProvisionalQpPrice[] = [];
-  for (const raw of inputs) {
+  // Every database call is a Worker subrequest: the rows and calendars the lines need are read once for
+  // all of them, not once per line.
+  const rows = await pricingRows(
+    tenant,
+    inputs.map((i) => i.pricingLineId)
+  );
+  const finalIds = [...rows.values()].filter((r) => r.kind !== 'provisional').map((r) => r.id);
+  const existing = new Map<string, HedgingLine[]>();
+  if (finalIds.length > 0) {
+    for (const line of await tenant.db.query<HedgingLine>(
+      `${hedgingSelect} WHERE h.organisation_id = $1 AND h.pricing_line_id = ANY($2::text[])
+       ORDER BY h.quote_day, h.seq`,
+      [tenant.organisationId, finalIds]
+    )) {
+      existing.set(line.pricingLineId, [...(existing.get(line.pricingLineId) ?? []), line]);
+    }
+  }
+  let calendars: Promise<Map<string, ReferenceCalendar>> | undefined;
+  const calendarOf = async (referenceId: string) => {
+    calendars ??= calendarsByReference(tenant);
+    return (await calendars).get(referenceId) ?? null;
+  };
+  const planOne = async (raw: PricingInput) => {
     const input = pricingInput.parse(raw);
-    const row = await requirePricingRow(tenant, input.pricingLineId);
+    const row = rows.get(input.pricingLineId);
+    if (!row) throw new PricingLineNotFoundError(input.pricingLineId);
     const postingDate = dateSchema.parse(input.postingDate ?? row.postingDate);
     if (row.kind === 'provisional') {
       // A stored provisional pricing line: QP dates and quantity only, never hedging lines.
       const plan = await planProvisionalLine(tenant, row, input);
-      ids.push(row.id);
-      statements.push(...plan.statements);
-      continue;
+      groups.push({ id: row.id, statements: plan.statements });
+      return;
     }
     if (input.qpKind === 'provisional') {
       const terms = input.qp ?? PROVISIONAL_QP;
@@ -950,7 +993,7 @@ export async function generatePricingLines(
         itemId: row.itemId,
         metal: row.metal,
       });
-      continue;
+      return;
     }
     const terms = input.qp ?? ownQp(row, input.eventDate);
     const plan = await planFinalQp(
@@ -959,13 +1002,46 @@ export async function generatePricingLines(
       input,
       postingDate,
       terms,
-      options.today ?? todayDate()
+      options.today ?? todayDate(),
+      calendarOf,
+      existing.get(row.id) ?? []
     );
-    ids.push(row.id);
-    statements.push(...plan.statements);
+    groups.push({ id: row.id, statements: plan.statements });
+  };
+  const { onLineError } = options;
+  for (const raw of inputs) {
+    if (!onLineError) await planOne(raw);
+    else {
+      try {
+        await planOne(raw);
+      } catch (error) {
+        onLineError(raw.pricingLineId, error);
+      }
+    }
   }
-  if (statements.length > 0) await tenant.db.batch(statements);
+  const ids = groups.map((g) => g.id);
+  const statements = groups.flatMap((g) => g.statements);
+  if (statements.length > 0) {
+    if (!onLineError || groups.length === 1) await tenant.db.batch(statements);
+    else {
+      try {
+        await tenant.db.batch(statements);
+      } catch {
+        // The batch is atomic, so nothing was written: write each line on its own, so one line that
+        // cannot be written does not keep the others from being written.
+        for (const group of groups) {
+          if (group.statements.length === 0) continue;
+          try {
+            await tenant.db.batch(group.statements);
+          } catch (error) {
+            onLineError(group.id, error);
+          }
+        }
+      }
+    }
+  }
   const pricingLines: MetalPricingLine[] = [];
+  if (options.readBack === false) return { pricingLines, provisional };
   for (const id of ids) {
     const line = await getMetalPricingLine(tenant, id);
     if (line) pricingLines.push(line);

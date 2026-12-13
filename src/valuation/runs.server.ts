@@ -29,11 +29,18 @@ import {
 import { isSupportedMethod, SUPPORTED_METHODS } from './method.js';
 import { strategicReportInputs } from '../strategic/report-inputs.server.js';
 import { buildMetalReport, type MetalReport } from './report.js';
+import { explainCause } from '../notices/notices.js';
 import { startRunInput, type RunScope, type StartRunInput, type ValuationRun } from './runs.js';
 
 /** A running run whose heartbeat is older than this is taken over by the next `processRun`. */
 export const STALE_AFTER_MS = 60_000;
 const DEFAULT_CHUNK = 100;
+/**
+ * At most this many chunks by default, whatever the number of lines: each chunk is one database call, and
+ * on Cloudflare every database call of a request (work in `waitUntil` included) counts towards the Worker's
+ * subrequest limit (50 per request on the free plan), so the run's calls must not grow with the book.
+ */
+export const MAX_CHUNKS = 10;
 
 /** A run that cannot be started as asked; `field` is the form field the message belongs to. */
 export class RunInputError extends Error {
@@ -391,7 +398,6 @@ export async function processRun(
   options: ProcessOptions = {}
 ): Promise<ValuationRun> {
   const now = options.now ?? (() => new Date());
-  const chunkSize = Math.max(1, options.chunkSize ?? DEFAULT_CHUNK);
   const stamp = now();
   const claimed = await tenant.db.query<{ id: string }>(
     `UPDATE valuation_runs
@@ -438,6 +444,10 @@ export async function processRun(
       [tenant.organisationId, runId, lines.length]
     );
     await options.onProgress?.({ done: 0, total: lines.length });
+    const chunkSize = Math.max(
+      1,
+      options.chunkSize ?? Math.max(DEFAULT_CHUNK, Math.ceil(lines.length / MAX_CHUNKS))
+    );
     for (let i = 0; i < lines.length; i += chunkSize) {
       const chunk = lines.slice(i, i + chunkSize);
       const done = i + chunk.length;
@@ -510,9 +520,11 @@ export async function processRun(
     );
     await tenant.db.batch(statements);
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'The run failed';
+    const raw = error instanceof Error ? error.message : 'The run failed';
+    // The run page shows this: a known technical failure (a Worker limit, the database) in plain words.
+    const message = explainCause(raw);
     if (!(error instanceof MissingClosingPriceError)) {
-      createLogger('error').error('Valuation run failed', { runId, message });
+      createLogger('error').error('Valuation run failed', { runId, message: raw });
     }
     await tenant.db.batch([
       sql(
