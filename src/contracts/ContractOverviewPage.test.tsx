@@ -99,6 +99,8 @@ const overview: ContractOverview = {
       number: 'PC000001/01',
       quantity: '2000',
       unit: 'mt',
+      quantityBasis: null,
+      quantityBasisElement: null,
       callOffDate: '2019-02-01',
       systemDate: '2019-02-01',
       postingDate: '2019-02-01',

@@ -34,6 +34,8 @@ function callOff(n: number, overrides: Partial<CallOff> = {}): CallOff {
     number: `CO-${String(n).padStart(3, '0')}`,
     quantity: '10',
     unit: 'mt',
+    quantityBasis: null,
+    quantityBasisElement: null,
     callOffDate: `2026-10-${day}`,
     systemDate: `2026-10-${day}T09:00:00Z`,
     postingDate: `2026-10-${day}`,

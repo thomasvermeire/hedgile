@@ -227,6 +227,17 @@ export const toleranceHolderLabels: Record<ToleranceHolder, string> = {
 
 const emptyToNull = (v: unknown) => (v === '' ? null : v);
 
+/** The quantity basis and its element as typed (shared by contract items and call-offs); empty is not set. */
+export const quantityBasisField = z.preprocess(emptyToNull, z.enum(quantityBases).nullish());
+export const quantityBasisElementField = z.preprocess(
+  emptyToNull,
+  z
+    .string()
+    .trim()
+    .regex(/^[A-Z][a-z]?$/, 'Enter an element symbol such as Ni')
+    .nullish()
+);
+
 export const contractItemInput = z
   .object({
     materialId: z.string().trim().min(1, 'Choose a material'),
@@ -236,16 +247,9 @@ export const contractItemInput = z
     /** Who may use the tolerance; empty is not set. */
     toleranceOption: z.preprocess(emptyToNull, z.enum(toleranceHolders).nullish()),
     /** What the quantity is stated in; empty is not set. */
-    quantityBasis: z.preprocess(emptyToNull, z.enum(quantityBases).nullish()),
+    quantityBasis: quantityBasisField,
     /** The element when the basis is contained metal (e.g. Ni). */
-    quantityBasisElement: z.preprocess(
-      emptyToNull,
-      z
-        .string()
-        .trim()
-        .regex(/^[A-Z][a-z]?$/, 'Enter an element symbol such as Ni')
-        .nullish()
-    ),
+    quantityBasisElement: quantityBasisElementField,
     qualitySpec: optionalText,
     /** Left out: the material's typical analysis. An empty list: no quality lines. */
     quality: z.array(qualityLineInput).max(40).optional(),

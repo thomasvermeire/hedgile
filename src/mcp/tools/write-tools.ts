@@ -7,7 +7,12 @@
  */
 import { z } from 'zod';
 import { postingDateOf } from '../../deliveries/api-support.js';
-import { createCallOff, createDelivery, createLot } from '../../deliveries/deliveries.server.js';
+import {
+  createCallOff,
+  createDelivery,
+  createLot,
+  getCallOff,
+} from '../../deliveries/deliveries.server.js';
 import { createContract } from '../../contracts/contracts.server.js';
 import { companyInput } from '../../master-data/companies.js';
 import { createCompany, updateCompany } from '../../master-data/companies.server.js';
@@ -179,13 +184,19 @@ export const createCallOffTool = organisationTool({
   name: 'create_call_off',
   title: 'Register a call-off',
   description:
-    'Register a call-off of one item of an open contract. callOff: { contractId, itemId, quantity (decimal string), unit: "kg"|"lb"|"mt", callOffDate, postingDate? }.',
+    'Register a call-off of one item of an open contract. callOff: { contractId, itemId, quantity (decimal string), unit: "kg"|"lb"|"mt", callOffDate, quantityBasis?: "wet_product"|"dry_product"|"contained_metal", quantityBasisElement? (e.g. "Ni", only for contained_metal), postingDate? }. Left out, the call-off takes its item\'s quantity basis; another basis is accepted only when the item\'s quality can convert it, else refused with the reason.',
   readOnly: false,
   input: z.object({ callOff: body('The call-off, as described above.') }),
   run: async (ctx, input) => {
     const postingDate = await postingDateOf(ctx.tenant, input.callOff);
     const callOffId = await createCallOff(ctx.tenant, input.callOff, postingDate);
-    return { id: callOffId, contractId: input.callOff.contractId ?? null };
+    const created = await getCallOff(ctx.tenant, callOffId);
+    return {
+      id: callOffId,
+      contractId: input.callOff.contractId ?? null,
+      quantityBasis: created?.quantityBasis ?? null,
+      quantityBasisElement: created?.quantityBasisElement ?? null,
+    };
   },
 });
 
