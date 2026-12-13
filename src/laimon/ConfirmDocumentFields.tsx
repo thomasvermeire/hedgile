@@ -131,7 +131,7 @@ function InvoiceFields({
   links,
   error,
 }: {
-  kind: 'proforma_invoice' | 'final_invoice';
+  kind: 'proforma_invoice' | 'provisional_invoice' | 'final_invoice';
   fields: DraftFields;
   links: LinkResult | null;
   error: (...keys: string[]) => string | undefined;
@@ -161,7 +161,7 @@ function InvoiceFields({
           error={error('currency')}
           options={currencyOptions.map((c) => ({ value: c.value, label: c.value }))}
         />
-        {kind === 'proforma_invoice' && (
+        {kind !== 'final_invoice' && (
           <Field
             label="Invoiced % (of the contract value)"
             name="invoicedPct"
@@ -279,6 +279,8 @@ export const placed: Record<DocumentKind, RegExp> = {
     /^(partnerId|externalNumber|ourReference|counterpartyReference|startDate|endDate|deliveryDate|expectedDeliveryMonth|expectedShipmentMonth|currency|provisionalPct|paymentDaysProvisional|paymentDaysFinal|fixedCosts|freightReimbursement|freightReimbursementCap|postingDate|pricing|items\.0\.(materialId|quantity|unit|tolerancePct|toleranceOption|quantityBasis|quantityBasisElement|pricing(\.\d+\.(metalReferenceId|kind|payablePct|qpRule|qpN|qpOffset|qpMonth|qpEvent))?)|charges\.\d+\.(name|unitCost|unitBasis|currency)|analysis\.\d+\.(element|min|max)|containerLimits(\.\d+\.(containerType|maxWmt))?)$/,
   proforma_invoice:
     /^(contractId|deliveryId|externalNumber|invoiceDate|currency|invoicedPct|nww|ndw|fixedCosts|freightReimbursement|postingDate|lines(\.\d+\.(element|assayPct|payablePct|metalPrice))?)$/,
+  provisional_invoice:
+    /^(contractId|deliveryId|externalNumber|invoiceDate|currency|invoicedPct|nww|ndw|fixedCosts|freightReimbursement|postingDate|lines(\.\d+\.(element|assayPct|payablePct|metalPrice))?)$/,
   final_invoice:
     /^(contractId|deliveryId|settlesInvoiceId|externalNumber|invoiceDate|currency|nww|ndw|fixedCosts|freightReimbursement|postingDate|lines(\.\d+\.(element|assayPct|payablePct|metalPrice))?)$/,
   certificate_of_inspection:
@@ -295,7 +297,11 @@ export function ConfirmDocumentFields({ kind, fields, links, options, errors, ha
   let body: ReactNode;
   if (kind === 'purchase_contract') {
     body = <ContractFields fields={fields} options={options} error={error} />;
-  } else if (kind === 'proforma_invoice' || kind === 'final_invoice') {
+  } else if (
+    kind === 'proforma_invoice' ||
+    kind === 'provisional_invoice' ||
+    kind === 'final_invoice'
+  ) {
     body = <InvoiceFields kind={kind} fields={fields} links={links} error={error} />;
   } else {
     body = (

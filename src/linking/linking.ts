@@ -4,6 +4,7 @@ import type { Partner } from '../partners/partners.js';
 export const linkDocumentKinds = [
   'purchase_contract',
   'proforma_invoice',
+  'provisional_invoice',
   'final_invoice',
   'certificate_of_inspection',
   'certificate_of_analysis',

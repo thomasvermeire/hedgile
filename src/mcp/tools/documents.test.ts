@@ -24,6 +24,7 @@ let deliveryId: string;
 const documentKinds = [
   'purchase_contract',
   'proforma_invoice',
+  'provisional_invoice',
   'certificate_of_inspection',
   'certificate_of_analysis',
   'final_invoice',
@@ -93,7 +94,7 @@ const attach = (draftId: string, form: FormData, cookie = s.cookie) =>
   call(s.t.app, s.t.env, 'POST', `/api/laimon/drafts/${draftId}/file`, { cookie, body: form });
 
 describe('list_document_kinds', () => {
-  it('AC1: lists the five document kinds with their fields and reading rules, and not the company', async () => {
+  it('AC1: lists the six document kinds with their fields and reading rules, and not the company', async () => {
     const res = await h.callTool<{
       rules: string;
       kinds: {
@@ -247,6 +248,13 @@ describe('the five specimens through the connector', () => {
         delivery: { id: deliveryId },
       });
       expect((links as { reasons: string[] }).reasons.join(' ')).toContain('54917731');
+    },
+    provisional_invoice: (links) => {
+      expect(links).toMatchObject({
+        status: 'proposed',
+        contract: { id: contractId },
+        delivery: { id: deliveryId },
+      });
     },
     certificate_of_inspection: (links) => {
       expect(links).toMatchObject({

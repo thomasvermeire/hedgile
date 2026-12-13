@@ -441,6 +441,7 @@ const documentConfirmers: Record<
 > = {
   purchase_contract: confirmContractDraft,
   proforma_invoice: confirmInvoiceDraft,
+  provisional_invoice: confirmInvoiceDraft,
   final_invoice: confirmInvoiceDraft,
   certificate_of_inspection: confirmCertificateDraft,
   certificate_of_analysis: confirmCertificateDraft,

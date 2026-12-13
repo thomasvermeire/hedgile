@@ -80,6 +80,24 @@ export const specimens: Specimen[] = [
     },
   },
   {
+    // Modelled on the story's description: no real PDF of this document is in the repository.
+    id: 'GLN-PI-2018-0412 (PROVISIONAL INVOICE)',
+    kindId: 'provisional_invoice',
+    reference: {
+      invoiceNumber: 'GLN-PI-2018-0412',
+      invoiceDate: '2018-12-20',
+      dueDate: '2018-12-25',
+      pricingMonth: '2018-12',
+      seller: 'Glencore International AG',
+      countryOfOrigin: 'New Caledonia',
+      incoterm: 'FOB Port of Prony Bay, New Caledonia',
+      contractNumber: 'P118317',
+      contractNumberLabel: 'SALES CONTRACT NO',
+      currency: 'USD',
+      paymentReference: 'GLN-PI-2018-0412 / P118317',
+    },
+  },
+  {
     id: 'CoI MM/52651',
     kindId: 'certificate_of_inspection',
     reference: {
@@ -164,6 +182,22 @@ export const fixtures: Record<string, Record<string, string | null>> = {
     totalAmount: '2,185,755.86',
     advancePercent: '90',
     amountDue: '1,967,180.27',
+  },
+  provisional_invoice: {
+    invoiceNumber: 'GLN-PI-2018-0412',
+    invoiceDate: '2018-12-20',
+    dueDate: '2018-12-25',
+    pricingMonth: '2018-12',
+    seller: 'Glencore International AG',
+    billTo: 'Hedgile Limited',
+    attention: null,
+    material: 'Intermediate Product of Nickel Metallurgy',
+    countryOfOrigin: 'New Caledonia',
+    incoterm: 'FOB Port of Prony Bay, New Caledonia',
+    contractNumber: 'P118317',
+    contractNumberLabel: 'SALES CONTRACT NO',
+    currency: 'USD',
+    paymentReference: 'GLN-PI-2018-0412 / P118317',
   },
   certificate_of_inspection: {
     certificateNumber: 'MM/52651',

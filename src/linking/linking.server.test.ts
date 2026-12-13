@@ -58,6 +58,44 @@ describe('assisted linking', () => {
     expect(lower.contract.id).toBe(f.contractId);
   });
 
+  it('AC3 provisional invoice: P118317 is our contract number (ourReference) of PC000001 and the reason says so', async () => {
+    // The seller's number is 54917731 (external_number); P118317 is the buyer's own reference.
+    await f.db.execute(
+      "UPDATE contracts SET our_reference = 'P118317', external_number = '54917731' WHERE id = $1",
+      [f.contractId]
+    );
+    const byOurs = proposed(
+      await proposeLinks(f.tenant, {
+        kind: 'provisional_invoice',
+        partnerName: 'Glencore International AG',
+        contractReference: 'P118317',
+      })
+    );
+    expect(byOurs.contract).toMatchObject({ id: f.contractId, number: 'PC000001' });
+    expect(byOurs.reasons.join(' ')).toContain('is our contract number of contract PC000001');
+    expect(byOurs.delivery?.id).toBe(f.deliveryId);
+    // The same document printing the seller's number links the same contract, saying which one matched
+    const byTheirs = proposed(
+      await proposeLinks(f.tenant, { kind: 'provisional_invoice', contractReference: '54917731' })
+    );
+    expect(byTheirs.contract.id).toBe(f.contractId);
+    expect(byTheirs.reasons.join(' ')).toContain(
+      "is the counterparty's number of contract PC000001"
+    );
+  });
+
+  it('AC3 provisional invoice: a number that is neither reference asks which contract', async () => {
+    const question = asked(
+      await proposeLinks(f.tenant, {
+        kind: 'provisional_invoice',
+        partnerName: 'Glencore International AG',
+        contractReference: 'P999999',
+      })
+    );
+    expect(question.asking).toBe('contract');
+    expect(question.reasons.join(' ')).toContain('No contract has the reference P999999');
+  });
+
   it('AC1 asks instead of proposing when their reference disagrees with the contract', async () => {
     const question = asked(
       await proposeLinks(f.tenant, {

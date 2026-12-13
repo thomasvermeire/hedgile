@@ -3,7 +3,7 @@
  * checked (never from Laimon's draft alone), the PDF is attached to it and the confirmation is recorded in
  * the audit trail with what Laimon read, what the user changed and where the document was linked.
  *   purchase_contract                              -> contract
- *   proforma_invoice / final_invoice               -> provisional / final invoice
+ *   proforma_invoice / provisional_invoice / final_invoice -> provisional / final invoice
  *   certificate_of_inspection / _of_analysis       -> inspection lot, analyses, certificates
  * The partner of a contract comes from `matchPartner` (the user confirms or creates it first).
  */
@@ -286,7 +286,7 @@ const sameAmount = (a: string | null | undefined, b: string): boolean => {
 };
 
 /**
- * A proforma or final invoice. The user checked the link Laimon proposed and entered the metal lines;
+ * A proforma, provisional or final invoice (the first two make a provisional invoice). The user checked the link Laimon proposed and entered the metal lines;
  * the invoice is computed by the invoice module. What Laimon read of the totals is compared with it.
  */
 export function confirmInvoiceDraft(
@@ -295,56 +295,62 @@ export function confirmInvoiceDraft(
   rawInput: unknown,
   postingDate: string
 ) {
-  return confirmWith(tenant, draftId, ['proforma_invoice', 'final_invoice'], async (draft) => {
-    const final = draft.kind === 'final_invoice';
-    const entered = body.parse(rawInput);
-    const input = invoiceInput.parse({
-      ...entered,
-      kind: final ? 'final' : 'provisional',
-      externalNumber: entered.externalNumber ?? draft.fields.invoiceNumber?.value ?? null,
-    });
-    const refs = referencesFromDraft(draft.kind, draft.fields);
-    const proposal = refs ? await proposeLinks(tenant, refs) : null;
-    const id = await createInvoice(tenant, input, postingDate);
-    const invoice = await getInvoice(tenant, id);
-    const proposedContract = proposal?.status === 'proposed' ? proposal.contract.id : null;
-    const proposedDelivery =
-      proposal?.status === 'proposed' ? (proposal.delivery?.id ?? null) : null;
-    const proposedSettles = proposal?.status === 'proposed' ? (proposal.settles?.id ?? null) : null;
-    return {
-      confirmed: {
-        objectType: 'invoice',
-        objectId: id,
-        contractId: invoice?.contractId ?? input.contractId,
-        created: [{ objectType: 'invoice', objectId: id }],
-      },
-      details: {
-        changedFields: changedFields(draft, input, { externalNumber: 'invoiceNumber' }),
-        link: {
-          laimon: {
-            status: proposal?.status ?? null,
-            contractId: proposedContract,
-            deliveryId: proposedDelivery,
-            settlesInvoiceId: proposedSettles,
-            reasons: proposal?.reasons ?? [],
-          },
-          confirmed: {
-            contractId: invoice?.contractId ?? input.contractId,
-            deliveryId: invoice?.deliveryId ?? null,
-            settlesInvoiceId: invoice?.settlesInvoiceId ?? null,
-          },
-          agreed:
-            proposedContract === invoice?.contractId &&
-            proposedDelivery === (invoice?.deliveryId ?? null) &&
-            (!final || proposedSettles === (invoice?.settlesInvoiceId ?? null)),
+  return confirmWith(
+    tenant,
+    draftId,
+    ['proforma_invoice', 'provisional_invoice', 'final_invoice'],
+    async (draft) => {
+      const final = draft.kind === 'final_invoice';
+      const entered = body.parse(rawInput);
+      const input = invoiceInput.parse({
+        ...entered,
+        kind: final ? 'final' : 'provisional',
+        externalNumber: entered.externalNumber ?? draft.fields.invoiceNumber?.value ?? null,
+      });
+      const refs = referencesFromDraft(draft.kind, draft.fields);
+      const proposal = refs ? await proposeLinks(tenant, refs) : null;
+      const id = await createInvoice(tenant, input, postingDate);
+      const invoice = await getInvoice(tenant, id);
+      const proposedContract = proposal?.status === 'proposed' ? proposal.contract.id : null;
+      const proposedDelivery =
+        proposal?.status === 'proposed' ? (proposal.delivery?.id ?? null) : null;
+      const proposedSettles =
+        proposal?.status === 'proposed' ? (proposal.settles?.id ?? null) : null;
+      return {
+        confirmed: {
+          objectType: 'invoice',
+          objectId: id,
+          contractId: invoice?.contractId ?? input.contractId,
+          created: [{ objectType: 'invoice', objectId: id }],
         },
-        matchesDocument: {
-          total: sameAmount(draft.fields.totalAmount?.value, invoice?.total ?? ''),
-          amountDue: sameAmount(draft.fields.amountDue?.value, invoice?.amountDue ?? ''),
+        details: {
+          changedFields: changedFields(draft, input, { externalNumber: 'invoiceNumber' }),
+          link: {
+            laimon: {
+              status: proposal?.status ?? null,
+              contractId: proposedContract,
+              deliveryId: proposedDelivery,
+              settlesInvoiceId: proposedSettles,
+              reasons: proposal?.reasons ?? [],
+            },
+            confirmed: {
+              contractId: invoice?.contractId ?? input.contractId,
+              deliveryId: invoice?.deliveryId ?? null,
+              settlesInvoiceId: invoice?.settlesInvoiceId ?? null,
+            },
+            agreed:
+              proposedContract === invoice?.contractId &&
+              proposedDelivery === (invoice?.deliveryId ?? null) &&
+              (!final || proposedSettles === (invoice?.settlesInvoiceId ?? null)),
+          },
+          matchesDocument: {
+            total: sameAmount(draft.fields.totalAmount?.value, invoice?.total ?? ''),
+            amountDue: sameAmount(draft.fields.amountDue?.value, invoice?.amountDue ?? ''),
+          },
         },
-      },
-    };
-  });
+      };
+    }
+  );
 }
 
 /** A certificate of inspection or of analysis against the delivery the user confirmed. */
