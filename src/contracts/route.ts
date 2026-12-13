@@ -125,6 +125,20 @@ export function contractBody(form: FormData, direction: Direction) {
     otherConditions: rows(form, 'other', ['description', 'direction', 'amount', 'currency']).filter(
       (o) => o.description || o.amount
     ),
+    // The impurity penalty schedule: a row is sent once it has an element, a free limit or a rate.
+    penalties: rows(form, 'penalty', [
+      'elements',
+      'unit',
+      'freeLimit',
+      'step',
+      'ratePerStep',
+      'currency',
+      'rateBasis',
+      'rejectionLimit',
+      'proRata',
+      'cap',
+      'itemLineNo',
+    ]).filter((p) => p.elements || p.freeLimit || p.ratePerStep),
     containerLimits: rows(form, 'limit', ['containerType', 'maxWmt']),
     items: [
       {

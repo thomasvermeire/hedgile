@@ -6,7 +6,12 @@ import { StatusChip } from '../ui/DataTable';
 import { pickByName, prefillFor } from './confirm-form';
 import { placed, type ConfirmOptions } from './ConfirmDocumentFields';
 import { ContractFields } from './ContractDraftFields';
-import { parseAnalysisLines, parseChargeLines, parsePricingLines } from './contract-draft';
+import {
+  parseAnalysisLines,
+  parseChargeLines,
+  parsePenaltyLines,
+  parsePricingLines,
+} from './contract-draft';
 import { DraftFileDrop } from './DraftFileDrop';
 import type { DraftFields, ExtractedField } from './kinds';
 import {
@@ -45,6 +50,7 @@ export interface ReviewDraft {
 /** The block a repeated row (`charge.0.name`) belongs to, for the source chips. */
 const rowBlocks: Record<string, string> = {
   charge: 'charges',
+  penalty: 'penalties',
   pricing: 'pricing',
   analysis: 'analysis',
 };
@@ -159,6 +165,7 @@ export function ContractReview({
   // Lines that could not be read, so the block needs a look whatever the confidence
   const unreadable: Record<string, boolean> = {
     charges: parseChargeLines(draft.fields.charges?.value).unreadable.length > 0,
+    penalties: parsePenaltyLines(draft.fields.penalties?.value).unreadable.length > 0,
     pricing: parsePricingLines(draft.fields.pricingLines?.value).unreadable.length > 0,
     analysis: parseAnalysisLines(draft.fields.contractualAnalysis?.value).unreadable.length > 0,
   };
@@ -334,6 +341,11 @@ export function ContractReview({
                     analysis={parseAnalysisLines(draft.fields.contractualAnalysis?.value).lines}
                     analysisFlagged={statuses.analysis === 'check'}
                     charges={parseChargeLines(draft.fields.charges?.value).lines}
+                    penalties={parsePenaltyLines(draft.fields.penalties?.value).lines.map((l) => ({
+                      ...l,
+                      currency: l.currency || starts.currency || '',
+                      itemLineNo: '',
+                    }))}
                     pills={{
                       parties: cardPill('card:parties'),
                       dates: cardPill('card:dates'),
@@ -341,6 +353,7 @@ export function ContractReview({
                       item: cardPill('card:item'),
                       quality: cardPill('card:quality'),
                       charges: cardPill('card:charges'),
+                      penalties: cardPill('card:penalties'),
                       costs: cardPill('card:costs'),
                       pricing: (metal) => cardPill(`card:pricing:${metal}`),
                     }}

@@ -222,7 +222,7 @@ export function confirmContractDraft(
     const vendor = draft.fields.vendor?.value;
     const match = vendor ? await matchPartner(tenant, 'vendor', { name: vendor }) : null;
     const read = (name: string): string | null => draft.fields[name]?.value?.trim() || null;
-    const { analysis, charges, ...rest } = entered;
+    const { analysis, charges, penalties, ...rest } = entered;
     const currency = typeof rest.currency === 'string' ? rest.currency.toUpperCase() : '';
     const items = Array.isArray(rest.items) ? rest.items : [];
     const first = (items[0] ?? {}) as Record<string, unknown>;
@@ -236,6 +236,7 @@ export function confirmContractDraft(
         read('theirReference') ??
         (read('ourReference') ? null : read('contractNumber')),
       charges: chargesToContract(charges, currency),
+      ...(Array.isArray(penalties) ? { penalties } : {}),
       items: [
         {
           ...first,

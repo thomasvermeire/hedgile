@@ -8,7 +8,7 @@
  * own totals differ slightly (provisional total 2,185,755.55, final total 3,084,961.81, NDW 946,830.88).
  * The per-lot impurities (Fe, Cu, Zn) are not in the workbook.
  */
-import type { DraftFields, ExtractedField } from './kinds.js';
+import { purchaseContractKindInfo, type DraftFields, type ExtractedField } from './kinds.js';
 
 export interface Specimen {
   id: string;
@@ -180,6 +180,8 @@ export const fixtures: Record<string, Record<string, string | null>> = {
     pricingLines: glencorePricing,
     // The contract's quality is its typical analysis only: no limits (owner's decision of 08/12).
     contractualAnalysis: null,
+    // the Glencore specimen has no impurity penalty clause
+    penalties: null,
   },
   proforma_invoice: {
     invoiceNumber: 'GLN-PI-2018-0412',
@@ -269,4 +271,52 @@ export function compareToReference(
     if (!same) wrong.push(`${name}: expected ${expected}, got ${got ?? 'nothing'}`);
   }
   return wrong;
+}
+
+/**
+ * The impurity penalty table of the Aurelion specimen contract AMT-CC-2026-0417 / P126418 (clause
+ * "Impurity Penalties"), written as the reading flow writes it: one line per row. The repo holds no
+ * PDF of it; this is modelled on the story's table, as the Glencore fixtures are on their contract.
+ */
+export const aurelionPenalties = [
+  'As | % | 0.20 | 0.10 | 3.00 | USD | dmt | 0.50 | no |',
+  'Sb | % | 0.05 | 0.01 | 1.50 | USD | dmt | 0.10 | no |',
+  'Bi | % | 0.02 | 0.01 | 2.00 | USD | dmt | 0.05 | no |',
+  'Pb+Zn | % | 3.0 | 1.0 | 1.50 | USD | dmt | 5.0 | no |',
+  'Hg | ppm | 10 | 1 | 0.25 | USD | dmt | 30 | no |',
+  'Cl | ppm | 500 | 100 | 1.00 | USD | dmt | 1000 | no |',
+  'F | ppm | 300 | 100 | 1.50 | USD | dmt | 600 | no |',
+  'Cd | % | 0.02 | 0.01 | 1.00 | USD | dmt | 0.05 | no |',
+].join('\n');
+
+/** The Aurelion contract: copper concentrate, 10,000 dmt +/- 10 %, with the impurity penalty clause. */
+export const aurelionSpecimen: Specimen = {
+  id: 'Contract AMT-CC-2026-0417',
+  kindId: 'purchase_contract',
+  reference: {
+    // P126418 is our number (YOUR REFERENCE NO), AMT-CC-2026-0417 the seller's SALES CONTRACT NO.
+    ourReference: 'P126418',
+    theirReference: 'AMT-CC-2026-0417',
+    vendor: 'Aurelion Metals Trading SA',
+    material: 'Copper concentrate',
+    quantity: '10,000 dmt',
+    quantityBasis: 'dry_product',
+    tolerancePct: '10',
+    currency: 'USD',
+    penalties: aurelionPenalties,
+  },
+};
+
+/** What the (faked) model returns for the Aurelion contract, as printed on it. */
+export function aurelionResponse(): Record<string, ExtractedField> {
+  const fields: Record<string, string | null> = Object.fromEntries(
+    Object.keys(purchaseContractKindInfo.fields).map((name) => [name, null])
+  );
+  Object.assign(fields, aurelionSpecimen.reference);
+  return Object.fromEntries(
+    Object.entries(fields).map(([name, value]) => [
+      name,
+      { value, confidence: value === null ? 0 : 0.95, evidence: value },
+    ])
+  );
 }

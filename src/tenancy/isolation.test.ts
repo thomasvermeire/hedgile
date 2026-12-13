@@ -151,6 +151,7 @@ import {
   listContractItems,
   listContracts,
   listOtherConditions,
+  listPenalties,
   listPricingConditions,
   listPricingLines,
   recordContractEvent,
@@ -819,6 +820,32 @@ describe('AC6 organisation isolation', () => {
     ]);
     expect(await getProvenance(other, 'contract', id, 'other:1')).toBeNull();
     expect((await getProvenance(hedgile, 'contract', id, 'other:1'))?.latest.value).toBe('2500');
+  });
+
+  it("impurity penalties: another organisation cannot read or write a contract's penalty schedule", async () => {
+    const row = {
+      elements: 'As',
+      unit: 'pct',
+      freeLimit: '0.20',
+      step: '0.10',
+      ratePerStep: '3.00',
+      rejectionLimit: '0.50',
+    };
+    const id = await createContract(hedgile, sampleContract({ penalties: [row] }), '2026-12-08');
+    expect(await listPenalties(hedgile, id)).toHaveLength(1);
+    expect(await listPenalties(other, id)).toEqual([]);
+    expect(
+      await updateContract(
+        other,
+        id,
+        sampleContract({ penalties: [{ ...row, ratePerStep: '99' }] })
+      )
+    ).toBe(false);
+    expect((await listPenalties(hedgile, id)).map((p) => [p.elements, p.ratePerStep])).toEqual([
+      ['As', '3'],
+    ]);
+    expect(await getProvenance(other, 'contract', id, 'penalty:1')).toBeNull();
+    expect((await getProvenance(hedgile, 'contract', id, 'penalty:1'))?.latest.value).toBe('3.00');
   });
 
   it('AC5 contract events: another organisation cannot record an event date on a contract', async () => {

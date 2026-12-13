@@ -30,6 +30,7 @@ export function tabOfError(key: string): string {
   if (
     key.startsWith('charges') ||
     key.startsWith('otherConditions') ||
+    key.startsWith('penalties') ||
     ['fixedCosts', 'freightReimbursement', 'freightReimbursementCap'].includes(key)
   )
     return 'pricing-conditions';
@@ -79,6 +80,7 @@ export interface LayoutPills {
   quality?: ReactNode;
   charges?: ReactNode;
   costs?: ReactNode;
+  penalties?: ReactNode;
   /** The one pill of a metal's pricing card. */
   pricing?: (metal: string) => ReactNode;
 }
@@ -91,6 +93,8 @@ export interface SavedParts {
   charges: readonly Record<string, string>[];
   /** Other pricing conditions (lump sums): description, direction, amount, currency and lineNo. */
   otherConditions?: readonly Record<string, string>[];
+  /** The impurity penalty rows: elements, unit, freeLimit, step, ratePerStep, currency ... and lineNo. */
+  penalties?: readonly Record<string, string>[];
 }
 
 export interface ContractLayoutProps {
@@ -107,6 +111,8 @@ export interface ContractLayoutProps {
   analysis?: readonly AnalysisDraftLine[];
   analysisFlagged?: boolean;
   charges?: readonly ChargeDraftLine[];
+  /** Draft only: the penalty rows Laimon read (`penalty.N.*` names). */
+  penalties?: readonly Record<string, string>[];
   notices?: ReactNode;
   pills?: LayoutPills;
   saved?: SavedParts;
@@ -213,6 +219,8 @@ export function ContractLayout(props: ContractLayoutProps) {
               starts={starts}
               chargesPill={pills.charges}
               costsPill={pills.costs}
+              penalties={saved ? (saved.penalties ?? []) : (props.penalties ?? [])}
+              penaltiesPill={pills.penalties}
               {...(saved
                 ? {
                     saved: {

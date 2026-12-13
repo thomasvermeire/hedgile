@@ -18,6 +18,7 @@ import {
 } from './charges.js';
 import { decimalString } from '../units/decimal.js';
 import type { OtherCondition } from './other-conditions.js';
+import { normaliseElements, penaltyRateBases, penaltyUnits, type Penalty } from './penalties.js';
 import { unitSchema, type Unit } from '../units/units.js';
 import { moistureBasisProblem } from '../quality/contractual.js';
 
@@ -335,6 +336,75 @@ export const otherConditionInput = z.object({
     .transform((v) => (v ? v : null)),
 });
 
+const penaltyNumber = (what: string) =>
+  decimalString
+    .refine((v) => !v.startsWith('-'), `${what} cannot be negative`)
+    .refine((v) => /^\d+(\.\d{1,5})?$/.test(v), `${what}: at most 5 decimals`);
+
+/** A form sends the pro rata flag as text. */
+const flag = z
+  .union([z.boolean(), z.enum(['true', 'false', 'on', 'yes', 'no', ''])])
+  .optional()
+  .transform((v) => v === true || v === 'true' || v === 'on' || v === 'yes');
+
+/**
+ * One row of the impurity penalty schedule: an element (or a sum such as Pb+Zn) with its free limit,
+ * the step and the rate per step above it, an optional rejection limit and cap. The currency defaults
+ * to the contract currency and must be that currency. `itemLineNo` ties the row to one item; empty
+ * means the whole contract.
+ */
+export const penaltyInput = z
+  .object({
+    itemLineNo: z
+      .union([z.number().int().min(1), z.string().trim().regex(/^\d+$/), z.literal(''), z.null()])
+      .optional()
+      .transform((v) => (v === '' || v === null || v === undefined ? null : Number(v))),
+    elements: z
+      .string()
+      .trim()
+      .transform((v, ctx) => {
+        const n = normaliseElements(v);
+        if (!n) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'Enter an element symbol such as As, or a sum such as Pb+Zn',
+          });
+          return z.NEVER;
+        }
+        return n;
+      }),
+    unit: z.enum(penaltyUnits, { error: 'Choose %, ppm or g/dmt' }),
+    freeLimit: penaltyNumber('The free limit'),
+    step: penaltyNumber('The step').refine((v) => /[1-9]/.test(v), 'The step must be above 0'),
+    ratePerStep: penaltyNumber('The rate'),
+    currency: z
+      .union([z.string().trim().toUpperCase(), z.literal(''), z.null()])
+      .optional()
+      .transform((v) => (v ? v : null)),
+    rateBasis: z
+      .enum(penaltyRateBases, { error: 'Choose per dmt or per wmt' })
+      .optional()
+      .default('dmt'),
+    rejectionLimit: z
+      .union([penaltyNumber('The rejection limit'), z.literal(''), z.null()])
+      .optional()
+      .transform((v) => (v ? v : null)),
+    proRata: flag,
+    cap: z
+      .union([penaltyNumber('The cap'), z.literal(''), z.null()])
+      .optional()
+      .transform((v) => (v ? v : null)),
+  })
+  .superRefine((p, ctx) => {
+    if (p.rejectionLimit !== null && Number(p.rejectionLimit) <= Number(p.freeLimit)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['rejectionLimit'],
+        message: 'The rejection limit must be above the free limit',
+      });
+    }
+  });
+
 export const containerLimitInput = z.object({
   containerType: z.string().trim().min(1).max(40),
   maxWmt: positive,
@@ -392,6 +462,7 @@ export const contractInput = z
     freightReimbursement: optionalNonNegative,
     charges: z.array(chargeInput).max(20).default([]),
     otherConditions: z.array(otherConditionInput).max(20).default([]),
+    penalties: z.array(penaltyInput).max(20).default([]),
     containerLimits: z.array(containerLimitInput).max(20).default([]),
     items: z.array(contractItemInput).min(1, 'A contract needs at least one item').max(50),
   })
@@ -443,6 +514,32 @@ export const contractInput = z
           code: 'custom',
           path: ['otherConditions', i, 'currency'],
           message: `Other pricing conditions are in the contract currency (${c.currency.toUpperCase()}) until exchange rates exist`,
+        });
+      }
+    });
+    c.penalties.forEach((penalty, i) => {
+      if (penalty.currency && c.currency && penalty.currency !== c.currency.toUpperCase()) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['penalties', i, 'currency'],
+          message: `Penalties are in the contract currency (${c.currency.toUpperCase()}) until exchange rates exist`,
+        });
+      }
+      if (penalty.itemLineNo !== null && penalty.itemLineNo > c.items.length) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['penalties', i, 'itemLineNo'],
+          message: 'The contract has no such item',
+        });
+      }
+    });
+    const scopes = c.penalties.map((x) => `${x.itemLineNo ?? 0}:${x.elements}`);
+    scopes.forEach((scope, i) => {
+      if (scopes.indexOf(scope) !== i) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['penalties', i, 'elements'],
+          message: 'Each element (or sum) once',
         });
       }
     });
@@ -568,6 +665,8 @@ export interface ContractDetail extends ContractSummary {
   charges: Charge[];
   /** Lump sums for the whole contract (see other-conditions.ts); none on a contract saved before them. */
   otherConditions?: OtherCondition[];
+  /** The impurity penalty schedule; empty when the contract has none (optional for older callers). */
+  penalties?: Penalty[];
   containerLimits: ContainerLimit[];
   items: ContractItem[];
 }

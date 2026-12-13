@@ -26,6 +26,7 @@ import {
   type ChargeEffect,
 } from './charge-sentence';
 import { allEmpty } from './review-lines';
+import { PenaltiesCard } from './ReviewPenalties';
 import { ReviewCard, ReviewLine, ReviewRow, useKeyedRows, type ReviewEnv } from './ReviewLine';
 
 /** The inputs of one charge row: the person types an effect and a size, the form posts the signed cost. */
@@ -487,6 +488,8 @@ export function NonMetalSection({
   starts,
   chargesPill,
   costsPill,
+  penalties,
+  penaltiesPill,
   saved,
 }: {
   env: ReviewEnv;
@@ -497,6 +500,9 @@ export function NonMetalSection({
   starts: Record<string, string>;
   chargesPill?: ReactNode;
   costsPill?: ReactNode;
+  /** The impurity penalty rows (`penalty.N.*`); the card shows when this is given. */
+  penalties?: readonly Record<string, string>[];
+  penaltiesPill?: ReactNode;
   /**
    * A saved (or new) contract: its charges are the contract's own (code, effect, cost, basis, metal,
    * currency) and it has other pricing conditions (lump sums) under the cost lines.
@@ -653,6 +659,16 @@ export function NonMetalSection({
           />
         )}
       </ReviewCard>
+
+      {penalties && (
+        <PenaltiesCard
+          env={env}
+          penalties={penalties}
+          currency={currency}
+          contractId={saved?.contractId ?? null}
+          pill={penaltiesPill}
+        />
+      )}
     </section>
   );
 }

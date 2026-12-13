@@ -77,6 +77,20 @@ export function savedParts(c: ContractDetail): SavedParts {
       element: text(x.element),
       currency: x.currency,
     })),
+    penalties: (c.penalties ?? []).map((p) => ({
+      lineNo: String(p.lineNo),
+      itemLineNo: p.itemLineNo === null ? '' : String(p.itemLineNo),
+      elements: p.elements,
+      unit: p.unit,
+      freeLimit: p.freeLimit,
+      step: p.step,
+      ratePerStep: p.ratePerStep,
+      currency: p.currency,
+      rateBasis: p.rateBasis,
+      rejectionLimit: p.rejectionLimit ?? '',
+      proRata: p.proRata ? 'true' : 'false',
+      cap: p.cap ?? '',
+    })),
     otherConditions: (c.otherConditions ?? []).map((o) => ({
       lineNo: String(o.lineNo),
       description: o.description,
@@ -106,6 +120,7 @@ export function newParts(): SavedParts {
     item: { qualitySpec: '', quality: [], containers: [] },
     charges: [],
     otherConditions: [],
+    penalties: [],
   };
 }
 

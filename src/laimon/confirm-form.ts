@@ -246,6 +246,21 @@ const PRICING_FIELDS = [
 const PRICING_FILL = PRICING_FIELDS.filter((f) => f !== 'kind');
 const CHARGE_FIELDS = ['name', 'unitCost', 'unitBasis', 'currency'];
 const CHARGE_FILL = ['name', 'unitCost'];
+const PENALTY_FIELDS = [
+  'elements',
+  'unit',
+  'freeLimit',
+  'step',
+  'ratePerStep',
+  'currency',
+  'rateBasis',
+  'rejectionLimit',
+  'proRata',
+  'cap',
+  'itemLineNo',
+];
+/** A penalty row counts as filled once it has an element, a free limit or a rate. */
+const PENALTY_FILL = ['elements', 'freeLimit', 'ratePerStep'];
 const ANALYSIS_FIELDS = ['element', 'min', 'max'];
 const CONTAINER_FIELDS = ['containerType', 'maxWmt'];
 const LINE_FIELDS = ['element', 'assayPct', 'payablePct', 'metalPrice'];
@@ -268,6 +283,7 @@ export function formErrors(
             positions: filledRows(form, 'pricing', PRICING_FILL),
           },
           { bodyPrefix: 'charges', positions: filledRows(form, 'charge', CHARGE_FILL) },
+          { bodyPrefix: 'penalties', positions: filledRows(form, 'penalty', PENALTY_FILL) },
           { bodyPrefix: 'analysis', positions: filledRows(form, 'analysis', ANALYSIS_FIELDS) },
           {
             bodyPrefix: 'containerLimits',
@@ -316,6 +332,7 @@ export function confirmBody(
       // Delivery maximum per container type: sent only when the review screen has rows (the contract
       // module takes them as `containerLimits`), so a body without any is the same as before
       const containerLimits = rows(form, 'container', CONTAINER_FIELDS);
+      const penalties = rows(form, 'penalty', PENALTY_FIELDS, PENALTY_FILL);
       return {
         ok: true,
         body: omitUndefined({
@@ -342,6 +359,9 @@ export function confirmBody(
           // Charge lines as the draft shapes them (name, unit cost, unit basis, currency): the server
           // maps them to what the contract stores today.
           charges: rows(form, 'charge', CHARGE_FIELDS, CHARGE_FILL),
+          // Impurity penalty schedule: sent only when the screen has rows (the contract module takes
+          // them as `penalties`), so a body without any is the same as before
+          penalties: penalties.length > 0 ? penalties : undefined,
           // Contractual analysis limits: laid over the material's typical analysis by the server.
           analysis: rows(form, 'analysis', ANALYSIS_FIELDS),
           containerLimits: containerLimits.length > 0 ? containerLimits : undefined,
