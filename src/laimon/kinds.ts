@@ -119,6 +119,13 @@ export const provisionalInvoiceKindInfo: ExtractionKindInfo = {
     contractNumberLabel: 'Label the contract number is printed under (e.g. SALES CONTRACT NO)',
     currency: 'Currency',
     paymentReference: 'Payment reference',
+    metalLines:
+      'Metal price lines: metal | price unit | unit price | payable % | payable amount, one per line',
+    chargeLines:
+      'Charge and penalty lines: name | unit basis | rate | amount (negative when deducted) | final when settled on the final invoice, one per line',
+    totalValue: 'Total value',
+    provisionalPct: 'Provisional % (the share invoiced now)',
+    provisionalAmountDue: 'Provisional amount due',
   },
 };
 
@@ -165,6 +172,13 @@ export const finalInvoiceKindInfo: ExtractionKindInfo = {
     currency: 'Currency',
     totalAmount: 'Total amount',
     amountDue: 'Amount due',
+    metalLines:
+      'Metal price lines: metal | price unit | unit price | payable % | payable amount, one per line',
+    chargeLines:
+      'Charge and penalty lines: name | unit basis | rate | amount (negative when deducted) | final when settled on the final invoice, one per line',
+    totalValue: 'Total value',
+    provisionalPct: 'Provisional % (the share invoiced now)',
+    provisionalAmountDue: 'Provisional amount due',
   },
 };
 
