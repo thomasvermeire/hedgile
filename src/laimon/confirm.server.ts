@@ -561,6 +561,7 @@ function hedgingPlan(planned: PlannedContract, postingDate: string): NewContract
             qpN: c.qpN,
             qpOffset: c.qpOffset,
             qpMonth: c.qpMonth,
+            qpEvent: c.qpEvent,
             postingDate,
             kind: c.kind,
             qpEstimated: false,
