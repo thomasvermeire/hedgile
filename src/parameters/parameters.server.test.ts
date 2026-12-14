@@ -4,6 +4,7 @@ import { seedOrgWithUser } from '../test/context';
 import { createTestDb, type TestDb } from '../test/db';
 import {
   getParameter,
+  getParameters,
   InvalidParameterError,
   parameterHistory,
   setParameter,
@@ -114,6 +115,24 @@ describe('organisation parameters', () => {
     expect(await threeWayMatchTolerance(reader)).toBe(2);
     await db.execute('UPDATE organisation_parameters SET value = $1 WHERE key = $2', ['11', KEY]);
     expect(await threeWayMatchTolerance(reader)).toBe(11);
+  });
+
+  it('getParameters reads several values in one call, stored values and defaults alike', async () => {
+    await setParameter(tenant(db, 'admin'), KEY, 3);
+    const reader = tenant(db, 'user');
+    const values = await getParameters(reader, [
+      KEY,
+      'invoice_recalc_amount_tolerance',
+      'invoice_recalc_quantity_tolerance_pct',
+    ] as const);
+    expect(values[KEY]).toBe(3);
+    expect(values.invoice_recalc_amount_tolerance).toBe(
+      await getParameter(reader, 'invoice_recalc_amount_tolerance')
+    );
+    expect(values.invoice_recalc_quantity_tolerance_pct).toBe(
+      await getParameter(reader, 'invoice_recalc_quantity_tolerance_pct')
+    );
+    expect(await getParameters(reader, [])).toEqual({});
   });
 });
 

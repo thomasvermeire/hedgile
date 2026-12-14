@@ -180,6 +180,7 @@ import {
   listInvoices,
 } from '../invoices/invoices.server';
 import { getInvoiceReconciliation, listPurchaseInvoiceRows } from '../invoices/reconcile.server';
+import { invoiceTermsMatch } from '../checks/terms-match.server';
 import {
   createAnalysis,
   createCertificate,
@@ -1227,6 +1228,16 @@ describe('AC6 organisation isolation', () => {
     expect(await getInvoice(other, done.objectId)).toBeNull();
     expect(await listContractInvoices(other, contractId)).toEqual([]);
     expect(await listDeliveries(other)).toEqual([]);
+    // 6b1d7e86 terms match: the pricing lines and their QP prices are read for the caller's organisation only
+    const printedInvoice = await getInvoice(hedgile, done.objectId);
+    const contract = await getContract(hedgile, contractId);
+    if (!printedInvoice || !contract) throw new Error('invoice and contract expected');
+    const terms = (t: typeof hedgile) =>
+      invoiceTermsMatch(t, { invoice: printedInvoice, contract, penalty: null, tolerancePct: 5 });
+    const payable = (m: Awaited<ReturnType<typeof terms>>) =>
+      m.rows.filter((r) => r.key.startsWith('payable:')).map((r) => r.contract);
+    expect(payable(await terms(hedgile))).toEqual(['75', '65']);
+    expect(payable(await terms(other))).toEqual([null, null]);
   });
 
   it('AC2 purchase invoice list and reconciliation: another organisation sees none of it', async () => {

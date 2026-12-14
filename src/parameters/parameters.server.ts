@@ -42,6 +42,36 @@ export async function getParameter<K extends ParameterKey>(
   return parsed.data as ParameterValue<K>;
 }
 
+/**
+ * Several current values in ONE database call (same rules as `getParameter`: never cached, the registry
+ * default when nothing is stored). For pages on the subrequest budget that need more than one parameter.
+ */
+export async function getParameters<K extends ParameterKey>(
+  tenant: Tenant,
+  keys: readonly K[]
+): Promise<{ [P in K]: ParameterValue<P> }> {
+  if (keys.length === 0) return {} as { [P in K]: ParameterValue<P> };
+  const placeholders = keys.map((_, i) => `$${i + 2}`).join(', ');
+  const rows = await tenant.db.query<{ key: string; value: string }>(
+    `SELECT key, value FROM organisation_parameters WHERE organisation_id = $1 AND key IN (${placeholders})`,
+    [tenant.organisationId, ...keys]
+  );
+  const stored = new Map(rows.map((r) => [r.key, r.value]));
+  const out = {} as { [P in K]: ParameterValue<P> };
+  for (const key of keys) {
+    const def = parameterDefinitions[key];
+    const raw = stored.get(key);
+    if (raw === undefined) {
+      out[key] = def.default as ParameterValue<K>;
+      continue;
+    }
+    const parsed = def.schema.safeParse(raw);
+    if (!parsed.success) throw new Error(`Stored value of parameter ${key} is invalid`);
+    out[key] = parsed.data as ParameterValue<K>;
+  }
+  return out;
+}
+
 function writeStatements(
   tenant: Tenant,
   key: ParameterKey,
