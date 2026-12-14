@@ -24,6 +24,18 @@ const decimals = z
   )
   .transform(Number);
 
+/** A tolerance of 0 or more with at most 4 decimals, kept as exact decimal text. Accepts "0.01" or 0.01. */
+const exactTolerance = (max: number) =>
+  z.preprocess(
+    (v) => (typeof v === 'number' ? String(v) : v),
+    z
+      .string()
+      .trim()
+      .regex(/^\d{1,9}(\.\d{1,4})?$/, 'Enter a number of 0 or more with at most 4 decimals')
+      .refine((v) => Number(v) <= max, `Must be at most ${max}`)
+      .transform((v) => (v.includes('.') ? v.replace(/0+$/, '').replace(/\.$/, '') : v))
+  );
+
 /**
  * Every organisation parameter, one entry each. To add a parameter, add an entry here:
  * the page, `getParameter`, `setParameter` and the history pick it up.
@@ -102,6 +114,24 @@ export const parameterDefinitions = {
     unit: 'decimals',
     schema: decimals,
     default: 3,
+  },
+  invoice_recalc_amount_tolerance: {
+    hint: 'Rounding tolerance of amounts when an invoice is recalculated from its own inputs.',
+    label: 'Invoice recalculation tolerance (amounts)',
+    description:
+      'When Hedgile recalculates a printed invoice from its own inputs, an amount (payable amount, charge, penalty, total, provisional amount) that differs from the printed one by at most this much, in the invoice currency, counts as a match; more is highlighted.',
+    unit: 'USD',
+    schema: exactTolerance(1000000),
+    default: '0.01',
+  },
+  invoice_recalc_quantity_tolerance_pct: {
+    hint: 'Rounding tolerance of quantities when an invoice is recalculated from its own inputs.',
+    label: 'Invoice recalculation tolerance (quantities)',
+    description:
+      'When Hedgile recalculates a printed invoice from its own inputs, a quantity (WMT, DMT, contained metal) that differs from the printed one by at most this percentage of the recalculated quantity counts as a match; more is highlighted.',
+    unit: '%',
+    schema: exactTolerance(100),
+    default: '0.001',
   },
 } as const;
 

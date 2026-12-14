@@ -1,6 +1,7 @@
 import { threeWayMatch } from '../checks/three-way.server.js';
 import { getContract } from '../contracts/contracts.server.js';
-import { threeWayMatchTolerance } from '../parameters/parameters.server.js';
+import { readContractPenalty } from '../contracts/penalty-engine.server.js';
+import { invoiceRecalcTolerance, threeWayMatchTolerance } from '../parameters/parameters.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import { getInvoice, listInvoices } from './invoices.server.js';
 import {
@@ -11,6 +12,7 @@ import {
   type SettledInvoice,
   type Settlement,
 } from './reconcile.js';
+import { penaltyForInvoice, recalculateInvoice, type RecalcPenalty } from './recalculate.js';
 
 /**
  * Every purchase invoice of the organisation with its vendor and the status of its three-way match
@@ -96,6 +98,24 @@ export async function getInvoiceReconciliation(
     );
   }
 
+  // Recalculated from the invoice's own printed inputs, on read: the invoice is already loaded; the penalty
+  // engine is read (one call per table, never per lot) only for a printed invoice of a contract with a schedule.
+  let penalty: RecalcPenalty | null = null;
+  if (invoice.printed && (contract.penalties?.length ?? 0) > 0) {
+    const result = await readContractPenalty(tenant, contract.id);
+    if (result) penalty = penaltyForInvoice(result, invoice);
+  }
+  const recalculation = recalculateInvoice({
+    kind: invoice.kind,
+    currency: invoice.currency,
+    printed: invoice.printed,
+    total: invoice.total,
+    invoicedPct: invoice.invoicedPct,
+    amountDue: invoice.amountDue,
+    penalty,
+    tolerance: await invoiceRecalcTolerance(tenant),
+  });
+
   return {
     id: invoice.id,
     number: invoice.number,
@@ -114,5 +134,6 @@ export async function getInvoiceReconciliation(
     matchText: text,
     match,
     settlement,
+    recalculation,
   };
 }

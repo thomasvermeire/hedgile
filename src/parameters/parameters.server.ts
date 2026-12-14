@@ -156,3 +156,14 @@ export async function parameterHistory(
 export function threeWayMatchTolerance(tenant: Tenant): Promise<number> {
   return getParameter(tenant, 'three_way_match_tolerance_pct');
 }
+
+/** The tolerances of the invoice recalculation (amounts absolute, quantities in %), as they are right now. */
+export async function invoiceRecalcTolerance(
+  tenant: Tenant
+): Promise<{ amount: string; quantityPct: string }> {
+  const [amount, quantityPct] = await Promise.all([
+    getParameter(tenant, 'invoice_recalc_amount_tolerance'),
+    getParameter(tenant, 'invoice_recalc_quantity_tolerance_pct'),
+  ]);
+  return { amount, quantityPct };
+}

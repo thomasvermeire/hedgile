@@ -7,6 +7,7 @@ import type { MatchRow, ThreeWayMatch } from '../checks/three-way';
 import { InvoiceDetail } from './InvoiceDetail';
 import { InvoicesList } from './InvoicesList';
 import type { InvoiceListRow, InvoiceReconciliation } from './reconcile';
+import { recalculateInvoice } from './recalculate';
 
 afterEach(cleanup);
 
@@ -232,6 +233,16 @@ const rec = (over: Partial<InvoiceReconciliation> = {}): InvoiceReconciliation =
     status: 'ok',
     tolerancePct: 5,
   },
+  // computed by F9 from the lots: the recalculation from printed inputs does not apply
+  recalculation: recalculateInvoice({
+    kind: 'final',
+    currency: 'USD',
+    printed: null,
+    total: '3000000',
+    invoicedPct: '100',
+    amountDue: '500000',
+    tolerance: { amount: '0.01', quantityPct: '0.001' },
+  }),
   ...over,
 });
 
