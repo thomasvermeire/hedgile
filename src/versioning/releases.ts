@@ -20,6 +20,18 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.30',
+    date: '2026-12-14',
+    changes: [
+      {
+        type: 'story',
+        title:
+          "Invoice page: terms and price match, the printed invoice's payable %, unit price against the QP average, charges, penalty, provisional %, currency, incoterm, origin and due date against the contract",
+        laimonadeId: '6b1d7e86a7205b203ed2eeb2',
+      },
+    ],
+  },
+  {
     version: '0.3.29',
     date: '2026-12-14',
     changes: [
