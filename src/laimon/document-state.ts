@@ -45,7 +45,7 @@ const CERTIFICATE_KINDS = new Set(['certificate_of_inspection', 'certificate_of_
 
 /** What the record of a kind is called on the buttons: contract, invoice, certificate or company. */
 function recordName(kind: string): string {
-  if (kind === 'purchase_contract') return 'contract';
+  if (kind === 'purchase_contract' || kind === 'sales_contract') return 'contract';
   if (INVOICE_KINDS.has(kind)) return 'invoice';
   if (CERTIFICATE_KINDS.has(kind)) return 'certificate';
   if (kind === 'company') return 'company';
@@ -57,6 +57,7 @@ export function recordUrl(kind: string, objectId: string | null): string | null 
   if (!objectId) return null;
   const id = encodeURIComponent(objectId);
   if (kind === 'purchase_contract') return `/process/purchasing/contracts/${id}`;
+  if (kind === 'sales_contract') return `/process/sales/contracts/${id}`;
   if (INVOICE_KINDS.has(kind)) return `/process/purchasing/invoices/${id}`;
   // A certificate is registered on a delivery; the certificates list is where it shows.
   if (CERTIFICATE_KINDS.has(kind)) return '/process/quality/certificates-of-analysis';

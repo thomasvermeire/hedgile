@@ -51,6 +51,7 @@ import {
   confirmContractDraft,
   confirmInvoiceDraft,
   ContractConfirmNotSavedError,
+  confirmSalesContractDraft,
   type Confirmed,
 } from '../laimon/confirm.server.js';
 import { explainCause, isTechnicalFailure } from '../notices/notices.js';
@@ -442,6 +443,7 @@ const documentConfirmers: Record<
   ) => Promise<Confirmed & { details: Record<string, unknown>; alreadyConfirmed?: boolean }>
 > = {
   purchase_contract: confirmContractDraft,
+  sales_contract: confirmSalesContractDraft,
   proforma_invoice: confirmInvoiceDraft,
   provisional_invoice: confirmInvoiceDraft,
   final_invoice: confirmInvoiceDraft,
@@ -449,9 +451,10 @@ const documentConfirmers: Record<
   certificate_of_analysis: confirmCertificateDraft,
 };
 
-/** Where the user lands after confirming: the object that was created. */
-function redirectOf(done: Confirmed): string {
-  return `/process/purchasing/contracts/${done.contractId}`;
+/** Where the user lands after confirming: the contract the object belongs to (a sales contract on the sales side). */
+function redirectOf(kind: string, done: Confirmed): string {
+  const side = kind === 'sales_contract' ? 'sales' : 'purchasing';
+  return `/process/${side}/contracts/${done.contractId}`;
 }
 
 const linkAnswers = z.object({
@@ -525,7 +528,7 @@ api.post('/drafts/:id/confirm', async (c) => {
         objectType: done.objectType,
         created: done.created,
         ...(done.details.matchesDocument ? { matchesDocument: done.details.matchesDocument } : {}),
-        redirectTo: redirectOf(done),
+        redirectTo: redirectOf(draft.kind, done),
         ruleOffers,
         // Confirmed before (a second click, or a retry after a lost answer): this is its contract.
         ...(done.alreadyConfirmed ? { alreadyConfirmed: true } : {}),

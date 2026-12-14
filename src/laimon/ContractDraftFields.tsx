@@ -12,11 +12,13 @@ import {
   toleranceHolderLabels,
   toleranceHolders,
 } from '../contracts/contracts';
+import { incotermRules, incotermVersions } from '../contracts/incoterms';
 import { currencyOptions } from '../currencies/currencies';
 import { Select } from '../deliveries/ProcessPages';
+import { countryOptions } from '../ui/countries';
 import { Field } from '../ui/Field';
 import { units } from '../units/units';
-import { pickByName, prefillFor } from './confirm-form';
+import { pickByName, prefillFor, type ContractDocumentKind } from './confirm-form';
 import {
   finalLineMessage,
   metalsWithoutFinal,
@@ -50,6 +52,8 @@ export interface ContractParts {
   pricing: ReactNode;
   analysis: ReactNode;
   penalties: ReactNode;
+  /** Incoterm (rule, named place, version) and the item's country of origin; review mode has its own lines. */
+  deliveryTerms: ReactNode;
 }
 
 type ErrorOf = (...keys: string[]) => string | undefined;
@@ -117,22 +121,50 @@ function RemoveButton({ label, onClick }: { label: string; onClick: () => void }
   );
 }
 
-/** The contract form of a purchase contract draft: every field the contract takes, prefilled from the draft. */
+/** The counterparty of each contract kind: a vendor we buy from, or a customer we sell to. */
+const PARTY = {
+  purchase_contract: {
+    label: 'Vendor',
+    word: 'vendor',
+    field: 'vendor',
+    list: '/master-data/vendors',
+    listName: 'Vendors',
+    ours: 'Our contract number (the buyer\u2019s reference)',
+    theirs: 'Their reference (the seller\u2019s contract number)',
+  },
+  sales_contract: {
+    label: 'Customer',
+    word: 'customer',
+    field: 'customer',
+    list: '/master-data/customers',
+    listName: 'Customers',
+    ours: 'Our contract number (the seller\u2019s, ours)',
+    theirs: 'Their reference (the buyer\u2019s purchase order)',
+  },
+} as const;
+
+/** The contract form of a contract draft (purchase or sales): every field the contract takes, prefilled from the draft. */
 export function ContractFields({
+  kind = 'purchase_contract',
   fields,
   options,
   error,
   render,
 }: {
+  /** Which contract the draft becomes; the counterparty follows from it. Purchase when not given. */
+  kind?: ContractDocumentKind;
   fields: DraftFields;
   options: ConfirmOptions;
   error: ErrorOf;
   /** Review mode lays the parts out on tabs; without it they follow one another on one page. */
   render?: (parts: ContractParts) => ReactNode;
 }) {
-  const first = prefillFor('purchase_contract', fields);
-  const match = options.vendorMatch;
-  const vendorName = fields.vendor?.value ?? '';
+  const first = prefillFor(kind, fields);
+  const party = PARTY[kind];
+  const sales = kind === 'sales_contract';
+  const match = sales ? (options.customerMatch ?? null) : options.vendorMatch;
+  const partners = sales ? (options.customers ?? []) : options.vendors;
+  const vendorName = fields[party.field]?.value ?? '';
   const material = pickByName(options.materials, fields.material?.value, (m) => m.name);
 
   const readCharges = parseChargeLines(fields.charges?.value);
@@ -166,27 +198,27 @@ export function ContractFields({
   const vendor = (
     <>
       <Select
-        label="Vendor"
+        label={party.label}
         name="partnerId"
         defaultValue={match?.status === 'matched' ? match.partner.id : ''}
         error={error('partnerId')}
-        options={options.vendors.map((p) => ({ value: p.id, label: `${p.number} · ${p.name}` }))}
+        options={partners.map((p) => ({ value: p.id, label: `${p.number} · ${p.name}` }))}
       />
       {match?.status === 'matched' && (
         <p className="draft__meta">
-          {match.partner.name} is the vendor Laimon linked to “{vendorName}”.
+          {match.partner.name} is the {party.word} Laimon linked to “{vendorName}”.
         </p>
       )}
       {match?.status === 'ambiguous' && (
         <p className="draft__meta">
-          “{vendorName}” fits several vendors ({match.candidates.map((p) => p.name).join(', ')}).
-          Choose one.
+          “{vendorName}” fits several {party.word}s (
+          {match.candidates.map((p) => p.name).join(', ')}). Choose one.
         </p>
       )}
       {match?.status === 'proposed' && (
         <p className="draft__meta">
-          “{vendorName}” is not a vendor yet. Add it under{' '}
-          <Link to="/master-data/vendors">Vendors</Link> and reload this page, or choose another.
+          “{vendorName}” is not a {party.word} yet. Add it under{' '}
+          <Link to={party.list}>{party.listName}</Link> and reload this page, or choose another.
         </p>
       )}
     </>
@@ -205,13 +237,13 @@ export function ContractFields({
   const refs = (
     <>
       <Field
-        label="Our contract number (the buyer’s reference)"
+        label={party.ours}
         name="ourReference"
         defaultValue={first.ourReference}
         error={error('ourReference')}
       />
       <Field
-        label="Their reference (the seller’s contract number)"
+        label={party.theirs}
         name="externalNumber"
         defaultValue={first.externalNumber}
         error={error('externalNumber')}
@@ -573,6 +605,56 @@ export function ContractFields({
     </>
   );
 
+  // A value the document does not state stays empty ("Not set"), never a default. Review mode has its
+  // own lines for these, so they are only built for the one-page form.
+  const deliveryTerms = render ? null : (
+    <>
+      <Row>
+        <Select
+          label="Incoterms rule"
+          name="incoterm"
+          defaultValue={first.incoterm ?? ''}
+          error={error('incoterm')}
+          options={[
+            { value: '', label: 'Not set' },
+            ...incotermRules.map((r) => ({ value: r, label: r })),
+          ]}
+        />
+        <Field
+          label="Named place (as printed)"
+          name="incotermPlace"
+          defaultValue={first.incotermPlace}
+          error={error('incotermPlace')}
+        />
+        <Select
+          label="Incoterms version"
+          name="incotermVersion"
+          defaultValue={first.incotermVersion ?? ''}
+          error={error('incotermVersion')}
+          options={[
+            { value: '', label: 'Not set' },
+            ...incotermVersions.map((x) => ({ value: x, label: x })),
+          ]}
+        />
+      </Row>
+      <Row>
+        <Select
+          label="Country of origin"
+          name="originCountry"
+          defaultValue={first.originCountry ?? ''}
+          error={error('originCountry', 'items.0.originCountry')}
+          options={[{ value: '', label: 'Not set' }, ...countryOptions(first.originCountry)]}
+        />
+        <Field
+          label="Origin as printed"
+          name="originText"
+          defaultValue={first.originText}
+          error={error('originText', 'items.0.originText')}
+        />
+      </Row>
+    </>
+  );
+
   const parts: ContractParts = {
     vendor,
     notices,
@@ -590,6 +672,7 @@ export function ContractFields({
     pricing: pricingBlock,
     analysis: analysisBlock,
     penalties: penaltiesBlock,
+    deliveryTerms,
   };
   if (render) return <>{render(parts)}</>;
   return (
@@ -605,6 +688,8 @@ export function ContractFields({
       <Row>{parts.provisional}</Row>
       {parts.paymentTerms}
       <Row>{parts.costs}</Row>
+      <h3>Delivery terms and origin</h3>
+      {parts.deliveryTerms}
       <h3>Item</h3>
       {parts.material}
       <Row>{parts.quantity}</Row>

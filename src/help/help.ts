@@ -97,6 +97,7 @@ const topics: HelpTopic[] = [
       'Give Claude a document, the upload-once way: open Process > Documents and drop the PDF in Hedgile; then ask Claude, with the Hedgile connector on, to read document <reference> and draft it. Claude fetches the PDF itself, so you upload it only once.',
       'Or attach the PDF in the claude.ai chat and ask Claude to put it in Hedgile: Claude drafts it, and you attach the PDF on the draft page before you confirm (claude.ai cannot hand the file to Hedgile).',
       'Teach Claude how your documents are read: on the draft page use Teach me, or accept the offer to turn your changes into rules when you confirm. Claude gets the rules of your team with list_document_kinds and follows them; Re-read with current rules shows what changed. Admins manage the rules in Settings > Document reading.',
+      'Claude reads purchase and sales contracts, proforma, provisional and final invoices, and certificates of inspection and analysis (list_document_kinds lists the kinds).',
       'Either way Claude only creates a draft: you check the values, Hedgile proposes the contract or delivery, and the contract, invoice or certificate is created when you confirm.',
       'Ask Claude to add a manual price, then open the price in Hedgile: its provenance shows your own name.',
       'Ask "how does Hedgile ..." questions: Claude answers from this help text (the get_help tool).',
@@ -181,6 +182,7 @@ const topics: HelpTopic[] = [
     paragraphs: [
       'A sales contract (SC000001) references a customer from master data. A sales contract can be drafted from a conversation: Laimon reads what you say into the essentials, the server asks only for what is missing, and a PDF is generated once it is complete.',
       'The draft is not the contract: it becomes one when you confirm it, with the PDF attached.',
+      'A sales contract you already have as a PDF can be read through Claude: upload it at Process > Documents and ask Claude to read it; Claude drafts it as a sales contract (kind sales_contract in list_document_kinds), with the customer, our contract number and the buyer\u2019s purchase order, the delivery terms (Incoterms rule, named place, version) and the country of origin. You check it and confirm it into a sales contract.',
     ],
     bullets: [
       'The customer counts as present only when it is linked to master data.',

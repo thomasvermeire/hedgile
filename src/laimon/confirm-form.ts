@@ -16,6 +16,7 @@ import { countryCodeOf } from '../ui/countries';
 
 export const documentKinds = [
   'purchase_contract',
+  'sales_contract',
   'proforma_invoice',
   'provisional_invoice',
   'final_invoice',
@@ -26,6 +27,13 @@ export type DocumentKind = (typeof documentKinds)[number];
 
 export function isDocumentKind(kind: string): kind is DocumentKind {
   return (documentKinds as readonly string[]).includes(kind);
+}
+
+/** The kinds whose draft becomes a contract: a purchase contract (from a vendor) or a sales contract (to a customer). */
+export type ContractDocumentKind = 'purchase_contract' | 'sales_contract';
+
+export function isContractKind(kind: string): kind is ContractDocumentKind {
+  return kind === 'purchase_contract' || kind === 'sales_contract';
 }
 
 /** The number rows the forms offer for metal lines of an invoice. */
@@ -134,14 +142,17 @@ export type Prefill = Record<string, string>;
 /** The first values of the form of a kind, from what Laimon (or Claude) read. */
 export function prefillFor(kind: DocumentKind, fields: DraftFields): Prefill {
   switch (kind) {
-    case 'purchase_contract': {
+    // A sales contract reads the same terms; ourReference is then the seller's (our) number and
+    // theirReference the buyer's, so the mapping below holds for both.
+    case 'purchase_contract':
+    case 'sales_contract': {
       const { quantity, unit } = parseQuantity(value(fields, 'quantity'));
       const delivery = isoDates(value(fields, 'deliveryPeriod'));
       const pricing = isoDates(value(fields, 'pricingPeriod'));
       const month = month_(value(fields, 'expectedDeliveryMonth'));
       const ours = value(fields, 'ourReference');
       return {
-        // Our number is the buyer's reference, theirs the seller's. A draft that only has "the contract
+        // Our number is the buyer's reference on a purchase (the seller's on a sale), theirs the other party's. A draft that only has "the contract
         // number" (older readings) keeps it as the counterparty's number, as before.
         ourReference: ours,
         externalNumber:
@@ -280,24 +291,23 @@ export function formErrors(
   form: FormData,
   errors: Partial<Record<string, string>>
 ): Partial<Record<string, string>> {
-  const groups: { bodyPrefix: string; positions: number[] }[] =
-    kind === 'purchase_contract'
-      ? [
-          {
-            bodyPrefix: 'items.0.pricing',
-            positions: filledRows(form, 'pricing', PRICING_FILL),
-          },
-          { bodyPrefix: 'charges', positions: filledRows(form, 'charge', CHARGE_FILL) },
-          { bodyPrefix: 'penalties', positions: filledRows(form, 'penalty', PENALTY_FILL) },
-          { bodyPrefix: 'analysis', positions: filledRows(form, 'analysis', ANALYSIS_FIELDS) },
-          {
-            bodyPrefix: 'containerLimits',
-            positions: filledRows(form, 'container', CONTAINER_FIELDS),
-          },
-        ]
-      : kind === 'proforma_invoice' || kind === 'provisional_invoice' || kind === 'final_invoice'
-        ? [{ bodyPrefix: 'lines', positions: filledRows(form, 'line', LINE_FIELDS) }]
-        : [];
+  const groups: { bodyPrefix: string; positions: number[] }[] = isContractKind(kind)
+    ? [
+        {
+          bodyPrefix: 'items.0.pricing',
+          positions: filledRows(form, 'pricing', PRICING_FILL),
+        },
+        { bodyPrefix: 'charges', positions: filledRows(form, 'charge', CHARGE_FILL) },
+        { bodyPrefix: 'penalties', positions: filledRows(form, 'penalty', PENALTY_FILL) },
+        { bodyPrefix: 'analysis', positions: filledRows(form, 'analysis', ANALYSIS_FIELDS) },
+        {
+          bodyPrefix: 'containerLimits',
+          positions: filledRows(form, 'container', CONTAINER_FIELDS),
+        },
+      ]
+    : kind === 'proforma_invoice' || kind === 'provisional_invoice' || kind === 'final_invoice'
+      ? [{ bodyPrefix: 'lines', positions: filledRows(form, 'line', LINE_FIELDS) }]
+      : [];
   const out: Partial<Record<string, string>> = {};
   for (const [key, message] of Object.entries(errors)) {
     let mapped = key;
@@ -328,7 +338,8 @@ export function confirmBody(
   form: FormData
 ): { ok: true; body: Record<string, unknown> } | { ok: false; errors: Record<string, string> } {
   switch (kind) {
-    case 'purchase_contract': {
+    case 'purchase_contract':
+    case 'sales_contract': {
       const pricing = rows(form, 'pricing', [...PRICING_FIELDS, 'metal'], PRICING_FILL);
       const missing = metalsWithoutFinal(
         pricing.map((p) => ({ metal: p.metal ?? '', kind: p.kind || 'final' }))

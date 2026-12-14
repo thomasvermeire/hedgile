@@ -8,6 +8,7 @@ import {
   proformaInvoiceKindInfo,
   provisionalInvoiceKindInfo,
   purchaseContractKindInfo,
+  salesContractKindInfo,
   type DraftFields,
   type ExtractedField,
   type ExtractionKindInfo,
@@ -55,9 +56,14 @@ function documentKind(info: ExtractionKindInfo, what: string): ExtractionKind {
  * How a purchase contract is read (returned by list_document_kinds). The line formats are the ones of
  * `contract-draft.ts`; the conventions below are the owner's.
  */
-export const CONTRACT_READING_RULES = [
-  'Reading conventions: every value is read from the document; the examples in these rules show the format only and are never copied.',
-  'Our contract number (ourReference) is the buyer\u2019s reference (printed as YOUR REFERENCE NO); their reference (theirReference) is the seller\u2019s own number (printed as SALES CONTRACT NO). Keep them apart.',
+const READING_CONVENTIONS =
+  'Reading conventions: every value is read from the document; the examples in these rules show the format only and are never copied.';
+
+/**
+ * The contract terms both contract kinds read the same way (dates, type, quantity, payment, charges,
+ * pricing lines, delivery terms and origin, analysis, penalties).
+ */
+const CONTRACT_TERM_RULES = [
   'Dates are ISO (YYYY-MM-DD), months YYYY-MM. When the document gives a delivery month only, the delivery date is the 15th of that month. The end date is the latest date in the contract (usually the end of the last quotational period).',
   'contractType: spot when the contract is one delivery or one shipment period with no call-off clause; term when it has call-offs or several shipments over a period. When the contract does not make it clear, leave contractType empty (null) (value null, low confidence) and say in its evidence that the contract does not make it clear: never guess.',
   'Quantity (quantity: number and unit, e.g. "355 mt") with its basis: wet_product (WMT), dry_product (DMT) or contained_metal (then give the element in quantityBasisElement). tolerancePct is the plus/minus tolerance as a number; toleranceOption says who may use it (buyer or seller).',
@@ -67,11 +73,33 @@ export const CONTRACT_READING_RULES = [
   'Delivery terms: incoterm is the Incoterms rule (EXW, FCA, FAS, FOB, CFR, CIF, CPT, CIP, DAP, DPU or DDP) and incotermPlace the named place exactly as printed, both taken from the delivery or shipment terms clause; incotermVersion is 2020 or 2010 only when the clause names it, else leave it empty. originCountry is the country of origin as printed, taken from the material or origin clause. Read each from the contract itself; leave it empty when the contract does not state it.',
   'contractualAnalysis: one line per element the contract limits, "element | min % | max % | value %" (leave a part empty when there is none; value is the figure the contract guarantees or calls typical for the element, never a limit repeated); moisture is H2O.',
   'penalties: the impurity (deleterious element) penalty clause, one line per row of its table, "elements | unit | free limit | step | rate per step | currency | rate basis | rejection limit | pro rata | cap". elements is the element symbol, or a sum written with + (Pb+Zn) when the limit is on the sum; unit is %, ppm or g/dmt as the table states the limits; free limit is the content up to which nothing is charged; step and rate per step are the "US$ 3.00 per 0.10% above" part (step 0.10, rate 3.00); currency is the three-letter code; rate basis is dmt or wmt (per dmt of product = dmt); rejection limit is the content above which the buyer may reject (empty when there is none); pro rata is yes only when the contract says a part of a step is charged pro rata; cap is a maximum penalty (empty when none). Plain numbers, no thousands separators or units, e.g. "As | % | 0.20 | 0.10 | 3.00 | USD | dmt | 0.50 | no |". Leave the field empty when the contract has no penalty clause.',
+];
+
+export const CONTRACT_READING_RULES = [
+  READING_CONVENTIONS,
+  'Our contract number (ourReference) is the buyer\u2019s reference (printed as YOUR REFERENCE NO); their reference (theirReference) is the seller\u2019s own number (printed as SALES CONTRACT NO). Keep them apart.',
+  ...CONTRACT_TERM_RULES,
+].join(' ');
+
+/**
+ * How a sales contract is read: the same terms as a purchase contract, with the parties the other way
+ * round. We are the seller: the counterparty is the buyer (our customer).
+ */
+export const SALES_CONTRACT_READING_RULES = [
+  READING_CONVENTIONS,
+  'This is a sales contract: we are the seller and the counterparty is the buyer, our customer. customer is the buyer\u2019s name and customerAddress its address as printed; seller is our own company as printed.',
+  'Our contract number (ourReference) is the seller\u2019s own number, the number of this sales contract (often printed as SALES CONTRACT NO or CONTRACT NO); their reference (theirReference) is the buyer\u2019s purchase order or contract number (often printed as YOUR REFERENCE NO, PO NO or BUYER REFERENCE). Keep them apart.',
+  ...CONTRACT_TERM_RULES,
 ].join(' ');
 
 export const purchaseContractKind: ExtractionKind = {
   ...documentKind(purchaseContractKindInfo, 'purchase contract'),
   instructions: `Read the purchase contract. ${DOCUMENT_RULES} ${CONTRACT_READING_RULES}`,
+};
+
+export const salesContractKind: ExtractionKind = {
+  ...documentKind(salesContractKindInfo, 'sales contract'),
+  instructions: `Read the sales contract. ${DOCUMENT_RULES} ${SALES_CONTRACT_READING_RULES}`,
 };
 /** A document titled PROVISIONAL INVOICE is a provisional_invoice, never a proforma_invoice. */
 export const PROVISIONAL_TITLE_RULE =
@@ -114,6 +142,7 @@ export const finalInvoiceKind: ExtractionKind = {
 export const serverExtractionKinds: Record<string, ExtractionKind> = {
   [companyKind.id]: companyKind,
   [purchaseContractKind.id]: purchaseContractKind,
+  [salesContractKind.id]: salesContractKind,
   [proformaInvoiceKind.id]: proformaInvoiceKind,
   [provisionalInvoiceKind.id]: provisionalInvoiceKind,
   [certificateOfInspectionKind.id]: certificateOfInspectionKind,

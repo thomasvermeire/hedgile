@@ -212,6 +212,49 @@ export const fixtures: Record<string, Record<string, string | null>> = {
     // the Glencore specimen has no impurity penalty clause
     penalties: null,
   },
+  /**
+   * A sales contract of ours to Traxys Far East (C000001 in the demo), modelled on the purchase specimen: the
+   * repo holds no sales contract PDF. S118360 is our number (the seller's), TFE-PO-2018-0071 the buyer's
+   * purchase order. Delivery terms CIF Shanghai, Incoterms 2020; the material is of New Caledonian origin.
+   */
+  sales_contract: {
+    contractNumber: 'S118360',
+    ourReference: 'S118360',
+    theirReference: 'TFE-PO-2018-0071',
+    contractDate: '2018-11-20',
+    customer: 'Traxys Far East Limited',
+    customerAddress: null,
+    seller: 'Hedgile Limited',
+    material: 'Intermediate Product of Nickel Metallurgy',
+    quantity: '355 mt',
+    priceBasis:
+      'Nickel: LME Daily Cash Settlement, average; Cobalt: Metal Bulletin Low Grade Low (MBLL), average',
+    pricingPeriod: null,
+    currency: 'USD',
+    paymentTerms: null,
+    incoterm: 'CIF',
+    incotermPlace: 'Shanghai, China',
+    incotermVersion: '2020',
+    originCountry: 'New Caledonia',
+    deliveryPeriod: 'January 2019',
+    startDate: '2018-11-20',
+    endDate: '2019-04-30',
+    deliveryDate: '2019-01-15',
+    expectedDeliveryMonth: '2019-01',
+    expectedShipmentMonth: null,
+    contractType: null,
+    quantityBasis: 'contained_metal',
+    quantityBasisElement: 'Ni',
+    tolerancePct: '10',
+    toleranceOption: 'seller',
+    provisionalPct: '90',
+    paymentDaysProvisional: null,
+    paymentDaysFinal: null,
+    charges: null,
+    pricingLines: glencorePricing,
+    contractualAnalysis: null,
+    penalties: null,
+  },
   proforma_invoice: {
     invoiceNumber: 'GLN-PI-2018-0412',
     invoiceDate: null,

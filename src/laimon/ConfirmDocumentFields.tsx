@@ -9,7 +9,7 @@ import type { QualityStage } from '../quality/stages';
 import { Field } from '../ui/Field';
 import { PostingDateField } from '../ui/PostingDateField';
 import { ContractFields } from './ContractDraftFields';
-import { LINE_ROWS, prefillFor, type DocumentKind } from './confirm-form';
+import { isContractKind, LINE_ROWS, prefillFor, type DocumentKind } from './confirm-form';
 import type { DraftFields } from './kinds';
 
 /** How the vendor of a contract draft matches master data (the answer of POST /laimon/partner-match). */
@@ -22,6 +22,9 @@ export type VendorMatch =
 export interface ConfirmOptions {
   vendors: Partner[];
   vendorMatch: VendorMatch | null;
+  /** A sales contract draft's counterparties and how its customer matches master data. */
+  customers?: Partner[];
+  customerMatch?: VendorMatch | null;
   materials: Material[];
   references: ReferenceOption[];
   stages: QualityStage[];
@@ -274,9 +277,13 @@ function CertificateFields({
 }
 
 /** The error keys each form shows next to a field; any other error is listed above the form. */
+/** The error keys of the contract confirm form (purchase and sales contract drafts). */
+const CONTRACT_PLACED =
+  /^(partnerId|externalNumber|ourReference|counterpartyReference|startDate|endDate|deliveryDate|contractType|expectedDeliveryMonth|expectedShipmentMonth|incoterm|incotermPlace|incotermVersion|currency|provisionalPct|paymentDaysProvisional|paymentDaysFinal|fixedCosts|freightReimbursement|freightReimbursementCap|postingDate|pricing|items\.0\.(materialId|quantity|unit|tolerancePct|toleranceOption|originCountry|originText|quantityBasis|quantityBasisElement|pricing(\.\d+\.(metalReferenceId|kind|payablePct|qpRule|qpN|qpOffset|qpMonth|qpEvent))?)|charges\.\d+\.(name|unitCost|unitBasis|currency)|analysis\.\d+\.(element|min|max)|containerLimits(\.\d+\.(containerType|maxWmt))?)$/;
+
 export const placed: Record<DocumentKind, RegExp> = {
-  purchase_contract:
-    /^(partnerId|externalNumber|ourReference|counterpartyReference|startDate|endDate|deliveryDate|contractType|expectedDeliveryMonth|expectedShipmentMonth|incoterm|incotermPlace|incotermVersion|currency|provisionalPct|paymentDaysProvisional|paymentDaysFinal|fixedCosts|freightReimbursement|freightReimbursementCap|postingDate|pricing|items\.0\.(materialId|quantity|unit|tolerancePct|toleranceOption|originCountry|originText|quantityBasis|quantityBasisElement|pricing(\.\d+\.(metalReferenceId|kind|payablePct|qpRule|qpN|qpOffset|qpMonth|qpEvent))?)|charges\.\d+\.(name|unitCost|unitBasis|currency)|analysis\.\d+\.(element|min|max)|containerLimits(\.\d+\.(containerType|maxWmt))?)$/,
+  purchase_contract: CONTRACT_PLACED,
+  sales_contract: CONTRACT_PLACED,
   proforma_invoice:
     /^(contractId|deliveryId|externalNumber|invoiceDate|currency|invoicedPct|nww|ndw|fixedCosts|freightReimbursement|postingDate|lines(\.\d+\.(element|assayPct|payablePct|metalPrice))?)$/,
   provisional_invoice:
@@ -295,8 +302,8 @@ export function ConfirmDocumentFields({ kind, fields, links, options, errors, ha
   const error = (...keys: string[]): string | undefined =>
     keys.map((key) => errors[key]).find(Boolean);
   let body: ReactNode;
-  if (kind === 'purchase_contract') {
-    body = <ContractFields fields={fields} options={options} error={error} />;
+  if (isContractKind(kind)) {
+    body = <ContractFields kind={kind} fields={fields} options={options} error={error} />;
   } else if (
     kind === 'proforma_invoice' ||
     kind === 'provisional_invoice' ||

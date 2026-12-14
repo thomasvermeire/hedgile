@@ -13,7 +13,7 @@ import {
 } from 'react-router';
 import type { ActionFunctionArgs, LoaderFunctionArgs } from 'react-router';
 import type { ReferenceOption } from '../contracts/route';
-import { confirmBody, formErrors, isDocumentKind } from '../laimon/confirm-form';
+import { confirmBody, formErrors, isContractKind, isDocumentKind } from '../laimon/confirm-form';
 import {
   ConfirmDocumentFields,
   emptyOptions,
@@ -97,6 +97,24 @@ async function confirmOptions(kind: string, fields: DraftFields): Promise<Confir
       vendorMatch: match?.ok ? match.data : null,
     };
   }
+  if (kind === 'sales_contract') {
+    const customer = fields.customer?.value?.trim();
+    const [{ partners }, { materials }, { references }, match] = await Promise.all([
+      api.get<{ partners: Partner[] }>('/partners?role=customer'),
+      api.get<{ materials: Material[] }>('/materials'),
+      api.get<{ references: ReferenceOption[] }>('/contracts/references'),
+      customer
+        ? api.post<VendorMatch>('/laimon/partner-match', { role: 'customer', name: customer })
+        : null,
+    ]);
+    return {
+      ...emptyOptions,
+      customers: partners,
+      materials,
+      references,
+      customerMatch: match?.ok ? match.data : null,
+    };
+  }
   if (kind === 'certificate_of_analysis') {
     const { stages } = await api.get<{ stages: QualityStage[] }>('/quality-stages');
     return { ...emptyOptions, stages: stages.filter((s) => s.status === 'active') };
@@ -114,8 +132,8 @@ export async function loader({ params }: LoaderFunctionArgs): Promise<DraftPage>
       : await api.get<{ offers: RuleOffer[] }>(`${base}/rule-offers`);
   if (!isDocumentKind(kind)) return { ...page, offers, links: null, options: emptyOptions };
   const options = await confirmOptions(kind, fields);
-  // A contract is not linked to anything yet: its vendor is what Laimon matches (in the form).
-  if (kind === 'purchase_contract') return { ...page, offers, links: null, options };
+  // A contract is not linked to anything yet: its vendor (customer) is what Laimon matches (in the form).
+  if (isContractKind(kind)) return { ...page, offers, links: null, options };
   const found = await api.get<{ result: LinkResult }>(`${base}/links`);
   return { ...page, offers, links: found.result, options };
 }
@@ -267,7 +285,8 @@ export default function LaimonDraft() {
     </p>
   ) : null;
 
-  // A purchase contract opens as the contract screen in review mode; the other kinds keep this page
+  // A purchase contract opens as the contract screen in review mode; the other kinds (a sales contract
+  // included) keep this page with their confirm form below the values read
   if (draft.kind === 'purchase_contract') {
     return (
       <ContractReview

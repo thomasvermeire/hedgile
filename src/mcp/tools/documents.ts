@@ -118,7 +118,7 @@ export const listDocumentKindsTool = organisationTool({
   name: 'list_document_kinds',
   title: 'List the document kinds Hedgile can read into a draft',
   description:
-    'The kinds of document you can put in Hedgile (purchase contract, provisional invoice, final invoice, certificate of inspection, certificate of analysis), with the fields of each (name and label), the rules for reading them and the reading rules this team taught for each kind (readingRules: id, instruction, optional worked example as an illustration only, and the vendor it is only for, if any). Follow the rules that apply to the document in front of you: those without a vendor always, those with a vendor only when the document is from that vendor. When a rule shaped a value, pass its id as ruleId of that field in create_document_draft. Call it before create_document_draft, read the PDF yourself, then pass every field.',
+    'The kinds of document you can put in Hedgile (purchase contract, sales contract, provisional invoice, final invoice, certificate of inspection, certificate of analysis), with the fields of each (name and label), the rules for reading them and the reading rules this team taught for each kind (readingRules: id, instruction, optional worked example as an illustration only, and the vendor it is only for, if any). Follow the rules that apply to the document in front of you: those without a vendor always, those with a vendor only when the document is from that vendor. When a rule shaped a value, pass its id as ruleId of that field in create_document_draft. Call it before create_document_draft, read the PDF yourself, then pass every field.',
   readOnly: true,
   input: z.object({}),
   run: async (ctx) => ({
@@ -208,7 +208,7 @@ export const createDocumentDraftTool = organisationTool({
         ].join('\n')
       );
     }
-    if (kind.id === 'purchase_contract') {
+    if (kind.id === 'purchase_contract' || kind.id === 'sales_contract') {
       const problems = contractDraftProblems((name) => input.fields[name]?.value);
       if (problems.length > 0) {
         throw new ToolError(

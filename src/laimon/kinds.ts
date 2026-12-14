@@ -87,6 +87,41 @@ export const purchaseContractKindInfo: ExtractionKindInfo = {
   },
 };
 
+/** The fields of a purchase contract that name the parties; a sales contract names them the other way round. */
+const PURCHASE_PARTY_FIELDS = new Set([
+  'contractNumber',
+  'ourReference',
+  'theirReference',
+  'vendor',
+  'vendorAddress',
+  'buyer',
+]);
+
+/**
+ * A sales contract we issue to a customer: the purchase contract's terms (dates, quantity, incoterm and
+ * origin, charges, pricing, analysis, penalties) with the parties the other way round. We are the seller,
+ * so our contract number is the seller's own number and their reference is the buyer's purchase order.
+ */
+export const salesContractKindInfo: ExtractionKindInfo = {
+  id: 'sales_contract',
+  label: 'Sales contract (to the customer)',
+  fields: {
+    contractNumber:
+      'Contract number as printed (when the document does not say whose number it is)',
+    ourReference: 'Our contract number (the seller’s own number on our sales contract)',
+    theirReference: 'Their reference (the buyer’s purchase order or contract number)',
+    contractDate: purchaseContractKindInfo.fields.contractDate!,
+    customer: 'Customer (buyer) name',
+    customerAddress: 'Customer address',
+    seller: 'Seller name (our own company)',
+    ...Object.fromEntries(
+      Object.entries(purchaseContractKindInfo.fields).filter(
+        ([name]) => name !== 'contractDate' && !PURCHASE_PARTY_FIELDS.has(name)
+      )
+    ),
+  },
+};
+
 export const proformaInvoiceKindInfo: ExtractionKindInfo = {
   id: 'proforma_invoice',
   label: 'Proforma invoice',
@@ -189,6 +224,7 @@ export const finalInvoiceKindInfo: ExtractionKindInfo = {
 export const extractionKinds: Record<string, ExtractionKindInfo> = {
   [companyKindInfo.id]: companyKindInfo,
   [purchaseContractKindInfo.id]: purchaseContractKindInfo,
+  [salesContractKindInfo.id]: salesContractKindInfo,
   [proformaInvoiceKindInfo.id]: proformaInvoiceKindInfo,
   [provisionalInvoiceKindInfo.id]: provisionalInvoiceKindInfo,
   [certificateOfInspectionKindInfo.id]: certificateOfInspectionKindInfo,

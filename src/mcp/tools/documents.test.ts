@@ -23,6 +23,7 @@ let deliveryId: string;
 
 const documentKinds = [
   'purchase_contract',
+  'sales_contract',
   'proforma_invoice',
   'provisional_invoice',
   'certificate_of_inspection',
@@ -94,7 +95,7 @@ const attach = (draftId: string, form: FormData, cookie = s.cookie) =>
   call(s.t.app, s.t.env, 'POST', `/api/laimon/drafts/${draftId}/file`, { cookie, body: form });
 
 describe('list_document_kinds', () => {
-  it('AC1: lists the six document kinds with their fields and reading rules, and not the company', async () => {
+  it('AC1: lists the seven document kinds with their fields and reading rules, and not the company', async () => {
     const res = await h.callTool<{
       rules: string;
       kinds: {
