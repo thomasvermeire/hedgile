@@ -20,6 +20,18 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.29',
+    date: '2026-12-14',
+    changes: [
+      {
+        type: 'improvement',
+        title:
+          "Invoice page: two-step match, the provisional invoice against the delivery's declared figures and the final invoice against the lots, with deviations against tolerance and double-invoicing checks",
+        laimonadeId: '6b1d7e9ba7205b203ed2ef37',
+      },
+    ],
+  },
+  {
     version: '0.3.28',
     date: '2026-12-14',
     changes: [
