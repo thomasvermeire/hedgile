@@ -5,6 +5,7 @@
  */
 import { deviationText, exceeds, toleranceAmount } from '../checks/deviation.js';
 import type { MatchStatus, ThreeWayMatch } from '../checks/three-way.js';
+import type { TwoStepMatch } from '../checks/two-step.js';
 import { add, amount, roundValue, sub, toDecimalString, type Amount } from '../units/decimal.js';
 import type { InvoiceKind } from './invoices.js';
 import type { InvoiceRecalculation } from './recalculate.js';
@@ -104,6 +105,8 @@ export interface InvoiceReconciliation {
   settlement: Settlement | null;
   /** The invoice recalculated from its own printed inputs (story 6b1d7e73); `applies` false when not printed. */
   recalculation: InvoiceRecalculation;
+  /** The quantity chain contract -> call-off -> delivery -> invoice on the contract basis (improvement 6b1d7e9b). */
+  twoStep?: TwoStepMatch | null;
 }
 
 /**

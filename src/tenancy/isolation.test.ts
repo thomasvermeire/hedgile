@@ -246,6 +246,7 @@ import {
   startRun,
 } from '../valuation/runs.server';
 import { threeWayMatch } from '../checks/three-way.server';
+import { getTwoStepMatch } from '../checks/two-step.server';
 import { checkReceipt } from '../checks/receipt.server';
 import { getContractChecks } from '../checks/contract-checks.server';
 import { checkContractSpec } from '../checks/spec.server';
@@ -1246,6 +1247,49 @@ describe('AC6 organisation isolation', () => {
     expect((await getInvoiceReconciliation(hedgile, invoiceId))?.id).toBe(invoiceId);
     expect(await listPurchaseInvoiceRows(other)).toEqual([]);
     expect(await getInvoiceReconciliation(other, invoiceId)).toBeNull();
+  });
+
+  it('two-step match (6b1d7e9b): the delivery, call-off, other invoices and lots are read for the organisation only', async () => {
+    const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');
+    const [item] = await listContractItems(hedgile, contractId);
+    const callOffId = await createCallOff(
+      hedgile,
+      { contractId, itemId: item?.id, quantity: '10', unit: 'mt', callOffDate: '2026-12-08' },
+      '2026-12-08'
+    );
+    const deliveryId = await createDelivery(
+      hedgile,
+      {
+        callOffId,
+        deliveryDate: '2026-12-08',
+        declaredQuantity: '10',
+        declaredUnit: 'mt',
+        declaredH2oPct: '20',
+      },
+      '2026-12-08'
+    );
+    const line = { element: 'Ni', assayPct: '40', payablePct: '75', metalPrice: '1000' };
+    const body = { contractId, deliveryId, kind: 'provisional', invoiceDate: '2026-12-08' };
+    const first = await createInvoice(
+      hedgile,
+      { ...body, nww: '5000', ndw: '4000', lines: [line] },
+      '2026-12-08'
+    );
+    await createInvoice(
+      hedgile,
+      { ...body, nww: '5000', ndw: '4000', lines: [line] },
+      '2026-12-08'
+    );
+    const invoice = await getInvoice(hedgile, first);
+    const contract = await getContract(hedgile, contractId);
+    if (!invoice || !contract) throw new Error('setup');
+    const own = await getTwoStepMatch(hedgile, invoice, contract, 1);
+    expect(own.steps.find((s) => s.key === 'delivery')?.missing).toBeNull();
+    expect(own.doubleInvoicing.others).toHaveLength(1);
+    // the same ids from another organisation find no delivery, call-off or invoice
+    const theirs = await getTwoStepMatch(other, invoice, contract, 1);
+    expect(theirs.steps.find((s) => s.key === 'callOff')?.reference).toBeNull();
+    expect(theirs.doubleInvoicing.others).toEqual([]);
   });
 
   it('AC6 documents on process objects: another organisation lists none and cannot attach', async () => {

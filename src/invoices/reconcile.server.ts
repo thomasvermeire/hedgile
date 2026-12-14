@@ -1,4 +1,5 @@
 import { threeWayMatch } from '../checks/three-way.server.js';
+import { getTwoStepMatch } from '../checks/two-step.server.js';
 import { getContract } from '../contracts/contracts.server.js';
 import { readContractPenalty } from '../contracts/penalty-engine.server.js';
 import { invoiceRecalcTolerance, threeWayMatchTolerance } from '../parameters/parameters.server.js';
@@ -135,5 +136,6 @@ export async function getInvoiceReconciliation(
     match,
     settlement,
     recalculation,
+    twoStep: await getTwoStepMatch(tenant, invoice, contract, tolerancePct),
   };
 }

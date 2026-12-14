@@ -1,5 +1,6 @@
 import { Link } from 'react-router';
 import { ThreeWayMatch } from '../checks/ThreeWayMatch';
+import { TwoStepMatchSection } from '../checks/TwoStepMatch';
 import { formatDeviation } from '../checks/deviation';
 import type { MatchRow } from '../checks/three-way';
 import { StatusChip } from '../ui/DataTable';
@@ -195,6 +196,7 @@ export function InvoiceDetail({ rec }: { rec: InvoiceReconciliation }) {
         />
         <InvoiceRecalculationSection recalc={rec.recalculation} />
         {rec.settlement && <SettlementSection s={rec.settlement} currency={rec.currency} />}
+        {rec.twoStep && <TwoStepMatchSection match={rec.twoStep} />}
         <ThreeWayMatch match={rec.match} />
       </RecordLayout>
     </>
