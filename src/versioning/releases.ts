@@ -20,6 +20,18 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.22',
+    date: '2026-12-14',
+    changes: [
+      {
+        type: 'bug',
+        title:
+          'Confirming a contract draft is all or nothing and stays within the Cloudflare limit; confirming it again never makes a second contract',
+        laimonadeId: '6b1f1132ce43b9a922931e02',
+      },
+    ],
+  },
+  {
     version: '0.3.21',
     date: '2026-12-14',
     changes: [

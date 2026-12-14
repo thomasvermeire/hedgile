@@ -11,7 +11,8 @@ import type { Tenant } from '../tenancy/tenant.js';
 import { reportNotice } from '../notices/notices.server.js';
 import { add, amount, div, sub, toDecimalString } from '../units/decimal.js';
 import { convert, type Unit } from '../units/units.js';
-import { generatePricingLines, type GenerationOptions } from './hedging.server.js';
+import type { Statement } from '../db/client.js';
+import { generatePricingLines, type GenerationOptions, type PricingRow } from './hedging.server.js';
 import type { PricingInput } from './input.js';
 import { basisFormula, containedMetalKg, type QuantityBasis } from './quantity-basis.js';
 
@@ -22,7 +23,7 @@ export interface SyncResult {
   skipped: Array<{ pricingLineId: string; reason: string; label?: string }>;
 }
 
-interface LineRow {
+export interface LineRow {
   id: string;
   itemId: string;
   metal: string;
@@ -78,7 +79,6 @@ export async function syncHedgingLines(
   );
   const result: SyncResult = { generated: [], skipped: [] };
   if (!contract) return result;
-  const eventDate = contract.deliveryDate ?? contract.startDate;
   // Every database call is a subrequest of the Worker, which allows only so many per request: what the
   // lines share (test mode, metals, an item's quality and lots) is read once, not once per pricing line.
   const generation: GenerationOptions = {
@@ -95,6 +95,50 @@ export async function syncHedgingLines(
       WHERE l.organisation_id = $1 AND l.contract_id = $2 ORDER BY i.line_no, l.metal, l.kind`,
     [org, contractId]
   );
+  const inputs = await inputsFor(reads, contract, lines, result);
+  // Each line is planned on its own (one that fails is skipped and logged), then all are written together.
+  const failed = new Set<string>();
+  if (inputs.length > 0) {
+    try {
+      await generatePricingLines(tenant, inputs, {
+        ...generation,
+        onLineError: (pricingLineId, error) => {
+          failed.add(pricingLineId);
+          result.skipped.push({ pricingLineId, reason: reasonOf(error) });
+        },
+      });
+    } catch (error) {
+      for (const input of inputs) {
+        failed.add(input.pricingLineId);
+        result.skipped.push({ pricingLineId: input.pricingLineId, reason: reasonOf(error) });
+      }
+    }
+  }
+  for (const input of inputs) {
+    if (!failed.has(input.pricingLineId)) result.generated.push(input.pricingLineId);
+  }
+  const labels = new Map(lines.map((l) => [l.id, `${l.metal} ${l.kind}`]));
+  result.skipped = result.skipped.map((s) => ({ ...s, label: labels.get(s.pricingLineId) }));
+  return result;
+}
+
+interface ContractDates {
+  startDate: string;
+  deliveryDate: string | null;
+  holdingTitleDate: string | null;
+  expectedDeliveryMonth: string | null;
+}
+
+type Reads = Pick<ReturnType<typeof sharedReads>, 'metal' | 'quality' | 'lots'>;
+
+/** The engine input of every pricing line of a contract; a line that cannot be built goes to `skipped`. */
+async function inputsFor(
+  reads: Reads,
+  contract: ContractDates,
+  lines: readonly LineRow[],
+  result: SyncResult
+): Promise<PricingInput[]> {
+  const eventDate = contract.deliveryDate ?? contract.startDate;
   const inputs: PricingInput[] = [];
   for (const line of lines) {
     try {
@@ -126,30 +170,68 @@ export async function syncHedgingLines(
       result.skipped.push({ pricingLineId: line.id, reason: reasonOf(error) });
     }
   }
-  // Each line is planned on its own (one that fails is skipped and logged), then all are written together.
-  const failed = new Set<string>();
+  return inputs;
+}
+
+/** A contract that is about to be written: its dates, its pricing lines and each item's quality. */
+export interface NewContractHedging {
+  contract: ContractDates;
+  /** In the order the sync reads them: item line number, metal, kind. */
+  lines: Array<LineRow & { row: PricingRow }>;
+  /** The quality lines of each item, by item id. */
+  quality: ReadonlyMap<
+    string,
+    ReadonlyArray<{ element: string; percentage: string; basis: 'NWW' | 'NDW' }>
+  >;
+}
+
+/**
+ * The hedging lines of a contract that is written in the same atomic batch (a draft confirmed): the
+ * same rules as `syncHedgingLines`, but the contract, its pricing lines and quality come from memory
+ * (a new contract has no lots and no hedging lines yet) and nothing is written. Only the metals, the
+ * calendars and the prices of the final QPs are read. Returns the statements for the caller's batch and
+ * the lines that could not be built, with why; the caller decides whether that fails the write.
+ */
+export async function planNewContractHedging(
+  tenant: Tenant,
+  plan: NewContractHedging,
+  options: GenerationOptions = {}
+): Promise<{ statements: Statement[]; skipped: SyncResult['skipped'] }> {
+  const result: SyncResult = { generated: [], skipped: [] };
+  const shared = sharedReads(tenant);
+  const reads: Reads = {
+    metal: (name) => shared.metal(name),
+    quality: async (itemId) =>
+      (plan.quality.get(itemId) ?? []).map((q) => ({
+        element: q.element,
+        percentage: trimScale(q.percentage),
+        basis: q.basis,
+      })),
+    lots: async () => [],
+  };
+  const inputs = await inputsFor(reads, plan.contract, plan.lines, result);
+  let statements: Statement[] = [];
   if (inputs.length > 0) {
-    try {
-      await generatePricingLines(tenant, inputs, {
-        ...generation,
-        onLineError: (pricingLineId, error) => {
-          failed.add(pricingLineId);
-          result.skipped.push({ pricingLineId, reason: reasonOf(error) });
-        },
-      });
-    } catch (error) {
-      for (const input of inputs) {
-        failed.add(input.pricingLineId);
-        result.skipped.push({ pricingLineId: input.pricingLineId, reason: reasonOf(error) });
-      }
-    }
+    const generated = await generatePricingLines(tenant, inputs, {
+      ...options,
+      readBack: false,
+      planOnly: { rows: new Map(plan.lines.map((l) => [l.id, l.row])) },
+      onLineError: (pricingLineId, error) => {
+        result.skipped.push({ pricingLineId, reason: reasonOf(error) });
+      },
+    });
+    statements = generated.statements ?? [];
   }
-  for (const input of inputs) {
-    if (!failed.has(input.pricingLineId)) result.generated.push(input.pricingLineId);
-  }
-  const labels = new Map(lines.map((l) => [l.id, `${l.metal} ${l.kind}`]));
-  result.skipped = result.skipped.map((s) => ({ ...s, label: labels.get(s.pricingLineId) }));
-  return result;
+  const labels = new Map(plan.lines.map((l) => [l.id, `${l.metal} ${l.kind}`]));
+  return {
+    statements,
+    skipped: result.skipped.map((s) => ({ ...s, label: labels.get(s.pricingLineId) })),
+  };
+}
+
+/** A decimal as Postgres `trim_scale` gives it back: '40.00000' -> '40', '0.50' -> '0.5'. */
+function trimScale(value: string): string {
+  return value.includes('.') ? value.replace(/0+$/, '').replace(/\.$/, '') : value;
 }
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : 'Unknown error');

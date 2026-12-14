@@ -50,8 +50,10 @@ import {
   confirmCertificateDraft,
   confirmContractDraft,
   confirmInvoiceDraft,
+  ContractConfirmNotSavedError,
   type Confirmed,
 } from '../laimon/confirm.server.js';
+import { explainCause, isTechnicalFailure } from '../notices/notices.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import { companyInput } from '../master-data/companies.js';
 import { confirmPartnerProposal, matchPartner } from '../laimon/partner-match.server.js';
@@ -437,7 +439,7 @@ const documentConfirmers: Record<
     draftId: string,
     raw: unknown,
     postingDate: string
-  ) => Promise<Confirmed & { details: Record<string, unknown> }>
+  ) => Promise<Confirmed & { details: Record<string, unknown>; alreadyConfirmed?: boolean }>
 > = {
   purchase_contract: confirmContractDraft,
   proforma_invoice: confirmInvoiceDraft,
@@ -506,6 +508,17 @@ api.post('/drafts/:id/confirm', async (c) => {
     if (!confirm) return c.json({ error: 'not_found' }, 404);
     const postingDate = await postingDateOf(c.var.tenant, raw);
     const done = await guardedWrite(() => confirm(c.var.tenant, draftId, raw, postingDate));
+    // Hand edits against the reading that can be taught as rules: the draft page offers them next. Only a
+    // count for the page: when it cannot be read, the confirm (already saved) still answers.
+    let ruleOffers = 0;
+    try {
+      ruleOffers = (await ruleOffersFor(c.var.tenant, draftId)).length;
+    } catch (error) {
+      c.var.logger.warn('Rule offers not read after a confirm', {
+        draftId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
     return c.json(
       {
         id: done.objectId,
@@ -513,10 +526,11 @@ api.post('/drafts/:id/confirm', async (c) => {
         created: done.created,
         ...(done.details.matchesDocument ? { matchesDocument: done.details.matchesDocument } : {}),
         redirectTo: redirectOf(done),
-        // Hand edits against the reading that can be taught as rules: the draft page offers them next.
-        ruleOffers: (await ruleOffersFor(c.var.tenant, draftId)).length,
+        ruleOffers,
+        // Confirmed before (a second click, or a retry after a lost answer): this is its contract.
+        ...(done.alreadyConfirmed ? { alreadyConfirmed: true } : {}),
       },
-      201
+      done.alreadyConfirmed ? 200 : 201
     );
   } catch (error) {
     if (error instanceof DraftClosedError) {
@@ -524,6 +538,22 @@ api.post('/drafts/:id/confirm', async (c) => {
     }
     if (error instanceof DraftFileMissingError) {
       return c.json({ error: 'invalid', issues: { file: error.message } }, 400);
+    }
+    if (error instanceof ContractConfirmNotSavedError) {
+      // All or nothing (bug 6b1f1132): say that nothing was saved, so the person confirms again.
+      c.var.logger.error('Contract draft not confirmed, nothing saved', {
+        draftId,
+        error: error.message,
+      });
+      return c.json(
+        {
+          error: 'internal',
+          message: isTechnicalFailure(error.message)
+            ? explainCause(error.message, { nothingSaved: true })
+            : 'Hedgile could not confirm this draft. Nothing was saved: the draft is still open, so you can confirm it again. The cause is in the Worker log (wrangler tail).',
+        },
+        500
+      );
     }
     throw error;
   }

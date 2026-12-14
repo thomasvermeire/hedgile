@@ -248,8 +248,14 @@ describe('confirming Laimon drafts', () => {
       await get(`/api/laimon/drafts/${draftId}`)
     );
     expect(page.draft).toMatchObject({ status: 'confirmed', objectId: done.id });
-    // Twice is refused; a customer is not a vendor
-    expect((await post(`/api/laimon/drafts/${draftId}/confirm`, body)).status).toBe(400);
+    // Twice makes no second contract: the answer is the contract already made (bug 6b1f1132, AC3);
+    // a customer is not a vendor
+    const twice = await post(`/api/laimon/drafts/${draftId}/confirm`, body);
+    expect(twice.status).toBe(200);
+    expect(await json<{ id: string; alreadyConfirmed: boolean }>(twice)).toMatchObject({
+      id: done.id,
+      alreadyConfirmed: true,
+    });
     const second = await draftOf('purchase_contract');
     const wrong = await post(`/api/laimon/drafts/${second}/confirm`, {
       ...body,

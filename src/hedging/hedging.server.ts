@@ -79,6 +79,12 @@ export interface GenerationOptions {
    * when that batch fails is each line written on its own.
    */
   onLineError?: (pricingLineId: string, error: unknown) => void;
+  /**
+   * Plan only: the pricing lines are not read from the database but given here, because they are written in
+   * the same atomic batch as their hedging lines (a contract confirmed from a draft); they have no hedging
+   * lines yet. Nothing is written: the statements come back in `statements` for the caller's batch.
+   */
+  planOnly?: { rows: ReadonlyMap<string, PricingRow> };
 }
 
 /** A provisional QP priced for the provisional invoice, with the pricing line it belongs to. */
@@ -94,6 +100,8 @@ export interface GenerationResult {
   pricingLines: MetalPricingLine[];
   /** The provisional QPs, priced and not stored: no hedging line, no exposure. */
   provisional: ProvisionalQpPrice[];
+  /** With `planOnly`: the writes of every line that could be planned, for the caller's batch. */
+  statements?: Statement[];
 }
 
 // --- reads ------------------------------------------------------------------------------------
@@ -204,7 +212,8 @@ export async function listMetalPricingLines(
 const usdPerKg = (price: string): string => `${toDecimalString(amount(price), 6)} USD/kg`;
 const kg = (quantity: string): string => `${quantity} kg`;
 
-interface PricingRow {
+/** A stored pricing line as the engine reads it (`planOnly` takes rows not written yet). */
+export interface PricingRow {
   id: string;
   contractId: string;
   itemId: string;
@@ -1009,13 +1018,16 @@ export async function generatePricingLines(
   const provisional: ProvisionalQpPrice[] = [];
   // Every database call is a Worker subrequest: the rows and calendars the lines need are read once for
   // all of them, not once per line.
-  const rows = await pricingRows(
-    tenant,
-    inputs.map((i) => i.pricingLineId)
-  );
+  const rows = options.planOnly
+    ? new Map(options.planOnly.rows)
+    : await pricingRows(
+        tenant,
+        inputs.map((i) => i.pricingLineId)
+      );
   const finalIds = [...rows.values()].filter((r) => r.kind !== 'provisional').map((r) => r.id);
   const existing = new Map<string, HedgingLine[]>();
-  if (finalIds.length > 0) {
+  // Lines given to plan only are not written yet, so they have no hedging lines to read.
+  if (finalIds.length > 0 && !options.planOnly) {
     for (const line of await tenant.db.query<HedgingLine>(
       `${hedgingSelect} WHERE h.organisation_id = $1 AND h.pricing_line_id = ANY($2::text[])
        ORDER BY h.quote_day, h.seq`,
@@ -1081,6 +1093,7 @@ export async function generatePricingLines(
   }
   const ids = groups.map((g) => g.id);
   const statements = groups.flatMap((g) => g.statements);
+  if (options.planOnly) return { pricingLines: [], provisional, statements };
   if (statements.length > 0) {
     if (!onLineError || groups.length === 1) await tenant.db.batch(statements);
     else {

@@ -78,54 +78,7 @@ async function sync(tenant: Tenant, contractId: string): Promise<void> {
   const statements: Statement[] = [];
   for (const r of rows) {
     if (!r.callOffId) {
-      const id = newId('co');
-      statements.push(
-        sql(
-          `INSERT INTO call_offs (id, organisation_id, contract_id, item_id, number, quantity, unit, call_off_date,
-                                  posting_date, created_by, quantity_basis, quantity_basis_element, automatic)
-           SELECT $1, $2, $3, $4, $5 || '/' || lpad((COUNT(*) + 1)::text, 2, '0'), $6, $7, $8, $9, $10, $11, $12, true
-             FROM call_offs WHERE contract_id = $3`,
-          id,
-          org,
-          contractId,
-          r.itemId,
-          r.contractNumber,
-          r.quantity,
-          r.unit,
-          r.contractDate,
-          r.postingDate,
-          tenant.userId,
-          r.basis,
-          r.element
-        ),
-        provenanceStatement(tenant, {
-          objectType: 'call_off',
-          objectId: id,
-          field: 'quantity',
-          value: r.quantity,
-          trigger: 'quantity',
-          mode: 'automatic',
-          formula: 'quantity of the contract item (automatic call-off of a spot contract)',
-          inputs: [{ name: 'Contract item', value: `${r.contractNumber} item ${r.lineNo}` }],
-        }),
-        auditStatement({
-          organisationId: org,
-          userId: tenant.userId,
-          action: 'call_off.created',
-          objectType: 'call_off',
-          objectId: id,
-          details: {
-            contractId,
-            itemId: r.itemId,
-            automatic: true,
-            quantity: r.quantity,
-            unit: r.unit,
-            quantityBasis: r.basis,
-            quantityBasisElement: r.element,
-            callOffDate: r.contractDate,
-          },
-        })
-      );
+      statements.push(...createStatements(tenant, contractId, r));
       continue;
     }
     const same =
@@ -190,4 +143,105 @@ async function sync(tenant: Tenant, contractId: string): Promise<void> {
     );
   }
   if (statements.length > 0) await tenant.db.batch(statements);
+}
+
+type NewCallOff = Pick<
+  Row,
+  | 'contractNumber'
+  | 'contractDate'
+  | 'postingDate'
+  | 'itemId'
+  | 'lineNo'
+  | 'quantity'
+  | 'unit'
+  | 'basis'
+  | 'element'
+>;
+
+/** The writes of one automatic call-off (insert, provenance, audit `call_off.created`). */
+function createStatements(tenant: Tenant, contractId: string, r: NewCallOff): Statement[] {
+  const org = tenant.organisationId;
+  const id = newId('co');
+  return [
+    sql(
+      `INSERT INTO call_offs (id, organisation_id, contract_id, item_id, number, quantity, unit, call_off_date,
+                              posting_date, created_by, quantity_basis, quantity_basis_element, automatic)
+       SELECT $1, $2, $3, $4, $5 || '/' || lpad((COUNT(*) + 1)::text, 2, '0'), $6, $7, $8, $9, $10, $11, $12, true
+         FROM call_offs WHERE contract_id = $3`,
+      id,
+      org,
+      contractId,
+      r.itemId,
+      r.contractNumber,
+      r.quantity,
+      r.unit,
+      r.contractDate,
+      r.postingDate,
+      tenant.userId,
+      r.basis,
+      r.element
+    ),
+    provenanceStatement(tenant, {
+      objectType: 'call_off',
+      objectId: id,
+      field: 'quantity',
+      value: r.quantity,
+      trigger: 'quantity',
+      mode: 'automatic',
+      formula: 'quantity of the contract item (automatic call-off of a spot contract)',
+      inputs: [{ name: 'Contract item', value: `${r.contractNumber} item ${r.lineNo}` }],
+    }),
+    auditStatement({
+      organisationId: org,
+      userId: tenant.userId,
+      action: 'call_off.created',
+      objectType: 'call_off',
+      objectId: id,
+      details: {
+        contractId,
+        itemId: r.itemId,
+        automatic: true,
+        quantity: r.quantity,
+        unit: r.unit,
+        quantityBasis: r.basis,
+        quantityBasisElement: r.element,
+        callOffDate: r.contractDate,
+      },
+    }),
+  ];
+}
+
+/**
+ * The automatic call-offs of a contract written in the same atomic batch (a draft confirmed): one per item
+ * of a spot contract, exactly what `syncAutomaticCallOffs` would create right after the save, without a
+ * database call. None for a term or untyped contract.
+ */
+export function newContractCallOffStatements(
+  tenant: Tenant,
+  contract: {
+    id: string;
+    number: string;
+    contractType: string | null | undefined;
+    /** The contract's delivery date, else its start date. */
+    callOffDate: string;
+    postingDate: string;
+    items: ReadonlyArray<{
+      itemId: string;
+      lineNo: number;
+      quantity: string;
+      unit: string;
+      basis: string | null;
+      element: string | null;
+    }>;
+  }
+): Statement[] {
+  if (contract.contractType !== 'spot') return [];
+  return contract.items.flatMap((item) =>
+    createStatements(tenant, contract.id, {
+      contractNumber: contract.number,
+      contractDate: contract.callOffDate,
+      postingDate: contract.postingDate,
+      ...item,
+    })
+  );
 }
