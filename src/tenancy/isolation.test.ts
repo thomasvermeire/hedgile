@@ -2,6 +2,7 @@
  * "A user of another organisation sees no Hedgile data": every tenant-scoped
  * read and write, tried from a second organisation against Hedgile's records.
  */
+import { readContractPenalties } from '../contracts/penalty-engine.server';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { syncAutomaticCallOffs } from '../deliveries/auto-call-off.server';
 import { allTools } from '../mcp/tools/index';
@@ -230,6 +231,7 @@ import { drillDown, getMetalReports } from '../valuation/report.server';
 import {
   getRun,
   getRunLines,
+  getRunPenalties,
   getRunMetals,
   listRuns,
   processRun,
@@ -850,6 +852,9 @@ describe('AC6 organisation isolation', () => {
     ]);
     expect(await getProvenance(other, 'contract', id, 'penalty:1')).toBeNull();
     expect((await getProvenance(hedgile, 'contract', id, 'penalty:1'))?.latest.value).toBe('3.00');
+    // the penalty engine's reads: another organisation gets no result for the contract
+    expect(await readContractPenalties(hedgile, [id])).toHaveLength(1);
+    expect(await readContractPenalties(other, [id])).toEqual([]);
   });
 
   it('contract type: another organisation cannot make or see the automatic call-off of a spot contract', async () => {
@@ -1350,6 +1355,7 @@ describe('AC6 organisation isolation', () => {
     expect(await listRuns(other)).toEqual([]);
     expect(await getRun(other, run.id)).toBeNull();
     expect(await getRunLines(other, run.id)).toEqual([]);
+    expect(await getRunPenalties(other, run.id)).toEqual([]);
     expect(await getRunMetals(other, run.id)).toEqual([]);
     expect((await getMetalReports(hedgile, run.id))?.reports).not.toEqual([]);
     expect(await getMetalReports(other, run.id)).toBeNull();

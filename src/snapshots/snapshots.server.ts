@@ -15,6 +15,7 @@ import { sql, type Statement } from '../db/client.js';
 import { newId } from '../db/ids.js';
 import { FieldInputError } from '../contracts/input-error.js';
 import { getContract } from '../contracts/contracts.server.js';
+import { penaltyAuditStatements, readContractPenalty } from '../contracts/penalty-engine.server.js';
 import { finalLines, type ContractDetail, type PricingCondition } from '../contracts/contracts.js';
 import { listLots } from '../deliveries/deliveries.server.js';
 import { getInvoice } from '../invoices/invoices.server.js';
@@ -130,13 +131,14 @@ function toInputs(
   terms: Pick<
     SnapshotInputs,
     'charges' | 'fixedCosts' | 'freightReimbursement' | 'otherConditions' | 'sources'
-  >
+  >,
+  penalties = '0'
 ): SnapshotInputs {
   const h2o = agg.nww.num === 0n ? ZERO : mul(HUNDRED, sub(ONE, div(agg.ndw, agg.nww)));
   return {
     nwwKg: plain(round5(agg.nww)),
     h2oPct: plain(round5(h2o)),
-    penalties: '0',
+    penalties,
     metals: metals.map((m) => ({
       ...m,
       assayPct: plain(
@@ -165,7 +167,8 @@ function qpIsOver(
 async function contractState(
   tenant: Tenant,
   contract: ContractDetail,
-  eventDate: string
+  eventDate: string,
+  penalties: string
 ): Promise<{ inputs: SnapshotInputs } | { skipped: string }> {
   if (contract.currency !== 'USD') {
     return { skipped: `Prices are in USD; a ${contract.currency} contract is not valued yet` };
@@ -252,35 +255,40 @@ async function contractState(
     });
   }
   const stageText = stages.size === 1 ? ([...stages][0] ?? 'none') : 'mixed';
-  const inputs = toInputs(agg, metals, {
-    charges: contract.charges.map((c) => ({
-      code: c.code,
-      amountPerWmt: c.amountPerWmt,
-      unitBasis: c.unitBasis,
-      direction: c.direction,
-      element: c.element,
-    })),
-    fixedCosts: contract.fixedCosts ?? '0',
-    freightReimbursement: contract.freightReimbursement ?? '0',
-    otherConditions: (contract.otherConditions ?? []).map((o) => ({
-      description: o.description,
-      direction: o.direction,
-      amount: o.amount,
-    })),
-    sources: {
-      quantity: lots.length > 0 ? 'lots' : 'contract items',
-      quality:
-        stageText === 'lots'
-          ? 'lots'
-          : stageText === 'contract'
-            ? 'contract'
-            : `${stageText} analysis`,
-      price:
-        unpriced.length > 0
-          ? `provisional QP prices; none published for ${unpriced.join(', ')}`
-          : 'provisional QP prices',
+  const inputs = toInputs(
+    agg,
+    metals,
+    {
+      charges: contract.charges.map((c) => ({
+        code: c.code,
+        amountPerWmt: c.amountPerWmt,
+        unitBasis: c.unitBasis,
+        direction: c.direction,
+        element: c.element,
+      })),
+      fixedCosts: contract.fixedCosts ?? '0',
+      freightReimbursement: contract.freightReimbursement ?? '0',
+      otherConditions: (contract.otherConditions ?? []).map((o) => ({
+        description: o.description,
+        direction: o.direction,
+        amount: o.amount,
+      })),
+      sources: {
+        quantity: lots.length > 0 ? 'lots' : 'contract items',
+        quality:
+          stageText === 'lots'
+            ? 'lots'
+            : stageText === 'contract'
+              ? 'contract'
+              : `${stageText} analysis`,
+        price:
+          unpriced.length > 0
+            ? `provisional QP prices; none published for ${unpriced.join(', ')}`
+            : 'provisional QP prices',
+      },
     },
-  });
+    penalties
+  );
   return { inputs };
 }
 
@@ -358,6 +366,7 @@ export async function recordSnapshot(
   const contract = await getContract(tenant, contractId);
   if (!contract) return null;
   let inputs: SnapshotInputs;
+  let penaltyAudit: Statement[] = [];
   let detail = ev.detail;
   if (ev.event === 'provisional_invoice' || ev.event === 'final_invoice') {
     const invoice = await getInvoice(tenant, ev.objectId);
@@ -365,13 +374,33 @@ export async function recordSnapshot(
     inputs = invoiceState(invoice);
     detail = detail ?? invoice.number;
   } else {
-    const state = await contractState(tenant, contract, ev.eventDate);
+    // Impurity penalties (story 6b1e8e41): the applied amount of every lot and of every delivery without
+    // lots (final once a final analysis exists, else provisional) is deducted, and a changed result is
+    // audited as `penalty.recalculated` in the snapshot's batch. No read at all without a schedule.
+    const penalty = contract.penalties?.length
+      ? await readContractPenalty(tenant, contract.id)
+      : null;
+    penaltyAudit = penalty
+      ? await penaltyAuditStatements(
+          tenant,
+          contract.id,
+          penalty,
+          `${snapshotEventLabels[ev.event]}${ev.detail ? ` ${ev.detail}` : ''}`
+        )
+      : [];
+    const state = await contractState(
+      tenant,
+      contract,
+      ev.eventDate,
+      penalty && penalty.currency === contract.currency ? penalty.totals.applied : '0'
+    );
     if ('skipped' in state) {
       createLogger('warn').warn('Value snapshot skipped', {
         contractId,
         event: ev.event,
         reason: state.skipped,
       });
+      if (penaltyAudit.length > 0) await tenant.db.batch(penaltyAudit);
       return null;
     }
     inputs = state.inputs;
@@ -384,7 +413,7 @@ export async function recordSnapshot(
     : snapshotEventLabels[ev.event];
   const trigger = snapshotEventTriggers[ev.event];
   const formula =
-    'NDW × assay % × payable % × price per kg, less charges and fixed costs, less or plus other pricing conditions, plus freight';
+    'NDW × assay % × payable % × price per kg, less charges and fixed costs, less or plus other pricing conditions, plus freight, less impurity penalties';
   const provInputs = [
     { name: 'NWW', value: inputs.nwwKg, source: `kg, ${inputs.sources.quantity}` },
     { name: 'moisture %', value: inputs.h2oPct, source: inputs.sources.quality },
@@ -408,6 +437,15 @@ export async function recordSnapshot(
       source: 'other pricing condition',
     })),
     { name: 'freight reimbursement', value: inputs.freightReimbursement },
+    ...(inputs.penalties !== '0'
+      ? [
+          {
+            name: 'impurity penalties',
+            value: inputs.penalties,
+            source: 'final where a final analysis exists, else provisional',
+          },
+        ]
+      : []),
   ].slice(0, 30);
   const statements: Statement[] = [
     sql(
@@ -437,7 +475,7 @@ export async function recordSnapshot(
     [
       'nonMetalValue',
       value.nonMetalValue,
-      '− charges (each by its unit basis: WMT, DMT or payable lb) − fixed costs + freight',
+      '− charges (each by its unit basis: WMT, DMT or payable lb) − fixed costs + freight − penalties',
     ],
     ['totalValue', value.totalValue, 'metal value + non-metal value'],
   ] as const) {
@@ -468,7 +506,8 @@ export async function recordSnapshot(
       objectType: 'value_snapshot',
       objectId: id,
       details: { contractId: contract.id, event: ev.event },
-    })
+    }),
+    ...penaltyAudit
   );
   await tenant.db.batch(statements);
   return id;

@@ -5,6 +5,7 @@ import { newId } from '../db/ids.js';
 import { getContractSummary } from '../contracts/contracts.server.js';
 import { hedgeContract } from '../hedging/contract-sync.server.js';
 import { snapshotAfter } from '../snapshots/snapshots.server.js';
+import { penaltiesAfter } from '../contracts/penalty-engine.server.js';
 import { getStorageLocation } from '../master-data/plants.server.js';
 import { provenanceStatement } from '../provenance/provenance.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
@@ -349,7 +350,10 @@ export async function createDelivery(
     }),
     ...declared,
   ]);
-  if (declares) await hedgeContract(tenant, callOff.contractId);
+  if (declares) {
+    await hedgeContract(tenant, callOff.contractId);
+    await penaltiesAfter(tenant, callOff.contractId, 'declared figures');
+  }
   return id;
 }
 
@@ -379,6 +383,7 @@ export async function updateDeliveryDeclared(
     declaredAudit(tenant, delivery.id, input, delivery.declared),
   ]);
   await hedgeContract(tenant, delivery.contractId);
+  await penaltiesAfter(tenant, delivery.contractId, `declared figures ${delivery.number}`);
 }
 
 /** A delivery with what its lots add up to and, once it has lots, declared vs the lots (outturn). */

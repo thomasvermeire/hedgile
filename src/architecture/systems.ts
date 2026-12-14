@@ -127,7 +127,13 @@ export const groups: EntityGroup[] = [
     id: 'valuation',
     label: 'Valuation and variance',
     master: 'hedgile',
-    tables: ['valuation_runs', 'valuation_run_metals', 'valuation_run_lines', 'value_snapshots'],
+    tables: [
+      'valuation_runs',
+      'valuation_run_metals',
+      'valuation_run_lines',
+      'valuation_run_penalties',
+      'value_snapshots',
+    ],
   },
   {
     id: 'strategic',
