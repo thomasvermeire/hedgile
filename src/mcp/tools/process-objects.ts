@@ -11,7 +11,7 @@ export const listProcessObjects = organisationTool({
   name: 'list_process_objects',
   title: 'Call-offs, deliveries, lots, analyses and invoices',
   description:
-    'Call-offs, deliveries, lots (weights in kg, metal content), analyses (per lot and quality stage) or invoices (provisional and final, with totals) across contracts, or of one contract. Each record carries its url. For one contract in full use get_contract.',
+    'Call-offs, deliveries (with their declared figures and shipment references: references.blNumber, blDate, vessel, shipmentNumber, placeOfLoading; null when not known), lots (weights in kg, metal content), analyses (per lot and quality stage) or invoices (provisional and final, with totals) across contracts, or of one contract. Each record carries its url. For one contract in full use get_contract.',
   readOnly: true,
   input: z.object({
     kind: z.enum(['call_offs', 'deliveries', 'lots', 'analyses', 'invoices']),

@@ -1,5 +1,6 @@
 /** The references Laimon read from a document, as the linking service takes them. */
 import type { DraftFields } from '../laimon/kinds.js';
+import { referencesFromDraftFields } from '../deliveries/references.js';
 import { linkDocumentKinds, type LinkDocumentKind, type LinkReferences } from './linking.js';
 
 export function isLinkKind(kind: string): kind is LinkDocumentKind {
@@ -29,6 +30,7 @@ export function referencesFromDraft(kind: string, fields: DraftFields): LinkRefe
         kind,
         partnerName: v('seller'),
         contractReference: v('contractNumber'),
+        shipment: referencesFromDraftFields(fields),
       };
     case 'final_invoice':
       return {
@@ -36,6 +38,7 @@ export function referencesFromDraft(kind: string, fields: DraftFields): LinkRefe
         partnerName: v('seller'),
         contractReference: v('contractNumber'),
         settlesReference: v('provisionalInvoiceNumber'),
+        shipment: referencesFromDraftFields(fields),
       };
     case 'certificate_of_inspection':
     case 'certificate_of_analysis':

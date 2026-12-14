@@ -32,6 +32,13 @@ import {
   type DeclaredColumns,
 } from './declared.server.js';
 import {
+  NO_SHIPMENT_REFERENCES,
+  SHIPMENT_REFERENCE_FIELDS,
+  referencesOf,
+  shipmentReferencesInput,
+  type ShipmentReferences,
+} from './references.js';
+import {
   callOffInput,
   deliveryInput,
   lotInput,
@@ -92,9 +99,44 @@ export async function getCallOff(tenant: Tenant, id: string): Promise<CallOff | 
 const deliverySelect = `d.id, d.contract_id AS "contractId", c.number AS "contractNumber", c.direction,
   d.call_off_id AS "callOffId", o.number AS "callOffNumber", d.number, d.delivery_date AS "deliveryDate",
   d.container_type AS "containerType", d.system_date AS "systemDate", d.posting_date AS "postingDate",
-  ${declaredSelect}`;
+  ${referencesSelect('d')}, ${declaredSelect}`;
 
-type DeliveryRow = Omit<Delivery, 'declared'> & DeclaredColumns;
+/** The shipment reference columns of a delivery (table alias given), as `ref<Field>` aliases. */
+export function referencesSelect(alias: string): string {
+  return `${alias}.bl_number AS "refBlNumber", ${alias}.bl_date AS "refBlDate",
+  ${alias}.vessel AS "refVessel", ${alias}.shipment_number AS "refShipmentNumber",
+  ${alias}.place_of_loading AS "refPlaceOfLoading"`;
+}
+
+export interface ReferenceColumns {
+  refBlNumber: string | null;
+  refBlDate: string | null;
+  refVessel: string | null;
+  refShipmentNumber: string | null;
+  refPlaceOfLoading: string | null;
+}
+
+/** A row with its reference columns turned into `references` (every unknown one null). */
+export function withReferences<T extends ReferenceColumns>(
+  row: T
+): Omit<T, keyof ReferenceColumns> & { references: ShipmentReferences } {
+  const { refBlNumber, refBlDate, refVessel, refShipmentNumber, refPlaceOfLoading, ...rest } = row;
+  return {
+    ...rest,
+    references: {
+      ...NO_SHIPMENT_REFERENCES,
+      blNumber: refBlNumber ?? null,
+      blDate: refBlDate ?? null,
+      vessel: refVessel ?? null,
+      shipmentNumber: refShipmentNumber ?? null,
+      placeOfLoading: refPlaceOfLoading ?? null,
+    },
+  };
+}
+
+type DeliveryRow = Omit<Delivery, 'declared' | 'references'> & DeclaredColumns & ReferenceColumns;
+
+const deliveryOf = (row: DeliveryRow): Delivery => withReferences(withDeclared(row));
 
 export async function listDeliveries(
   tenant: Tenant,
@@ -113,7 +155,7 @@ export async function listDeliveries(
       filter.callOffId ?? null,
     ]
   );
-  return rows.map(withDeclared);
+  return rows.map(deliveryOf);
 }
 
 export async function getDelivery(tenant: Tenant, id: string): Promise<Delivery | null> {
@@ -123,7 +165,7 @@ export async function getDelivery(tenant: Tenant, id: string): Promise<Delivery 
       WHERE d.organisation_id = $1 AND d.id = $2`,
     [tenant.organisationId, id]
   );
-  return row ? withDeclared(row) : null;
+  return row ? deliveryOf(row) : null;
 }
 
 function assayStatusOf(codes: string[]): AssayStatus {
@@ -327,8 +369,9 @@ export async function createDelivery(
   await tenant.db.batch([
     sql(
       `INSERT INTO deliveries (id, organisation_id, contract_id, call_off_id, number, delivery_date,
-                               container_type, posting_date, created_by)
-       SELECT $1, $2, $3, $4, $5 || '/' || (COUNT(*) + 1)::text, $6, $7, $8, $9
+                               container_type, posting_date, created_by, bl_number, bl_date, vessel,
+                               shipment_number, place_of_loading)
+       SELECT $1, $2, $3, $4, $5 || '/' || (COUNT(*) + 1)::text, $6, $7, $8, $9, $10, $11, $12, $13, $14
          FROM deliveries WHERE call_off_id = $4`,
       id,
       tenant.organisationId,
@@ -338,7 +381,8 @@ export async function createDelivery(
       input.deliveryDate,
       input.containerType,
       postingDate,
-      tenant.userId
+      tenant.userId,
+      ...referenceValues(referencesOf(input))
     ),
     auditStatement({
       organisationId: tenant.organisationId,
@@ -346,7 +390,7 @@ export async function createDelivery(
       action: 'delivery.created',
       objectType: 'delivery',
       objectId: id,
-      details: { callOffId: callOff.id },
+      details: { callOffId: callOff.id, references: referencesOf(input) },
     }),
     ...declared,
   ]);
@@ -384,6 +428,48 @@ export async function updateDeliveryDeclared(
   ]);
   await hedgeContract(tenant, delivery.contractId);
   await penaltiesAfter(tenant, delivery.contractId, `declared figures ${delivery.number}`);
+}
+
+/** The references in column order: bl_number, bl_date, vessel, shipment_number, place_of_loading. */
+export function referenceValues(r: ShipmentReferences): (string | null)[] {
+  return SHIPMENT_REFERENCE_FIELDS.map((f) => r[f]);
+}
+
+/**
+ * Replace the shipment references of a delivery (B/L number and date, vessel or conveyance, shipment
+ * number, place of loading); a field left out or empty becomes unknown (null). Audited with before and
+ * after; nothing else (exposure, hedging) depends on them. Refused on a closed contract, like the
+ * declared figures.
+ */
+export async function updateDeliveryReferences(
+  tenant: Tenant,
+  deliveryId: string,
+  rawInput: unknown
+): Promise<void> {
+  const references = referencesOf(shipmentReferencesInput.parse(rawInput));
+  const delivery = await getDelivery(tenant, deliveryId);
+  if (!delivery) throw new DeliveryInputError('deliveryId', 'Choose one of your deliveries');
+  await openContract(tenant, delivery.contractId, 'deliveryId');
+  const changed = SHIPMENT_REFERENCE_FIELDS.filter((f) => references[f] !== delivery.references[f]);
+  if (changed.length === 0) return;
+  await tenant.db.batch([
+    sql(
+      `UPDATE deliveries SET bl_number = $3, bl_date = $4, vessel = $5, shipment_number = $6,
+                             place_of_loading = $7
+        WHERE organisation_id = $1 AND id = $2`,
+      tenant.organisationId,
+      delivery.id,
+      ...referenceValues(references)
+    ),
+    auditStatement({
+      organisationId: tenant.organisationId,
+      userId: tenant.userId,
+      action: 'delivery.references_changed',
+      objectType: 'delivery',
+      objectId: delivery.id,
+      details: { changed, before: delivery.references, after: references },
+    }),
+  ]);
 }
 
 /** A delivery with what its lots add up to and, once it has lots, declared vs the lots (outturn). */

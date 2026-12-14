@@ -5,6 +5,7 @@ import { api } from '../web/api';
 import type { CallOff, Delivery, Lot, Totals } from './deliveries';
 import type { OutturnRow } from './declared';
 import { declaredBody } from './DeclaredSection';
+import { referencesBody } from './references';
 import type { QualityStage } from '../quality/stages';
 import type { ActiveQuality } from '../quality/analysis';
 import { deliveryRows } from './list-view';
@@ -80,17 +81,20 @@ export async function deliveryRecordLoader({ params }: LoaderFunctionArgs) {
   return { direction, delivery: rest, totals, outturn, stages };
 }
 
-/** Saves the declared figures of one delivery and stays on its page. */
+/**
+ * Saves the shipment references and the declared figures of one delivery and stays on its page. The
+ * references go first (they change nothing else); a refused reference stops before the declared figures.
+ */
 export async function deliveryRecordAction({ request, params }: ActionFunctionArgs) {
   sideOf(params);
   const form = await request.formData();
-  const result = await api.put(
-    `/deliveries/${encodeURIComponent(params.deliveryId ?? '')}/declared`,
-    {
-      ...declaredBody(form),
-      postingDate: text(form, 'postingDate'),
-    }
-  );
+  const deliveryPath = `/deliveries/${encodeURIComponent(params.deliveryId ?? '')}`;
+  const references = await api.put(`${deliveryPath}/references`, referencesBody(form));
+  if (!references.ok) return { errors: references.errors };
+  const result = await api.put(`${deliveryPath}/declared`, {
+    ...declaredBody(form),
+    postingDate: text(form, 'postingDate'),
+  });
   if (!result.ok) return { errors: result.errors };
   return redirect(new URL(request.url).pathname);
 }
@@ -177,6 +181,7 @@ export async function deliveriesAction({ request, params }: ActionFunctionArgs) 
     deliveryDate: text(form, 'deliveryDate'),
     containerType: text(form, 'containerType'),
     postingDate: text(form, 'postingDate'),
+    ...referencesBody(form),
     ...declaredBody(form),
   });
   if (!result.ok) return { errors: result.errors };

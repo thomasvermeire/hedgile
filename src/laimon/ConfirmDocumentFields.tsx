@@ -4,6 +4,7 @@ import { currencyOptions } from '../currencies/currencies';
 import type { CallOff } from '../deliveries/deliveries';
 import { Select, useTestMode } from '../deliveries/ProcessPages';
 import type { LinkResult } from '../linking/linking';
+import { shipmentMatchText } from '../deliveries/references';
 import type { Material } from '../master-data/materials';
 import type { Partner } from '../partners/partners';
 import type { QualityStage } from '../quality/stages';
@@ -56,6 +57,25 @@ interface Props {
 function Row({ children }: { children: ReactNode }) {
   return <div className="form-row">{children}</div>;
 }
+
+/**
+ * Which delivery the shipment references printed on the invoice point to: the proposed one and the field
+ * that matched, or why the person chooses (none or several deliveries share them). Nothing when the
+ * invoice prints no B/L number, shipment number or vessel.
+ */
+function ShipmentMatchNote({ links }: { links: LinkResult | null }) {
+  if (!links?.shipment) return null;
+  const proposedId = links.status === 'proposed' ? (links.delivery?.id ?? null) : null;
+  return (
+    <p className={proposedId ? 'muted' : 'notice'} role="status" data-testid="shipment-match">
+      {shipmentMatchText(links.shipment, proposedId)}
+    </p>
+  );
+}
+
+/** With printed references that fit no delivery or several, nothing is preselected: the person chooses. */
+const personChooses = (links: LinkResult | null) =>
+  links?.status === 'ask' && Boolean(links.shipment);
 
 /** The contract, delivery and (final invoice) provisional invoice: proposed and preselected, or asked. */
 function LinkSelects({
@@ -115,6 +135,7 @@ function LinkSelects({
           label: `${d.number} · ${d.contractNumber} · ${d.deliveryDate}`,
         }))}
       />
+      <ShipmentMatchNote links={links} />
       {kind === 'final_invoice' && (
         <Select
           key={`settles-${contractId}`}
@@ -225,7 +246,7 @@ function ProvisionalInvoiceFields({
             defaultValue={
               deliveriesHere.some((d) => d.id === proposedDelivery)
                 ? proposedDelivery
-                : deliveriesHere.length === 1
+                : deliveriesHere.length === 1 && !personChooses(links)
                   ? (deliveriesHere[0]?.id ?? '')
                   : ''
             }
@@ -235,9 +256,11 @@ function ProvisionalInvoiceFields({
               label: `${d.number} · ${d.contractNumber} · ${d.deliveryDate}`,
             }))}
           />
+          <ShipmentMatchNote links={links} />
           <p className="muted">
             A delivery without declared figures takes them from this invoice; one that already has
-            them keeps its own.
+            them keeps its own. Shipment references the delivery does not have yet are taken from
+            the invoice.
           </p>
         </>
       )}
@@ -264,7 +287,8 @@ function ProvisionalInvoiceFields({
           </Row>
           <p className="muted">
             The new delivery is declared with the invoice&apos;s wet weight, moisture and assays
-            (source: provisional invoice). No lot is created.
+            (source: provisional invoice) and takes the shipment references it prints (B/L, vessel,
+            shipment number, place of loading). No lot is created.
           </p>
         </>
       )}

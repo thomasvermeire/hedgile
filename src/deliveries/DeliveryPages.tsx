@@ -12,6 +12,7 @@ import type { QualityStage } from '../quality/stages';
 import type { CallOff, Delivery, Totals } from './deliveries';
 import { DECLARED_SOURCE_LABELS, type OutturnRow } from './declared';
 import { DeclaredFields, OutturnSection } from './DeclaredSection';
+import { ShipmentReferencesFields } from './ReferencesSection';
 import { DELIVERY_STATUS_LABELS, deliveryRules, totalNwwMt, type DeliveryRow } from './list-view';
 import { Select, useErrors, useTestMode } from './ProcessPages';
 import { sideTitle } from './urls';
@@ -159,7 +160,12 @@ export function DeliveryForm({
       saveLabel="Save delivery"
       sectionTitle="Delivery"
       hasErrors={Object.keys(errors).length > 0}
-      after={<DeclaredFields declared={null} stages={stages} errors={errors} />}
+      after={
+        <>
+          <ShipmentReferencesFields references={null} errors={errors} />
+          <DeclaredFields declared={null} stages={stages} errors={errors} />
+        </>
+      }
     >
       <Select
         label="Call-off"
@@ -185,8 +191,8 @@ export function DeliveryForm({
 }
 
 /**
- * One delivery (`deliveries/:deliveryId`): what it is, its declared figures (edited and saved here) and,
- * once it has lots, the outturn: declared vs the sum of the lots.
+ * One delivery (`deliveries/:deliveryId`): what it is, its shipment references and declared figures
+ * (edited and saved here) and, once it has lots, the outturn: declared vs the sum of the lots.
  */
 export function DeliveryRecord({
   direction,
@@ -217,11 +223,12 @@ export function DeliveryRecord({
       title={`Delivery ${delivery.number}`}
       listUrl={path}
       formId="delivery-declared-form"
-      saveLabel="Save declared figures"
+      saveLabel="Save delivery"
       sectionTitle="Delivery"
       hasErrors={Object.keys(errors).length > 0}
       after={
         <>
+          <ShipmentReferencesFields references={delivery.references} errors={errors} />
           <DeclaredFields declared={delivery.declared} stages={stages} errors={errors} />
           <OutturnSection rows={outturn} lots={totals.lots} />
         </>

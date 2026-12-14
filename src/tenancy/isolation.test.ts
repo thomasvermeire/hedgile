@@ -201,6 +201,7 @@ import {
   listCallOffs,
   listDeliveries,
   updateDeliveryDeclared,
+  updateDeliveryReferences,
   listLots,
   updateLot,
 } from '../deliveries/deliveries.server';
@@ -989,6 +990,38 @@ describe('AC6 organisation isolation', () => {
       quantity: '100',
       ndwKg: '90000',
       assays: [{ element: 'Ni', kg: '36000' }],
+    });
+  });
+
+  it('6b1e8e06 shipment references of a delivery: another organisation neither reads, changes nor matches them', async () => {
+    const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');
+    const itemId = (await listContractItems(hedgile, contractId))[0]?.id ?? '';
+    const callOffId = await createCallOff(
+      hedgile,
+      { contractId, itemId, quantity: '10', unit: 'mt', callOffDate: '2026-12-08' },
+      '2026-12-08'
+    );
+    const deliveryId = await createDelivery(
+      hedgile,
+      { callOffId, deliveryDate: '2026-12-08', blNumber: 'PRB-0412', vessel: 'MV Ocean Pearl' },
+      '2026-12-08'
+    );
+    expect(await getDelivery(other, deliveryId)).toBeNull();
+    await expect(
+      updateDeliveryReferences(other, deliveryId, { blNumber: 'STOLEN' })
+    ).rejects.toBeInstanceOf(DeliveryInputError);
+    // An invoice the other organisation reads with the same B/L finds none of Hedgile's deliveries.
+    expect(await listOpenDeliveries(other)).toEqual([]);
+    const links = await proposeLinks(other, {
+      kind: 'provisional_invoice',
+      contractReference: 'PC000001',
+      shipment: { blNumber: 'PRB-0412' },
+    });
+    expect(links.status).toBe('ask');
+    expect(links.delivery).toBeNull();
+    expect((await getDelivery(hedgile, deliveryId))?.references).toMatchObject({
+      blNumber: 'PRB-0412',
+      vessel: 'MV Ocean Pearl',
     });
   });
 

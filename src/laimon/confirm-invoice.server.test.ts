@@ -409,4 +409,118 @@ describe('confirming a provisional invoice draft (story 6b1d7e71)', () => {
       expect(res.status, f.field).toBe(200);
     }
   });
+
+  // Story 6b1e8e06: shipment references on the delivery and the invoice-to-delivery proposal.
+  const shipment = {
+    blNumber: 'PRB-0412',
+    blDate: '2018-12-12',
+    vessel: 'MV Ocean Pearl',
+    shipmentNumber: null,
+    placeOfLoading: 'Port of Prony Bay',
+  };
+  const delivery = async (extra: Record<string, unknown> = {}) => {
+    const callOff = await db.first<{ id: string }>(
+      'SELECT id FROM call_offs WHERE contract_id = $1',
+      [contractId]
+    );
+    const made = await post('/api/deliveries', {
+      callOffId: callOff?.id,
+      deliveryDate: '2018-12-14',
+      ...extra,
+    });
+    expect(made.status, await made.clone().text()).toBe(201);
+    return ((await made.json()) as { id: string }).id;
+  };
+  interface Links {
+    result: {
+      status: string;
+      delivery: { id: string } | null;
+      reasons: string[];
+      shipment?: { candidates: { deliveryId: string; fields: { field: string }[] }[] };
+    };
+  }
+
+  it('AC3 confirming an invoice draft proposes the delivery whose B/L number matches and names the field; the confirm audit records it', async () => {
+    const other = await delivery({ blNumber: 'PRB-0398' });
+    const matching = await delivery({ blNumber: 'prb-0412', vessel: 'MV Ocean Pearl' });
+    const draftId = await draft('drf_ship', { blNumber: ' PRB-0412 ', vessel: null });
+    const { result } = await get<Links>(`/api/laimon/drafts/${draftId}/links`);
+    expect(result.status).toBe('proposed');
+    expect(result.delivery?.id).toBe(matching);
+    expect(result.shipment?.candidates).toEqual([
+      expect.objectContaining({
+        deliveryId: matching,
+        fields: [expect.objectContaining({ field: 'blNumber' })],
+      }),
+    ]);
+    expect(result.reasons.join(' ')).toMatch(
+      /B\/L number PRB-0412 printed on the document is on delivery/
+    );
+    expect(other).not.toBe(matching);
+
+    const { invoice, calls } = await confirmed(
+      draftId,
+      body({ deliveryChoice: 'existing', deliveryId: matching })
+    );
+    expect(invoice.deliveryId).toBe(matching);
+    expect(calls).toBeLessThanOrEqual(SUBREQUEST_BUDGET);
+    const audit = await db.first<{
+      details: { link: { agreed: boolean; laimon: { shipment: { candidates: unknown[] } } } };
+    }>("SELECT details FROM audit_log WHERE action = 'laimon.confirmed' AND object_id = $1", [
+      invoice.id,
+    ]);
+    expect(audit?.details.link.agreed).toBe(true);
+    expect(audit?.details.link.laimon.shipment.candidates).toHaveLength(1);
+  });
+
+  it('AC3 with no matching delivery, or several, nothing is proposed and the person chooses', async () => {
+    await delivery({ vessel: 'MV Ocean Pearl' });
+    await delivery({ vessel: 'mv ocean pearl' });
+    const several = await draft('drf_several', { vessel: 'MV Ocean Pearl' });
+    const asked = await get<Links>(`/api/laimon/drafts/${several}/links`);
+    expect(asked.result.status).toBe('ask');
+    expect(asked.result.delivery).toBeNull();
+    expect(asked.result.shipment?.candidates).toHaveLength(2);
+    const none = await draft('drf_none', { blNumber: 'PRB-9999' });
+    const unmatched = await get<Links>(`/api/laimon/drafts/${none}/links`);
+    expect(unmatched.result.status).toBe('ask');
+    expect(unmatched.result.shipment?.candidates).toEqual([]);
+  });
+
+  it('AC3 a delivery created on confirm takes the shipment references the invoice prints, like its declared figures', async () => {
+    const draftId = await draft('drf_new', shipment);
+    const { invoice, calls } = await confirmed(draftId);
+    expect(calls).toBeLessThanOrEqual(SUBREQUEST_BUDGET);
+    const made = await get<Delivery>(`/api/deliveries/${invoice.deliveryId}`);
+    expect(made.references).toEqual(shipment);
+    expect(made.declared.source).toBe('provisional_invoice');
+  });
+
+  it("AC3 an existing delivery keeps its own references and takes only the invoice's for the ones it lacks", async () => {
+    const existing = await delivery({ blNumber: 'PRB-0412', vessel: 'MV Sea Star' });
+    const draftId = await draft('drf_fill', shipment);
+    await confirmed(draftId, body({ deliveryChoice: 'existing', deliveryId: existing }));
+    const after = await get<Delivery>(`/api/deliveries/${existing}`);
+    expect(after.references).toEqual({
+      blNumber: 'PRB-0412',
+      blDate: '2018-12-12',
+      vessel: 'MV Sea Star',
+      shipmentNumber: null,
+      placeOfLoading: 'Port of Prony Bay',
+    });
+    const audit = await db.first<{ details: { changed: string[] } }>(
+      "SELECT details FROM audit_log WHERE action = 'delivery.references_changed' AND object_id = $1",
+      [existing]
+    );
+    expect(audit?.details.changed).toEqual(['blDate', 'placeOfLoading']);
+  });
+
+  it('AC3 a draft whose B/L date is not a date is refused naming blDate, and nothing is saved', async () => {
+    const draftId = await draft('drf_baddate', { blDate: '12 Dec 2018' });
+    const { res } = await confirm(draftId);
+    expect(res.status).toBe(400);
+    expect(await res.text()).toMatch(/blDate/);
+    expect(await count('invoices')).toBe(0);
+    expect(await count('deliveries')).toBe(0);
+  });
 });

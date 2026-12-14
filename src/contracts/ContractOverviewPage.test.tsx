@@ -6,6 +6,7 @@ import { ContractOverviewPage } from './ContractOverviewPage';
 import { reviewTabs } from '../laimon/ContractLayout';
 import { overviewFigures, overviewTabs, type ContractOverview } from './overview';
 import { NO_DECLARED_FIGURES } from '../deliveries/declared';
+import { NO_SHIPMENT_REFERENCES } from '../deliveries/references';
 
 afterEach(() => {
   cleanup();
@@ -121,6 +122,7 @@ const overview: ContractOverview = {
       systemDate: '2019-03-01',
       postingDate: '2019-03-01',
       declared: NO_DECLARED_FIGURES,
+      references: NO_SHIPMENT_REFERENCES,
     },
   ],
   deliveryTotals: [{ deliveryId: 'dlv_1', totals }],

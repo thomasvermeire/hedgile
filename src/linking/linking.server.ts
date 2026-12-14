@@ -5,6 +5,17 @@
  * (see src/laimon/confirm.server.ts). One service for provisional invoices, certificates and final
  * invoices.
  */
+import {
+  referencesSelect,
+  withReferences,
+  type ReferenceColumns,
+} from '../deliveries/deliveries.server.js';
+import {
+  matchShipment,
+  printedReferences,
+  referencesText,
+  type ShipmentMatch,
+} from '../deliveries/references.js';
 import { matchPartner, nameScore } from '../laimon/partner-match.server.js';
 import { getPartner, listPartners } from '../partners/partners.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
@@ -24,7 +35,10 @@ const contractSelect = `c.id, c.number, c.external_number AS "externalNumber",
 const contractFrom = `contracts c JOIN business_partners p ON p.id = c.partner_id AND p.organisation_id = c.organisation_id`;
 
 const deliverySelect = `d.id, d.number, d.contract_id AS "contractId", c.number AS "contractNumber",
-  d.delivery_date AS "deliveryDate"`;
+  d.delivery_date AS "deliveryDate", ${referencesSelect('d')}`;
+
+type DeliveryRow = Omit<DeliveryRef, 'references'> & ReferenceColumns;
+const deliveryRefOf = (row: DeliveryRow): DeliveryRef => withReferences(row);
 
 const invoiceSelect = `i.id, i.number, i.external_number AS "externalNumber", i.contract_id AS "contractId",
   i.delivery_id AS "deliveryId", trim_scale(i.amount_due)::text AS "amountDue", i.currency`;
@@ -56,7 +70,7 @@ export async function listOpenDeliveries(
   tenant: Tenant,
   filter: { contractId?: string; partnerIds?: string[] | null } = {}
 ): Promise<DeliveryRef[]> {
-  return tenant.db.query<DeliveryRef>(
+  const rows = await tenant.db.query<DeliveryRow>(
     `SELECT ${deliverySelect}
        FROM deliveries d JOIN contracts c ON c.id = d.contract_id
       WHERE d.organisation_id = $1 AND c.status = 'open'
@@ -67,6 +81,7 @@ export async function listOpenDeliveries(
       ORDER BY c.number, d.number`,
     [tenant.organisationId, filter.contractId ?? null, filter.partnerIds ?? null]
   );
+  return rows.map(deliveryRefOf);
 }
 
 /**
@@ -101,11 +116,12 @@ async function contractById(tenant: Tenant, id: string): Promise<ContractRef | n
 }
 
 async function deliveryById(tenant: Tenant, id: string): Promise<DeliveryRef | null> {
-  return tenant.db.first<DeliveryRef>(
+  const row = await tenant.db.first<DeliveryRow>(
     `SELECT ${deliverySelect} FROM deliveries d JOIN contracts c ON c.id = d.contract_id
       WHERE d.organisation_id = $1 AND d.id = $2`,
     [tenant.organisationId, id]
   );
+  return row ? deliveryRefOf(row) : null;
 }
 
 async function invoiceById(tenant: Tenant, id: string): Promise<InvoiceRef | null> {
@@ -130,12 +146,13 @@ async function deliveriesByInspectionNumber(
   contractId: string,
   inspectionNumber: string
 ): Promise<DeliveryRef[]> {
-  return tenant.db.query<DeliveryRef>(
+  const rows = await tenant.db.query<DeliveryRow>(
     `SELECT DISTINCT ${deliverySelect}
        FROM inspection_lots i JOIN deliveries d ON d.id = i.delivery_id JOIN contracts c ON c.id = d.contract_id
       WHERE i.organisation_id = $1 AND i.contract_id = $2 AND upper(i.external_number) = $3`,
     [tenant.organisationId, contractId, inspectionNumber]
   );
+  return rows.map(deliveryRefOf);
 }
 
 async function resolvePartner(tenant: Tenant, refs: LinkReferences): Promise<PartnerResolution> {
@@ -164,10 +181,12 @@ interface Context {
   refs: LinkReferences;
   partner: PartnerResolution;
   reasons: string[];
+  /** How the printed shipment references met the open deliveries (set by resolveDelivery). */
+  shipment?: ShipmentMatch | null;
 }
 
 async function ask(
-  { tenant, partner, reasons }: Context,
+  { tenant, partner, reasons, shipment }: Context,
   asking: LinkQuestion['asking'],
   question: string,
   settled: {
@@ -198,6 +217,7 @@ async function ask(
     openContracts,
     openDeliveries,
     openProvisionalInvoices: settled.provisionals ?? [],
+    ...(shipment ? { shipment } : {}),
   };
 }
 
@@ -323,6 +343,32 @@ async function resolveDelivery(
       reasons.push(`The document names delivery ${byNumber[0]!.number}.`);
       return byNumber[0]!;
     }
+  }
+  // Shipment references the document prints (B/L number, shipment number, vessel): the one open
+  // delivery that shares one is proposed, naming what matched; none or several leave it to the person.
+  const printed = printedReferences(refs.shipment);
+  if (printed.length > 0 && open.length > 0) {
+    const shipment = matchShipment(printed, open);
+    ctx.shipment = shipment;
+    const [only] = shipment.candidates;
+    if (shipment.candidates.length === 1 && only) {
+      const delivery = open.find((d) => d.id === only.deliveryId)!;
+      reasons.push(
+        `The ${referencesText(only.fields)} printed on the document ${only.fields.length === 1 ? 'is' : 'are'} on delivery ${delivery.number}.`
+      );
+      return delivery;
+    }
+    reasons.push(
+      shipment.candidates.length > 1
+        ? `The ${referencesText(printed)} printed on the document ${printed.length === 1 ? 'fits' : 'fit'} several deliveries of contract ${contract.number}: ${shipment.candidates.map((c) => `${c.deliveryNumber} (${c.fields.map((f) => f.label).join(', ')})`).join(', ')}.`
+        : `No open delivery of contract ${contract.number} has the ${referencesText(printed)} printed on the document.`
+    );
+    return ask(
+      ctx,
+      'delivery',
+      `Which delivery of contract ${contract.number} is this document for?`,
+      { contract }
+    );
   }
   if (open.length === 1) {
     reasons.push(
@@ -463,7 +509,14 @@ export async function proposeLinks(tenant: Tenant, refs: LinkReferences): Promis
       settles = provisional;
     }
   }
-  return { status: 'proposed', contract, delivery, settles, reasons };
+  return {
+    status: 'proposed',
+    contract,
+    delivery,
+    settles,
+    reasons,
+    ...(ctx.shipment ? { shipment: ctx.shipment } : {}),
+  };
 }
 
 /** The vendors to choose from when Laimon asks for the partner. */

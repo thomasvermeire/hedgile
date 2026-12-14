@@ -7,6 +7,7 @@ import {
   getDeliveryOutturn,
   listDeliveries,
   updateDeliveryDeclared,
+  updateDeliveryReferences,
 } from '../deliveries/deliveries.server.js';
 import { guardedWrite, postingDateOf, readBody } from '../deliveries/api-support.js';
 import { notFound } from '../server/http.js';
@@ -46,6 +47,13 @@ api.put('/:id/declared', async (c) => {
   await guardedWrite(() =>
     updateDeliveryDeclared(c.var.tenant, c.req.param('id'), body, postingDate)
   );
+  return c.json({ id: c.req.param('id') });
+});
+
+/** Replace the shipment references of a delivery (B/L number and date, vessel, shipment number, place of loading). */
+api.put('/:id/references', async (c) => {
+  const body = await readBody(c);
+  await guardedWrite(() => updateDeliveryReferences(c.var.tenant, c.req.param('id'), body));
   return c.json({ id: c.req.param('id') });
 });
 

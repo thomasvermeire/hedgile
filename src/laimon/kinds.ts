@@ -4,6 +4,7 @@
  * kinds.server.ts. Later modules add kinds (contracts, invoices, CoAs).
  */
 import { INVOICE_WEIGHT_FIELDS } from './invoice-draft-weights';
+import { SHIPMENT_REFERENCE_DRAFT_FIELDS } from '../deliveries/references';
 
 export interface ExtractedField {
   value: string | null;
@@ -156,6 +157,7 @@ export const provisionalInvoiceKindInfo: ExtractionKindInfo = {
     contractNumberLabel: 'Label the contract number is printed under (e.g. SALES CONTRACT NO)',
     currency: 'Currency',
     paymentReference: 'Payment reference',
+    ...SHIPMENT_REFERENCE_DRAFT_FIELDS,
     ...INVOICE_WEIGHT_FIELDS,
     metalLines:
       'Metal price lines: metal | price unit | unit price | payable % | payable amount, one per line',
@@ -210,6 +212,7 @@ export const finalInvoiceKindInfo: ExtractionKindInfo = {
     currency: 'Currency',
     totalAmount: 'Total amount',
     amountDue: 'Amount due',
+    ...SHIPMENT_REFERENCE_DRAFT_FIELDS,
     ...INVOICE_WEIGHT_FIELDS,
     metalLines:
       'Metal price lines: metal | price unit | unit price | payable % | payable amount, one per line',
