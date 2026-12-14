@@ -58,6 +58,7 @@ export const resetRules: readonly ResetRule[] = [
   emptied('invoice_charges'),
   emptied('invoice_lines'),
   emptied('invoices'),
+  emptied('lot_rejection_decisions'),
   emptied('lot_elements'),
   emptied('lots'),
   emptied('deliveries'),

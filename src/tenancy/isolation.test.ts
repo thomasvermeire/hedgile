@@ -3,6 +3,11 @@
  * read and write, tried from a second organisation against Hedgile's records.
  */
 import { readContractPenalties } from '../contracts/penalty-engine.server';
+import {
+  getLotPenalty,
+  recordRejectionDecision,
+  RejectionInputError,
+} from '../contracts/rejection.server';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { syncAutomaticCallOffs } from '../deliveries/auto-call-off.server';
 import { allTools } from '../mcp/tools/index';
@@ -856,6 +861,66 @@ describe('AC6 organisation isolation', () => {
     // the penalty engine's reads: another organisation gets no result for the contract
     expect(await readContractPenalties(hedgile, [id])).toHaveLength(1);
     expect(await readContractPenalties(other, [id])).toEqual([]);
+  });
+
+  it("rejection decision: another organisation cannot see a lot's rejection warning or decide on it", async () => {
+    const row = {
+      elements: 'As',
+      unit: 'pct',
+      freeLimit: '0.20',
+      step: '0.10',
+      ratePerStep: '3.00',
+      rejectionLimit: '0.50',
+    };
+    const contractId = await createContract(
+      hedgile,
+      sampleContract({ penalties: [row] }),
+      '2026-12-08'
+    );
+    const itemId = (await listContractItems(hedgile, contractId))[0]?.id ?? '';
+    const callOffId = await createCallOff(
+      hedgile,
+      { contractId, itemId, quantity: '10', unit: 'mt', callOffDate: '2026-12-08' },
+      '2026-12-08'
+    );
+    const deliveryId = await createDelivery(
+      hedgile,
+      { callOffId, deliveryDate: '2026-12-08' },
+      '2026-12-08'
+    );
+    const lotId = await createLot(
+      hedgile,
+      {
+        deliveryId,
+        nww: '1000',
+        h2oPct: '10',
+        deliveryDate: '2026-12-08',
+        elements: [{ element: 'Ni', percentage: '40' }],
+      },
+      '2026-12-08'
+    );
+    await createAnalysis(
+      hedgile,
+      {
+        lotId,
+        stageId: 'qs_pa',
+        analysisDate: '2026-12-08',
+        elements: [{ element: 'As', percentage: '0.8', basis: 'NDW' }],
+      },
+      '2026-12-08'
+    );
+    expect((await getLotPenalty(hedgile, lotId))?.source.rejectionWarning).not.toBeNull();
+    expect(await getLotPenalty(other, lotId)).toBeNull();
+    await expect(
+      recordRejectionDecision(other, lotId, { decision: 'reject', postingDate: '2026-12-08' })
+    ).rejects.toBeInstanceOf(RejectionInputError);
+    expect((await getLot(hedgile, lotId))?.rejection).toBeNull();
+    await recordRejectionDecision(hedgile, lotId, {
+      decision: 'reject',
+      postingDate: '2026-12-08',
+    });
+    expect((await getLot(hedgile, lotId))?.rejection?.decision).toBe('reject');
+    expect(await getLot(other, lotId)).toBeNull();
   });
 
   it('contract type: another organisation cannot make or see the automatic call-off of a spot contract', async () => {

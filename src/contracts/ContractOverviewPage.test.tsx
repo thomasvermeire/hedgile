@@ -135,6 +135,7 @@ const overview: ContractOverview = {
       deliveryId: 'dlv_1',
       deliveryNumber: 'PC000001/01/1',
       number: 'PC000001/01/1/01',
+      rejection: null,
       nwwKg: '50000',
       h2oPct: '46',
       ndwKg: '27000',

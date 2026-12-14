@@ -14,6 +14,7 @@ import {
   type OpenContractTab,
 } from '../hedging/LineTables';
 import { hedgingUrl } from '../hedging/views';
+import { lotsUrl } from '../deliveries/urls';
 import { invoiceKindLabels, type Invoice, type PrintedInvoice } from '../invoices/invoices';
 import { ReviewCard, StaticLine } from '../laimon/ReviewLine';
 import { certificateKindLabels } from '../quality/analysis';
@@ -311,7 +312,10 @@ export function QualityTab({ o, checks }: { o: ContractOverview; checks: ChecksS
       </ReviewCard>
       {o.penalties ? (
         <ReviewCard title="Impurity penalties: provisional and final" wide>
-          <PenaltyResults penalties={o.penalties} />
+          <PenaltyResults
+            penalties={o.penalties}
+            lotUrl={(lotId) => lotsUrl(o.contract.direction, lotId)}
+          />
         </ReviewCard>
       ) : null}
       <ReviewCard title="Active quality per lot" wide>

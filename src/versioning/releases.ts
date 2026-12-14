@@ -20,6 +20,18 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.28',
+    date: '2026-12-14',
+    changes: [
+      {
+        type: 'story',
+        title:
+          "Impurity penalties: rejection-limit warning on the lot and contract, and the buyer's reject or accept decision (with extra costs), recorded in the audit trail",
+        laimonadeId: '6b1e8e1aa7205b203ed7af54',
+      },
+    ],
+  },
+  {
     version: '0.3.27',
     date: '2026-12-14',
     changes: [

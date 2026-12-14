@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { Form, Link, useNavigation } from 'react-router';
+import { Form, Link, useActionData, useNavigation } from 'react-router';
 import { elements as periodicTable } from '../books/elements';
 import type { Direction } from '../contracts/contracts';
+import type { SourcePenalty } from '../contracts/penalty-engine';
+import { LotRejectionCard } from '../contracts/RejectionPanel';
 import type { StorageLocationOption } from '../master-data/plants';
 import { today } from '../posting/dates';
 import type { ActiveQuality } from '../quality/analysis';
@@ -77,6 +79,7 @@ export function LotForm({
   quality,
   deliveryId: initialDeliveryId = '',
   savedNumber = null,
+  penalty = null,
 }: {
   direction: Direction;
   /** The lot being edited; null for a new one. */
@@ -90,8 +93,13 @@ export function LotForm({
   deliveryId?: string;
   /** Number of the lot just saved with "Save & add another". */
   savedNumber?: string | null;
+  /** The lot's impurity penalty with its rejection warning and decision; null without a schedule. */
+  penalty?: { currency: string; source: SourcePenalty } | null;
 }) {
   const errors = useErrors();
+  const rejectionErrors =
+    useActionData<{ rejectionErrors?: Record<string, string> } | undefined>()?.rejectionErrors ??
+    {};
   const testMode = useTestMode();
   const busy = useNavigation().state === 'submitting';
   const editing = lot !== null;
@@ -192,6 +200,14 @@ export function LotForm({
           The lot was not saved. Check the fields marked below.
         </p>
       )}
+      {editing && penalty ? (
+        <LotRejectionCard
+          key={`${penalty.source.decision?.systemDate ?? 'none'}`}
+          source={penalty.source}
+          currency={penalty.currency}
+          errors={rejectionErrors}
+        />
+      ) : null}
 
       <Form method="post" id="lot-form" noValidate>
         <RecordLayout

@@ -1,4 +1,5 @@
 import { penaltyUnitLabels } from './penalties';
+import { SourceRejection } from './RejectionPanel';
 import {
   penaltyFigureText,
   penaltyStageLabels,
@@ -13,15 +14,37 @@ import {
  * provisional and final result side by side, per element and in total. A missing assay reads
  * "Not calculable", never 0; a stage without its analysis reads "No analysis yet".
  */
-export function PenaltyResults({ penalties }: { penalties: ContractPenalties }) {
+export function PenaltyResults({
+  penalties,
+  lotUrl,
+}: {
+  penalties: ContractPenalties;
+  /** The address of a lot's page, where its reject / accept decision is recorded. */
+  lotUrl?: (lotId: string) => string;
+}) {
   const { currency } = penalties;
   if (penalties.sources.length === 0) {
     return <p className="muted rv-empty">No lots or declared deliveries to calculate yet.</p>;
   }
+  const warned = penalties.sources.filter((s) => s.rejectionWarning).length;
   return (
     <div className="penalty-results">
+      {warned > 0 ? (
+        <p className="rejection-warning" role="alert" data-testid="contract-rejection-warning">
+          <strong>Rejection limit exceeded</strong> on {warned} {warned === 1 ? 'lot' : 'lots'} or
+          deliveries
+          {penalties.openRejections > 0
+            ? `; ${penalties.openRejections} without a reject or accept decision yet.`
+            : '; every one has a decision.'}
+        </p>
+      ) : null}
       {penalties.sources.map((s) => (
-        <SourceTable key={s.id} source={s} currency={currency} />
+        <SourceTable
+          key={s.id}
+          source={s}
+          currency={currency}
+          {...(lotUrl && s.kind === 'lot' ? { lotUrl: lotUrl(s.id) } : {})}
+        />
       ))}
       <table className="rv-table" aria-label="Penalty totals of the contract">
         <tbody>
@@ -38,7 +61,10 @@ export function PenaltyResults({ penalties }: { penalties: ContractPenalties }) 
             </td>
           </tr>
           <tr>
-            <th scope="row">Deducted from the contract value</th>
+            <th scope="row">
+              Deducted from the contract value
+              {penalties.sources.some((s) => s.rejected) ? ' (rejected lots left out)' : ''}
+            </th>
             <td data-testid="penalty-total-applied">
               {penaltyFigureText(penalties.totals.applied, currency)}
             </td>
@@ -90,7 +116,15 @@ function Cells({
   );
 }
 
-function SourceTable({ source, currency }: { source: SourcePenalty; currency: string }) {
+function SourceTable({
+  source,
+  currency,
+  lotUrl,
+}: {
+  source: SourcePenalty;
+  currency: string;
+  lotUrl?: string;
+}) {
   const { provisional, final } = source;
   const rows = provisional.lines.length > 0 ? provisional.lines : final.lines;
   const label = source.kind === 'lot' ? `Lot ${source.number}` : `Delivery ${source.number}`;
@@ -117,10 +151,13 @@ function SourceTable({ source, currency }: { source: SourcePenalty; currency: st
         {' · '}
         {source.dmt === null ? 'DMT not known' : `${source.dmt} dmt`}
         {' · '}
-        {source.applied
-          ? `value uses ${penaltyStageLabels[source.applied].toLowerCase()}`
-          : 'no analysis yet'}
+        {source.rejected
+          ? 'rejected: no penalty, left out of the totals'
+          : source.applied
+            ? `value uses ${penaltyStageLabels[source.applied].toLowerCase()}`
+            : 'no analysis yet'}
       </h4>
+      <SourceRejection source={source} {...(lotUrl ? { lotUrl } : {})} />
       <table className="rv-table">
         <thead>
           <tr>

@@ -12,7 +12,13 @@
  * Rows add up to a total per dmt and a total per wmt (each row says its basis). Amount per row =
  * per-unit penalty × the source's tonnes of that basis (NDW, or NWW for a wmt row), rounded once at
  * the end to 2 decimals half up. A missing assay (or a missing weight for the amount) is null, never 0:
- * the row is not calculable, and so is the stage's total. The rejection limit is not used here.
+ * the row is not calculable, and so is the stage's total.
+ *
+ * Rejection limit (story 6b1e8e1a, `rejection.ts`): the penalty does NOT stop at it (it continues at the
+ * same rate above it, which is what "accept with extended penalty" means); a row whose content is strictly
+ * above its limit is flagged, and the applied stage's flagged rows are the source's rejection warning. The
+ * buyer's decision on a lot: reject = the lot carries no penalty and leaves the totals; accept = its applied
+ * penalty plus the documented extra costs.
  *
  * Stages: provisional = the source's PA analysis (for a delivery without lots, its declared assays and
  * declared NDW / NWW); final = its FA analysis. The value of a lot or contract deducts the final
@@ -29,6 +35,7 @@ import {
   type Amount,
 } from '../units/decimal';
 import type { Penalty, PenaltyRateBasis, PenaltyUnit } from './penalties';
+import type { RejectionDecision, RejectionWarning } from './rejection';
 
 export type PenaltyStage = 'provisional' | 'final';
 
@@ -66,6 +73,8 @@ export interface PenaltySource {
   ndwKg: string | null;
   provisional: PenaltyAnalysis | null;
   final: PenaltyAnalysis | null;
+  /** The buyer's reject / accept decision on a lot; null or absent when none (always for a delivery). */
+  decision?: RejectionDecision | null;
 }
 
 export type NotCalculable = 'missing_assay' | 'missing_weight';
@@ -89,6 +98,10 @@ export interface PenaltyLineResult {
   /** perUnit × tonnes, 2 decimals; null when the assay or the weight is missing. */
   amount: string | null;
   notCalculable: NotCalculable | null;
+  /** The row's rejection limit (its unit); null when it has none. */
+  rejectionLimit: string | null;
+  /** The content is strictly above the rejection limit (false without a limit or an assay). */
+  aboveRejection: boolean;
 }
 
 export interface PenaltyStageResult {
@@ -119,7 +132,16 @@ export interface SourcePenalty {
   final: PenaltyStageResult;
   /** The stage a value deducts: final once a final analysis exists, else provisional; null with neither. */
   applied: PenaltyStage | null;
-  /** The known amount of the applied stage (0.00 when none). */
+  /** The rows of the applied stage above their rejection limit; null when none is. */
+  rejectionWarning: RejectionWarning | null;
+  /** The buyer's decision (lots only); null when none. */
+  decision: RejectionDecision | null;
+  /** A rejected lot: no penalty, left out of every total. */
+  rejected: boolean;
+  /**
+   * What the value deducts: the known amount of the applied stage, plus the extra costs of an accepted lot;
+   * 0.00 for a rejected lot or with no analysis.
+   */
   appliedAmount: string;
 }
 
@@ -131,9 +153,11 @@ export interface ContractPenalties {
     /** Σ provisional amounts; null when one is not calculable or a source has no provisional analysis. */
     provisional: string | null;
     final: string | null;
-    /** Σ applied amounts (what the contract value deducts). */
+    /** Σ applied amounts (what the contract value deducts; extra costs of accepted lots included). */
     applied: string;
   };
+  /** Lots and deliveries above a rejection limit without a decision yet. */
+  openRejections: number;
 }
 
 const ZERO = amount('0');
@@ -196,6 +220,7 @@ function lineFor(
     if (pct === null) missing.push(element);
     else sum = add(sum, pct);
   }
+  const rejectionLimit = row.rejectionLimit === '' ? null : row.rejectionLimit;
   const base = {
     lineNo: row.lineNo,
     elements: row.elements,
@@ -204,6 +229,8 @@ function lineFor(
     currency: row.currency,
     missing,
     capped: false,
+    rejectionLimit,
+    aboveRejection: false,
   };
   if (missing.length > 0) {
     return {
@@ -220,6 +247,7 @@ function lineFor(
     };
   }
   const content = inPenaltyUnit(sum, row.unit);
+  const aboveRejection = rejectionLimit !== null && sub(content, amount(rejectionLimit)).num > 0n;
   const over = sub(content, amount(row.freeLimit));
   const excess = over.num > 0n ? over : ZERO;
   const exactSteps = div(excess, amount(row.step));
@@ -239,6 +267,7 @@ function lineFor(
     result: {
       ...base,
       capped,
+      aboveRejection,
       assay: plain(content),
       steps: plain(steps),
       perUnit: money(perUnit),
@@ -312,6 +341,12 @@ export function sourcePenalty(penalties: readonly Penalty[], source: PenaltySour
       ? 'provisional'
       : null;
   const tonnes = tonnesOf(source);
+  const decision = source.kind === 'lot' ? (source.decision ?? null) : null;
+  const rejected = decision?.decision === 'reject';
+  const stageAmount =
+    applied === 'final' ? final.knownAmount : applied ? provisional.knownAmount : '0.00';
+  const extra =
+    decision?.decision === 'accept' && decision.extraCosts ? amount(decision.extraCosts) : ZERO;
   return {
     kind: source.kind,
     id: source.id,
@@ -322,8 +357,27 @@ export function sourcePenalty(penalties: readonly Penalty[], source: PenaltySour
     provisional,
     final,
     applied,
-    appliedAmount:
-      applied === 'final' ? final.knownAmount : applied ? provisional.knownAmount : '0.00',
+    rejectionWarning: applied ? warningOf(applied === 'final' ? final : provisional) : null,
+    decision,
+    rejected,
+    appliedAmount: rejected ? '0.00' : money(add(amount(stageAmount), extra)),
+  };
+}
+
+/** The rows of a stage above their rejection limit, as a warning; null when none is. */
+function warningOf(stage: PenaltyStageResult): RejectionWarning | null {
+  const lines = stage.lines.filter((l) => l.aboveRejection);
+  if (lines.length === 0) return null;
+  return {
+    stage: stage.stage,
+    stageCode: stage.stageCode,
+    lines: lines.map((l) => ({
+      lineNo: l.lineNo,
+      elements: l.elements,
+      unit: l.unit,
+      assay: l.assay ?? '',
+      rejectionLimit: l.rejectionLimit ?? '',
+    })),
   };
 }
 
@@ -343,15 +397,18 @@ export function contractPenalties(
   const penalties = contract.penalties ?? [];
   if (penalties.length === 0) return null;
   const results = sources.map((s) => sourcePenalty(penalties, s));
+  // a rejected lot leaves the totals (it is still listed, with its decision)
+  const counted = results.filter((r) => !r.rejected);
   return {
     contractId: contract.id,
     currency: contract.currency,
     sources: results,
     totals: {
-      provisional: results.length === 0 ? null : sumOf(results.map((r) => r.provisional.amount)),
-      final: results.length === 0 ? null : sumOf(results.map((r) => r.final.amount)),
-      applied: money(results.reduce((s, r) => add(s, amount(r.appliedAmount)), ZERO)),
+      provisional: counted.length === 0 ? null : sumOf(counted.map((r) => r.provisional.amount)),
+      final: counted.length === 0 ? null : sumOf(counted.map((r) => r.final.amount)),
+      applied: money(counted.reduce((s, r) => add(s, amount(r.appliedAmount)), ZERO)),
     },
+    openRejections: results.filter((r) => r.rejectionWarning && !r.decision).length,
   };
 }
 
@@ -366,6 +423,10 @@ export function penaltySummary(result: ContractPenalties): Record<string, unknow
       final: s.final.amount,
       applied: s.applied,
       appliedAmount: s.appliedAmount,
+      // only with a decision, so results recorded before decisions existed compare equal
+      ...(s.decision
+        ? { decision: s.decision.decision, extraCosts: s.decision.extraCosts ?? null }
+        : {}),
     })),
     totals: result.totals,
   };
@@ -397,7 +458,14 @@ export function penaltySourcesOf(o: {
       assays: { element: string; percentage: string }[];
     };
   }[];
-  lots: { id: string; number: string; deliveryId: string; nwwKg: string; ndwKg: string }[];
+  lots: {
+    id: string;
+    number: string;
+    deliveryId: string;
+    nwwKg: string;
+    ndwKg: string;
+    rejection?: RejectionDecision | null;
+  }[];
   analyses: (AnalysisLike & { id: string; lotId: string })[];
 }): PenaltySource[] {
   const lineOf = (deliveryId: string): number | null => {
@@ -419,6 +487,7 @@ export function penaltySourcesOf(o: {
     ndwKg: lot.ndwKg,
     provisional: stageOf(lot.id, PENALTY_STAGE_CODES.provisional),
     final: stageOf(lot.id, PENALTY_STAGE_CODES.final),
+    decision: lot.rejection ?? null,
   }));
   const declared: PenaltySource[] = o.deliveries
     .filter((d) => d.declared.assays.length > 0 && !o.lots.some((l) => l.deliveryId === d.id))

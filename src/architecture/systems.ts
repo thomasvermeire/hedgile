@@ -121,6 +121,7 @@ export const groups: EntityGroup[] = [
       'metal_hedging_lines',
       'contract_other_conditions',
       'contract_penalties',
+      'lot_rejection_decisions',
     ],
   },
   {

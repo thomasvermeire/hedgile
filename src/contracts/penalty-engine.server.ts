@@ -15,6 +15,8 @@ import type { Statement } from '../db/client.js';
 import { errorMessage, reportNotice } from '../notices/notices.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import type { Penalty } from './penalties.js';
+import type { RejectionDecision } from './rejection.js';
+import { rejectionDecisionJson } from './rejection-sql.server.js';
 import {
   contractPenalties,
   PENALTY_STAGE_CODES,
@@ -41,6 +43,7 @@ interface LotRow {
   nwwKg: string;
   ndwKg: string;
   analyses: unknown;
+  rejection: unknown;
 }
 
 interface DeclaredRow {
@@ -96,7 +99,8 @@ export async function readContractPenalties(
                         'elements', ${elementsJson('analysis_elements', 'a')})), '[]'::json)
                  FROM analyses a JOIN quality_stages s ON s.id = a.stage_id
                 WHERE a.organisation_id = l.organisation_id AND a.lot_id = l.id
-                  AND s.code = ANY($4::text[]) AND ($3::text IS NULL OR a.posting_date <= $3)) AS analyses
+                  AND s.code = ANY($4::text[]) AND ($3::text IS NULL OR a.posting_date <= $3)) AS analyses,
+              ${rejectionDecisionJson('l', '$3::text')} AS rejection
          FROM lots l
          JOIN deliveries d ON d.id = l.delivery_id AND d.organisation_id = l.organisation_id
          JOIN call_offs o ON o.id = d.call_off_id AND o.organisation_id = l.organisation_id
@@ -141,6 +145,7 @@ export async function readContractPenalties(
         ndwKg: l.ndwKg,
         provisional: stage(PENALTY_STAGE_CODES.provisional),
         final: stage(PENALTY_STAGE_CODES.final),
+        decision: parsed<RejectionDecision | null>(l.rejection ?? null),
       };
     }),
     // a delivery whose declared analysis holds only moisture has no assay to work from (as on the overview)
