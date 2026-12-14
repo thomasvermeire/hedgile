@@ -55,11 +55,12 @@ describe('the quotational period as a sentence', () => {
       event: true,
       month: false,
     });
+    // bug 6b1f1136: a month average can name its calendar month
     expect(qpInputsFor('month_average')).toEqual({
       n: false,
       offset: true,
       event: true,
-      month: false,
+      month: true,
     });
     expect(qpInputsFor('spot')).toEqual({ n: false, offset: false, event: false, month: false });
     expect(
@@ -71,5 +72,23 @@ describe('the quotational period as a sentence', () => {
         qpMonth: '2019-04',
       })
     ).toEqual({ qpRule: 'fixed_month', qpN: '', qpOffset: '', qpEvent: '', qpMonth: '2019-04' });
+  });
+
+  it('AC1 a month average of a stated month reads as that month (plus M+) and keeps the month on save', () => {
+    expect(qpSentence({ qpRule: 'month_average', qpMonth: '2019-04' })).toBe(
+      'Average of April 2019'
+    );
+    expect(qpSentence({ qpRule: 'month_average', qpMonth: '2019-03', qpOffset: '1' })).toBe(
+      'Average of April 2019'
+    );
+    expect(
+      clearUnusedQp({
+        qpRule: 'month_average',
+        qpN: '4',
+        qpOffset: '',
+        qpEvent: '',
+        qpMonth: '2019-04',
+      })
+    ).toEqual({ qpRule: 'month_average', qpN: '', qpOffset: '', qpEvent: '', qpMonth: '2019-04' });
   });
 });

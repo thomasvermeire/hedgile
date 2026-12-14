@@ -21,6 +21,7 @@ import { getTestMode } from '../posting/test-mode.server.js';
 import { postingDateSchema, today as todayDate } from '../posting/dates.js';
 import { provenanceStatement } from '../provenance/provenance.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
+import { contractQpMonth, type QpEvent } from '../contracts/contracts.js';
 import { add, amount, mul, sub, toDecimalString } from '../units/decimal.js';
 import { isBacktrading } from './backtrading.js';
 import {
@@ -103,6 +104,8 @@ const pricingSelect = `SELECT l.id, l.contract_id AS "contractId", l.item_id AS 
     r.name AS "referenceName", CASE WHEN l.qp_rule = 'spot' THEN 'spot' ELSE 'avg' END AS "qpType",
     l.kind, l.qp_estimated AS "qpEstimated", l.qp_event AS "qpEvent",
     l.qp_rule AS "qpRule", substr(l.qp_start, 1, 7) AS "qpMonth", l.qp_start AS "qpStart",
+    (l.qp_rule = 'fixed_month' OR (l.qp_rule = 'month_average' AND l.qp_event IS NULL
+      AND l.qp_month IS NOT NULL)) AS "qpFixed",
     l.qp_end AS "qpEnd", l.quantity_kg::text AS "quantityKg", trim_scale(l.payable_pct)::text AS "payablePct",
     c.currency, l.backtrading, l.system_date AS "systemDate", l.posting_date AS "postingDate"
   FROM pricing_lines l
@@ -213,6 +216,7 @@ interface PricingRow {
   qpN: number | null;
   qpOffset: number | null;
   qpMonth: string | null;
+  qpEvent: QpEvent | null;
   postingDate: string;
   kind: 'final' | 'provisional';
   qpEstimated: boolean;
@@ -224,7 +228,7 @@ interface PricingRow {
 const pricingRowSelect = `SELECT l.id, l.contract_id AS "contractId", l.item_id AS "itemId", l.metal,
             l.metal_reference_id AS "referenceId", r.name AS "referenceName", r.source AS market,
             l.qp_rule AS "qpRule", l.qp_n AS "qpN", l.qp_offset AS "qpOffset", l.qp_month AS "qpMonth",
-            l.posting_date AS "postingDate", l.kind, l.qp_estimated AS "qpEstimated",
+            l.qp_event AS "qpEvent", l.posting_date AS "postingDate", l.kind, l.qp_estimated AS "qpEstimated",
             l.qp_start AS "qpStart", l.qp_end AS "qpEnd", trim_scale(l.quantity_kg)::text AS "quantityKg"
        FROM pricing_lines l
        JOIN metal_references r ON r.id = l.metal_reference_id AND r.organisation_id = l.organisation_id`;
@@ -243,15 +247,20 @@ async function pricingRows(
   return new Map(rows.map((r) => [r.id, r]));
 }
 
-/** The QP terms of the pricing line itself (what the contract says) for an event date. */
+/**
+ * The QP terms of the pricing line itself (what the contract says) for an event date. Only a month the
+ * contract names is passed on (`contractQpMonth`): a month average of a stated month is then that calendar
+ * month, as fixed_month; an event line's month comes from the event date.
+ */
 function ownQp(row: PricingRow, eventDate: string): { rule: QpRule; params: QpParams } {
+  const month = contractQpMonth(row);
   return {
     rule: row.qpRule,
     params: {
       eventDate,
       ...(row.qpN !== null ? { n: row.qpN } : {}),
       ...(row.qpOffset !== null ? { offset: row.qpOffset } : {}),
-      ...(row.qpMonth !== null ? { month: row.qpMonth } : {}),
+      ...(month !== null ? { month } : {}),
     },
   };
 }

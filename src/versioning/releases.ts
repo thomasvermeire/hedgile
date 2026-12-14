@@ -20,6 +20,18 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.20',
+    date: '2026-12-14',
+    changes: [
+      {
+        type: 'bug',
+        title:
+          'A contract draft QP on a named month (month average, e.g. cobalt April 2019) is kept as a month average when the draft is confirmed',
+        laimonadeId: '6b1f1136ce43b9a922931ec5',
+      },
+    ],
+  },
+  {
     version: '0.3.19',
     date: '2026-12-13',
     changes: [

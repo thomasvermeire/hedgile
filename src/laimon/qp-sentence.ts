@@ -6,8 +6,10 @@
  *   fixed month          "Average of April 2019 (fixed month)"
  *   first n business days "Average of the first 10 business days of the month of the holding title certificate (M+0)"
  *   month average        "Average of the month after the holding title certificate (M+1)"
+ *   month average of a stated month "Average of April 2019" (M+ added to the month)
  */
 import { qpEventLabels, type QpEvent } from '../contracts/contracts';
+import { addMonths } from '../hedging/qp';
 
 export interface QpValues {
   qpRule?: string;
@@ -66,14 +68,20 @@ export function qpSentence(v: QpValues): string {
       const n = (v.qpN ?? '').trim();
       return `Average of the first ${n || '?'} business days of ${month} (M+${offset})`;
     }
-    case 'month_average':
+    case 'month_average': {
+      // A stated calendar month (no event) is the average of that month, plus M+ (bug 6b1f1136).
+      const stated = (v.qpMonth ?? '').trim();
+      if (!v.qpEvent && /^\d{4}-(0[1-9]|1[0-2])$/.test(stated)) {
+        return `Average of ${monthName(addMonths(stated, offset))}`;
+      }
       return `Average of ${month} (M+${offset})`;
+    }
     default:
       return '';
   }
 }
 
-/** Which inputs the rule needs: n days, M+ offset, event, fixed month. */
+/** Which inputs the rule needs: n days, M+ offset, event, month (fixed_month, or month_average of a stated month). */
 export function qpInputsFor(rule: string | undefined): {
   n: boolean;
   offset: boolean;
@@ -84,7 +92,7 @@ export function qpInputsFor(rule: string | undefined): {
     n: rule === 'first_n_business_days',
     offset: rule === 'first_n_business_days' || rule === 'month_average',
     event: rule === 'first_n_business_days' || rule === 'month_average',
-    month: rule === 'fixed_month',
+    month: rule === 'fixed_month' || rule === 'month_average',
   };
 }
 

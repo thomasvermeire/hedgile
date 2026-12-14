@@ -41,7 +41,8 @@ export function qpFieldsUsed(rule: QpRule): { n: boolean; offset: boolean; month
   return {
     n: rule === 'first_n_business_days',
     offset: rule === 'first_n_business_days' || rule === 'month_average',
-    month: rule === 'fixed_month',
+    // month_average takes a stated calendar month too (bug 6b1f1136), or the delivery / event month + M+.
+    month: rule === 'fixed_month' || rule === 'month_average',
   };
 }
 

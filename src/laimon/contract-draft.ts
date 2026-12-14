@@ -167,21 +167,22 @@ export function parsePricingLines(text: string | null | undefined): Parsed<Prici
     } else if (rule.toLowerCase() === 'fixed_month' && !MONTH.test(when)) {
       problem = 'the rule fixed_month needs the month (YYYY-MM)';
     } else if (rule.toLowerCase() === 'first_n_business_days' && MONTH.test(when)) {
-      // The contract keeps a month only for fixed_month: this month would be dropped on confirm.
+      // The contract keeps a month only for fixed_month and month_average: this month would be dropped on confirm.
       problem =
         'a month cannot be stored with first_n_business_days: write the event (holding_title_certificate or delivery) as the last part and put the event month in expectedDeliveryMonth';
     }
     if (problem) out.unreadable.push(`Pricing line ${n} (${raw}): ${problem}`);
     else {
       const month = MONTH.test(when) ? when : '';
-      // A month average of a named month (plus M+) is the average of one fixed month: store it as fixed_month,
-      // the only rule the contract keeps a month for, so the month is not lost on confirm.
+      // A month average of a named month (plus M+) keeps month_average as its calculation (bug 6b1f1136):
+      // the month is the month part, with M+ added to it, so M+ is left empty; fixed_month only when the
+      // line says fixed_month.
       const fixed = rule.toLowerCase() === 'month_average' && month !== '';
       out.lines.push({
         reference,
         kind: kind.toLowerCase() as PricingKind,
         payablePct,
-        qpRule: fixed ? 'fixed_month' : (rule.toLowerCase() as QpRule),
+        qpRule: rule.toLowerCase() as QpRule,
         qpN: days,
         qpOffset: fixed ? '' : offset,
         qpMonth: fixed ? addMonths(month, offset ? Number(offset) : 0) : month,
