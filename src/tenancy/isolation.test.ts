@@ -197,6 +197,7 @@ import {
   getLot,
   listCallOffs,
   listDeliveries,
+  updateDeliveryDeclared,
   listLots,
   updateLot,
 } from '../deliveries/deliveries.server';
@@ -933,6 +934,55 @@ describe('AC6 organisation isolation', () => {
       })
     ).rejects.toBeInstanceOf(DeliveryInputError);
     expect(await getContractTotals(hedgile, contractId)).toMatchObject({ lots: 1, nwwKg: '1000' });
+  });
+
+  it('6b1e8df8 declared delivery figures: another organisation neither reads nor changes them', async () => {
+    const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');
+    const itemId = (await listContractItems(hedgile, contractId))[0]?.id ?? '';
+    const callOffId = await createCallOff(
+      hedgile,
+      { contractId, itemId, quantity: '10', unit: 'mt', callOffDate: '2026-12-08' },
+      '2026-12-08'
+    );
+    const declared = {
+      declaredQuantity: '100',
+      declaredUnit: 'mt',
+      declaredSource: 'draft_survey',
+      declaredH2oPct: '10',
+      declaredAssays: [{ element: 'Ni', percentage: '40' }],
+    };
+    const deliveryId = await createDelivery(
+      hedgile,
+      { callOffId, deliveryDate: '2026-12-08', ...declared },
+      '2026-12-08'
+    );
+    expect(await listDeliveries(other)).toEqual([]);
+    expect(await getDelivery(other, deliveryId)).toBeNull();
+    await expect(
+      updateDeliveryDeclared(
+        other,
+        deliveryId,
+        { ...declared, declaredQuantity: '1' },
+        '2026-12-08'
+      )
+    ).rejects.toBeInstanceOf(DeliveryInputError);
+    // Another organisation's stage is refused as a stage of the declared analysis.
+    await db.execute(
+      "INSERT INTO quality_stages (id, organisation_id, code, name, status) VALUES ('qs_other_pa', 'org_rival', 'PA', 'Provisional', 'active')"
+    );
+    await expect(
+      updateDeliveryDeclared(
+        hedgile,
+        deliveryId,
+        { ...declared, declaredStageId: 'qs_other_pa' },
+        '2026-12-08'
+      )
+    ).rejects.toThrow('Choose one of your active quality stages');
+    expect((await getDelivery(hedgile, deliveryId))?.declared).toMatchObject({
+      quantity: '100',
+      ndwKg: '90000',
+      assays: [{ element: 'Ni', kg: '36000' }],
+    });
   });
 
   it('AC6 inspection lots, analyses and certificates: another organisation sees and extends none of them', async () => {

@@ -20,6 +20,18 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.21',
+    date: '2026-12-14',
+    changes: [
+      {
+        type: 'story',
+        title:
+          'Inbound delivery: declared quantity and assays drive exposure until outturn lots exist',
+        laimonadeId: '6b1e8df8a7205b203ed7a793',
+      },
+    ],
+  },
+  {
     version: '0.3.20',
     date: '2026-12-14',
     changes: [

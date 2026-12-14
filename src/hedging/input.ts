@@ -64,6 +64,21 @@ export const pricingInput = z.object({
     )
     .max(500)
     .optional(),
+  /**
+   * Deliveries without lots: their declared contained metal (story 6b1e8df8), part of the quantity like a
+   * lot but without a lot id; `eventDate` as for a lot. Once a delivery has lots it is no longer here.
+   */
+  declared: z
+    .array(
+      z.object({
+        deliveryId: id,
+        quantityKgMetal: positiveDecimal,
+        eventDate: isoDate.optional(),
+        eventEstimated: z.boolean().optional(),
+      })
+    )
+    .max(500)
+    .optional(),
   /** ISO date the lines count for; defaults to the pricing line's posting date; future only in test mode. */
   postingDate: isoDate.optional(),
   /** How the quantity came about, recorded as its provenance (formula text plus named inputs). */

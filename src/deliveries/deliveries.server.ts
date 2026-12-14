@@ -21,6 +21,15 @@ import { getUnitSettings } from '../units/settings.server.js';
 import { convertWith } from '../units/units.js';
 import type { Direction, QualityLine, QuantityBasis } from '../contracts/contracts.js';
 import { conversionProblem, sameBasis, type BasisChoice } from './call-off-basis.js';
+import { declaredInput, outturn, type OutturnRow } from './declared.js';
+import {
+  declaredAudit,
+  declaredSelect,
+  declaredStatements,
+  declaresAnything,
+  withDeclared,
+  type DeclaredColumns,
+} from './declared.server.js';
 import {
   callOffInput,
   deliveryInput,
@@ -81,13 +90,16 @@ export async function getCallOff(tenant: Tenant, id: string): Promise<CallOff | 
 
 const deliverySelect = `d.id, d.contract_id AS "contractId", c.number AS "contractNumber", c.direction,
   d.call_off_id AS "callOffId", o.number AS "callOffNumber", d.number, d.delivery_date AS "deliveryDate",
-  d.container_type AS "containerType", d.system_date AS "systemDate", d.posting_date AS "postingDate"`;
+  d.container_type AS "containerType", d.system_date AS "systemDate", d.posting_date AS "postingDate",
+  ${declaredSelect}`;
+
+type DeliveryRow = Omit<Delivery, 'declared'> & DeclaredColumns;
 
 export async function listDeliveries(
   tenant: Tenant,
   filter: Filter & { callOffId?: string } = {}
 ): Promise<Delivery[]> {
-  return tenant.db.query<Delivery>(
+  const rows = await tenant.db.query<DeliveryRow>(
     `SELECT ${deliverySelect} FROM deliveries d
        JOIN contracts c ON c.id = d.contract_id JOIN call_offs o ON o.id = d.call_off_id
       WHERE d.organisation_id = $1 AND ($2::text IS NULL OR d.contract_id = $2)
@@ -100,15 +112,17 @@ export async function listDeliveries(
       filter.callOffId ?? null,
     ]
   );
+  return rows.map(withDeclared);
 }
 
 export async function getDelivery(tenant: Tenant, id: string): Promise<Delivery | null> {
-  return tenant.db.first<Delivery>(
+  const row = await tenant.db.first<DeliveryRow>(
     `SELECT ${deliverySelect} FROM deliveries d
        JOIN contracts c ON c.id = d.contract_id JOIN call_offs o ON o.id = d.call_off_id
       WHERE d.organisation_id = $1 AND d.id = $2`,
     [tenant.organisationId, id]
   );
+  return row ? withDeclared(row) : null;
 }
 
 function assayStatusOf(codes: string[]): AssayStatus {
@@ -281,7 +295,11 @@ export async function createCallOff(
   return id;
 }
 
-/** Create a delivery under a call-off (and so under its contract). Returns its id. */
+/**
+ * Create a delivery under a call-off (and so under its contract). Returns its id. With declared figures
+ * (weight, moisture, assays) they are stored in the same batch and, while the delivery has no lots, its
+ * declared contained metal counts in the contract's exposure (the hedging lines are synced). No lot is made.
+ */
 export async function createDelivery(
   tenant: Tenant,
   rawInput: unknown,
@@ -292,6 +310,19 @@ export async function createDelivery(
   if (!callOff) throw new DeliveryInputError('callOffId', 'Choose one of your call-offs');
   await openContract(tenant, callOff.contractId, 'callOffId');
   const id = newId('dlv');
+  const declares = declaresAnything(input);
+  const declared = declares
+    ? [
+        ...(await declaredStatements(
+          tenant,
+          { id, contractId: callOff.contractId },
+          input,
+          postingDate,
+          await getUnitSettings(tenant)
+        )),
+        declaredAudit(tenant, id, input, null),
+      ]
+    : [];
   await tenant.db.batch([
     sql(
       `INSERT INTO deliveries (id, organisation_id, contract_id, call_off_id, number, delivery_date,
@@ -316,8 +347,47 @@ export async function createDelivery(
       objectId: id,
       details: { callOffId: callOff.id },
     }),
+    ...declared,
   ]);
+  if (declares) await hedgeContract(tenant, callOff.contractId);
   return id;
+}
+
+/**
+ * Replace what a delivery is declared with (weight, unit, source, H2O %, provisional assays and their
+ * quality stage); a field left out becomes unknown (null). The contract's hedging lines are synced again:
+ * a delivery without lots counts with its declared contained metal, once it has lots they replace it.
+ */
+export async function updateDeliveryDeclared(
+  tenant: Tenant,
+  deliveryId: string,
+  rawInput: unknown,
+  postingDate: string
+): Promise<void> {
+  const input = declaredInput.parse(rawInput);
+  const delivery = await getDelivery(tenant, deliveryId);
+  if (!delivery) throw new DeliveryInputError('deliveryId', 'Choose one of your deliveries');
+  await openContract(tenant, delivery.contractId, 'deliveryId');
+  await tenant.db.batch([
+    ...(await declaredStatements(
+      tenant,
+      delivery,
+      input,
+      postingDate,
+      await getUnitSettings(tenant)
+    )),
+    declaredAudit(tenant, delivery.id, input, delivery.declared),
+  ]);
+  await hedgeContract(tenant, delivery.contractId);
+}
+
+/** A delivery with what its lots add up to and, once it has lots, declared vs the lots (outturn). */
+export async function getDeliveryOutturn(
+  tenant: Tenant,
+  delivery: Delivery
+): Promise<{ totals: Totals; outturn: OutturnRow[] | null }> {
+  const totals = await getDeliveryTotals(tenant, delivery.id);
+  return { totals, outturn: outturn(delivery.declared, totals) };
 }
 
 /** The kg figures of a lot as the server stores them: exact decimals, rounded once at the end. */

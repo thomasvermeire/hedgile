@@ -2,6 +2,7 @@
 import type { CallOff, Delivery, Lot } from './deliveries';
 import type { ContractWithItems } from './route';
 import type { StorageLocationOption } from '../master-data/plants';
+import { NO_DECLARED_FIGURES } from './declared';
 
 export const locations: StorageLocationOption[] = [
   { id: 'sloc_1', label: 'ANT / WH2 · Antwerp WH2', plantId: 'p1', companyId: 'c1' },
@@ -21,6 +22,7 @@ export function delivery(overrides: Partial<Delivery> = {}): Delivery {
     containerType: null,
     systemDate: '2026-12-08T09:00:00Z',
     postingDate: '2026-12-08',
+    declared: NO_DECLARED_FIGURES,
     ...overrides,
   };
 }

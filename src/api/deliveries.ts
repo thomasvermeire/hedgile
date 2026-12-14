@@ -4,8 +4,9 @@ import { directionSchema } from '../contracts/contracts.js';
 import {
   createDelivery,
   getDelivery,
-  getDeliveryTotals,
+  getDeliveryOutturn,
   listDeliveries,
+  updateDeliveryDeclared,
 } from '../deliveries/deliveries.server.js';
 import { guardedWrite, postingDateOf, readBody } from '../deliveries/api-support.js';
 import { notFound } from '../server/http.js';
@@ -31,11 +32,21 @@ api.get('/', async (c) => {
   });
 });
 
-/** A delivery with what its lots add up to. */
+/** A delivery with what its lots add up to and, once it has lots, declared vs lots (outturn). */
 api.get('/:id', async (c) => {
   const delivery = await getDelivery(c.var.tenant, c.req.param('id'));
   if (!delivery) throw notFound();
-  return c.json({ ...delivery, totals: await getDeliveryTotals(c.var.tenant, delivery.id) });
+  return c.json({ ...delivery, ...(await getDeliveryOutturn(c.var.tenant, delivery)) });
+});
+
+/** Replace the declared figures of a delivery (weight, unit, source, H2O %, assays, stage). */
+api.put('/:id/declared', async (c) => {
+  const body = await readBody(c);
+  const postingDate = await postingDateOf(c.var.tenant, body);
+  await guardedWrite(() =>
+    updateDeliveryDeclared(c.var.tenant, c.req.param('id'), body, postingDate)
+  );
+  return c.json({ id: c.req.param('id') });
 });
 
 api.post('/', async (c) => {

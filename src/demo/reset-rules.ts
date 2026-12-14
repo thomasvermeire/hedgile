@@ -45,6 +45,8 @@ export const resetRules: readonly ResetRule[] = [
   emptied('pricing_lines'),
   // Quality, invoices and the delivery chain
   emptied('certificates'),
+  emptied('delivery_analysis_elements'),
+  emptied('delivery_analyses'),
   emptied('analysis_elements'),
   emptied('analyses'),
   emptied('inspection_lots'),

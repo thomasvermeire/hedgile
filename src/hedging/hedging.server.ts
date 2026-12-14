@@ -275,24 +275,66 @@ interface Part {
   deliveryId?: string;
 }
 
-/** The quantity per lot, and what no lot holds (yet) without a lot: lines are kept per lot. */
+/**
+ * The quantity per lot, per delivery that only has declared figures (no lot id), and what neither holds
+ * (yet) without a lot: lines are kept per lot.
+ */
 function partsOf(input: ParsedPricingInput): Part[] {
   const total = amount(input.quantityKgMetal);
-  if (!input.lots?.length) {
+  const lots = input.lots ?? [];
+  const declared = input.declared ?? [];
+  if (lots.length === 0 && declared.length === 0) {
     return [{ lotId: null, quantityKg: toDecimalString(total, 5) }];
   }
-  const parts: Part[] = input.lots.map((l) => ({
+  const parts: Part[] = [
+    ...lots.map((l) => ({ ...l, lotId: l.lotId as string | null })),
+    ...declared.map((d) => ({ ...d, lotId: null })),
+  ].map((l) => ({
     lotId: l.lotId,
     quantityKg: toDecimalString(amount(l.quantityKgMetal), 5),
     ...(l.eventDate ? { eventDate: l.eventDate } : {}),
     ...(l.eventDate && l.eventEstimated ? { eventEstimated: true } : {}),
     ...(l.deliveryId ? { deliveryId: l.deliveryId } : {}),
   }));
-  const inLots = input.lots.reduce((sum, l) => add(sum, amount(l.quantityKgMetal)), amount('0'));
+  const inLots = [...lots, ...declared].reduce(
+    (sum, l) => add(sum, amount(l.quantityKgMetal)),
+    amount('0')
+  );
   const rest = sub(total, inLots);
   if (rest.num < 0n) throw new PricingInputError('The lots hold more metal than the pricing line');
   if (rest.num > 0n) parts.push({ lotId: null, quantityKg: toDecimalString(rest, 5) });
   return parts;
+}
+
+/**
+ * Parts without a lot (the declared deliveries and the rest) that count from the same event date with
+ * the same estimate flag become one part: their lines would otherwise sit side by side on the same quote
+ * days with no lot to tell them apart. Without declared deliveries there is at most one such part, so
+ * nothing changes for contracts without them.
+ */
+function mergeUnlotted(parts: Part[], dateOf: (p: Part) => string): Part[] {
+  const out: Part[] = [];
+  const byKey = new Map<string, number>();
+  for (const part of parts) {
+    if (part.lotId !== null) {
+      out.push(part);
+      continue;
+    }
+    const key = `${dateOf(part)}|${part.eventDate === undefined ? 'contract' : 'own'}|${part.eventEstimated === true}`;
+    const at = byKey.get(key);
+    if (at === undefined) {
+      byKey.set(key, out.length);
+      out.push(part);
+      continue;
+    }
+    const prev = out[at] as Part;
+    const { deliveryId: _drop, ...rest } = prev;
+    out[at] = {
+      ...(prev.deliveryId && prev.deliveryId === part.deliveryId ? prev : rest),
+      quantityKg: toDecimalString(add(amount(prev.quantityKg), amount(part.quantityKg)), 5),
+    };
+  }
+  return out;
 }
 
 export interface PlannedLine extends PlannedHedgingLine {
@@ -506,7 +548,10 @@ async function planFinalQp(
 ): Promise<Plan> {
   const resolved = new Map<string, { qp: ResolvedQp; days: string[]; raw: QuotePrice[] }>();
   const parts: PlannedPart[] = [];
-  for (const part of partsOf(input)) {
+  for (const part of mergeUnlotted(
+    partsOf(input),
+    (p) => p.eventDate ?? terms.params.eventDate ?? input.eventDate
+  )) {
     const eventDate = part.eventDate ?? terms.params.eventDate ?? input.eventDate;
     let r = resolved.get(eventDate);
     if (!r) {
@@ -546,7 +591,10 @@ async function planFinalQp(
     }))
   );
   const estimated = parts.some((p) => p.estimated);
-  const main = parts.find((p) => p.part.lotId === null) ?? (parts[0] as PlannedPart);
+  const main =
+    parts.find((p) => p.part.lotId === null && !p.part.deliveryId) ??
+    parts.find((p) => p.part.lotId === null) ??
+    (parts[0] as PlannedPart);
   const qpStart = parts.map((p) => p.qp.start).sort()[0] as string;
   const qpEnd = parts
     .map((p) => p.qp.end)
@@ -787,6 +835,9 @@ async function planFinalQp(
           { name: 'quote days', value: line.dayCount },
           { name: 'quote day', value: `${line.quoteDay} (${line.ordinal} of ${line.dayCount})` },
           ...(line.lotId ? [{ name: 'lot', value: line.lotId }] : []),
+          ...(!line.lotId && line.part.part.deliveryId
+            ? [{ name: 'delivery (declared, no lots yet)', value: line.part.part.deliveryId }]
+            : []),
         ],
       })
     );

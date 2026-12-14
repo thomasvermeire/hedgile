@@ -204,7 +204,7 @@ export const createDeliveryTool = organisationTool({
   name: 'create_delivery',
   title: 'Register a delivery',
   description:
-    'Register a delivery (goods receipt) under a call-off. delivery: { callOffId, deliveryDate, containerType?, postingDate? }.',
+    'Register a delivery (goods receipt) under a call-off, optionally with what it is declared with before its lots exist (no lot is created). delivery: { callOffId, deliveryDate, containerType?, postingDate?, declaredQuantity? (decimal string, wet weight), declaredUnit?: "kg"|"lb"|"mt" (required with a weight), declaredSource?: "seller_declaration"|"bill_of_lading"|"draft_survey"|"provisional_invoice", declaredH2oPct?, declaredAssays?: [{ element: "Ni", percentage (of the dry weight) }], declaredStageId? (quality stage of the declared assays, default PA) }. Leave out what is not known: it stays null, never 0. While the delivery has no lots its declared contained metal counts in exposure and hedging; its lots replace it.',
   readOnly: false,
   input: z.object({ delivery: body('The delivery, as described above.') }),
   run: async (ctx, input) => {

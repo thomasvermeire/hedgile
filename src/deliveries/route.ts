@@ -2,7 +2,10 @@ import { data, redirect, type ActionFunctionArgs, type LoaderFunctionArgs } from
 import type { ContractItem, ContractSummary, Direction } from '../contracts/contracts';
 import type { StorageLocationOption } from '../master-data/plants';
 import { api } from '../web/api';
-import type { CallOff, Delivery, Lot } from './deliveries';
+import type { CallOff, Delivery, Lot, Totals } from './deliveries';
+import type { OutturnRow } from './declared';
+import { declaredBody } from './DeclaredSection';
+import type { QualityStage } from '../quality/stages';
 import type { ActiveQuality } from '../quality/analysis';
 import { deliveryRows } from './list-view';
 import { lotsUrl, sideSlug } from './urls';
@@ -53,11 +56,43 @@ export async function deliveriesLoader({ params }: LoaderFunctionArgs) {
   return { direction, deliveries: deliveryRows(deliveries, lots, contracts) };
 }
 
-/** The new delivery page: the call-offs to deliver against. */
+/** The new delivery page: the call-offs to deliver against and the stages of the declared assays. */
 export async function deliveryFormLoader({ params }: LoaderFunctionArgs) {
   const direction = sideOf(params);
-  const { callOffs } = await api.get<{ callOffs: CallOff[] }>(`/call-offs?direction=${direction}`);
-  return { direction, callOffs };
+  const [{ callOffs }, { stages }] = await Promise.all([
+    api.get<{ callOffs: CallOff[] }>(`/call-offs?direction=${direction}`),
+    api.get<{ stages: QualityStage[] }>('/quality-stages'),
+  ]);
+  return { direction, callOffs, stages };
+}
+
+/** One delivery: its declared figures, what its lots add up to and the outturn. */
+export async function deliveryRecordLoader({ params }: LoaderFunctionArgs) {
+  const direction = sideOf(params);
+  const [delivery, { stages }] = await Promise.all([
+    api.get<Delivery & { totals: Totals; outturn: OutturnRow[] | null }>(
+      `/deliveries/${encodeURIComponent(params.deliveryId ?? '')}`
+    ),
+    api.get<{ stages: QualityStage[] }>('/quality-stages'),
+  ]);
+  if (delivery.direction !== direction) throw data('Not found', { status: 404 });
+  const { totals, outturn, ...rest } = delivery;
+  return { direction, delivery: rest, totals, outturn, stages };
+}
+
+/** Saves the declared figures of one delivery and stays on its page. */
+export async function deliveryRecordAction({ request, params }: ActionFunctionArgs) {
+  sideOf(params);
+  const form = await request.formData();
+  const result = await api.put(
+    `/deliveries/${encodeURIComponent(params.deliveryId ?? '')}/declared`,
+    {
+      ...declaredBody(form),
+      postingDate: text(form, 'postingDate'),
+    }
+  );
+  if (!result.ok) return { errors: result.errors };
+  return redirect(new URL(request.url).pathname);
 }
 
 export async function lotsLoader({ params }: LoaderFunctionArgs) {
@@ -142,6 +177,7 @@ export async function deliveriesAction({ request, params }: ActionFunctionArgs) 
     deliveryDate: text(form, 'deliveryDate'),
     containerType: text(form, 'containerType'),
     postingDate: text(form, 'postingDate'),
+    ...declaredBody(form),
   });
   if (!result.ok) return { errors: result.errors };
   return redirect(listUrlOf(request));
