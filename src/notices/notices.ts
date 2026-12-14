@@ -44,12 +44,18 @@ export function decodeNotices(value: string | null | undefined): Notice[] {
   }
 }
 
-/** Known technical failures, worded for the person who acted. The first match wins. */
-const KNOWN_CAUSES: ReadonlyArray<{ test: RegExp; cause: string }> = [
+/**
+ * Known technical failures, worded for the person who acted. The first match wins. `nothingSaved` is the
+ * wording for an action that is all or nothing (confirming a contract draft): it failed as a whole.
+ */
+const KNOWN_CAUSES: ReadonlyArray<{ test: RegExp; cause: string; nothingSaved?: string }> = [
   {
     test: /too many subrequests/i,
+    // Not "save again": the steps before the limit may already be saved, and saving again could repeat them.
     cause:
-      'Hedgile made more database calls in this one action than Cloudflare allows per request (50 on the free Workers plan), so the rest was not done. Save again; if it keeps happening, the Workers plan limit must be raised or the action made lighter.',
+      'Hedgile made more database calls in this one action than Cloudflare allows per request (50 on the free Workers plan), so it stopped before the end. Part of it may already be saved: open the record and check it before you try again. If it keeps happening, the Workers plan limit must be raised or the action made lighter.',
+    nothingSaved:
+      'Hedgile made more database calls in this one action than Cloudflare allows per request (50 on the free Workers plan), so it stopped. Nothing was saved: the draft is still open, so you can confirm it again. If it keeps happening, the Workers plan limit must be raised or the action made lighter.',
   },
   {
     test: /error connecting to database|fetch failed|connection (refused|terminated|timed out)|ECONNRESET|ETIMEDOUT/i,
@@ -61,9 +67,15 @@ const KNOWN_CAUSES: ReadonlyArray<{ test: RegExp; cause: string }> = [
   },
 ];
 
-/** The cause of an error message in plain words: a known technical failure explained, else the message itself. */
-export function explainCause(message: string): string {
-  return KNOWN_CAUSES.find((k) => k.test.test(message))?.cause ?? message;
+/**
+ * The cause of an error message in plain words: a known technical failure explained, else the message itself.
+ * `nothingSaved`: the action is all or nothing and was not saved (a contract draft confirm), so the words
+ * say that, and that it can be done again, where the general wording warns that part may be saved.
+ */
+export function explainCause(message: string, options: { nothingSaved?: boolean } = {}): string {
+  const known = KNOWN_CAUSES.find((k) => k.test.test(message));
+  if (!known) return message;
+  return (options.nothingSaved ? known.nothingSaved : undefined) ?? known.cause;
 }
 
 /** True when the message is one of the known technical failures (not a business rule). */

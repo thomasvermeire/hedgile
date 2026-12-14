@@ -56,6 +56,16 @@ async function typicalAnalysis(tenant: Tenant, materialId: string): Promise<Anal
   );
 }
 
+/** True when the material is this organisation's (one read; `getMaterial` reads its details too). */
+export async function materialExists(tenant: Tenant, id: string): Promise<boolean> {
+  return (
+    (await tenant.db.first(`SELECT 1 FROM materials WHERE organisation_id = $1 AND id = $2`, [
+      tenant.organisationId,
+      id,
+    ])) !== null
+  );
+}
+
 export async function getMaterial(tenant: Tenant, id: string): Promise<MaterialDetail | null> {
   const row = await tenant.db.first<DetailRow>(
     `SELECT id, code, name, metal, internal_number AS "internalNumber",

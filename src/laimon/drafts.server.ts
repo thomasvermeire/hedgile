@@ -1,5 +1,5 @@
 import { auditStatement } from '../db/audit.js';
-import { sql } from '../db/client.js';
+import { sql, type Statement } from '../db/client.js';
 import { newId } from '../db/ids.js';
 import { createCompany, type CompanyInput } from '../master-data/companies.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
@@ -777,7 +777,18 @@ export async function finishDraft(
   created: { objectType: string; objectId: string }[],
   details: Record<string, unknown>
 ): Promise<void> {
-  await tenant.db.batch([
+  await tenant.db.batch(finishDraftStatements(tenant, draft, attachTo, created, details));
+}
+
+/** The writes of `finishDraft`, for a caller that adds them to its own atomic batch. */
+export function finishDraftStatements(
+  tenant: Tenant,
+  draft: ClaimedDraft,
+  attachTo: { objectType: string; objectId: string },
+  created: { objectType: string; objectId: string }[],
+  details: Record<string, unknown>
+): Statement[] {
+  return [
     sql(
       `INSERT INTO attachments (id, organisation_id, object_type, object_id, r2_key, filename, content_type, size, uploaded_by)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
@@ -805,5 +816,27 @@ export async function finishDraft(
       objectId: attachTo.objectId,
       details: { source: 'laimon', draftId: draft.id, kind: draft.kind, created, ...details },
     }),
-  ]);
+  ];
+}
+
+/**
+ * The claim of a draft as the FIRST statement of the batch that writes what it confirms: the draft becomes
+ * `confirmed` and points at the object, or, when it is no longer open (a second confirmation got there first,
+ * it was discarded, or it is already linked), the statement fails (division by zero) and the whole batch
+ * is rolled back. Open means status `draft`, or `confirmed` without an object: a draft the confirm before
+ * bug 6b1f1132 left half saved.
+ */
+export function claimDraftStatement(tenant: Tenant, draftId: string, objectId: string): Statement {
+  return sql(
+    `WITH claimed AS (
+       UPDATE extraction_drafts SET status = 'confirmed', confirmed_at = now_iso(), object_id = $3
+        WHERE organisation_id = $1 AND id = $2
+          AND (status = 'draft' OR (status = 'confirmed' AND object_id IS NULL))
+        RETURNING id
+     )
+     SELECT 1 / (SELECT COUNT(*)::int FROM claimed) AS claimed`,
+    tenant.organisationId,
+    draftId,
+    objectId
+  );
 }

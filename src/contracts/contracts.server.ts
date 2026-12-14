@@ -4,8 +4,11 @@ import { FieldInputError } from './input-error.js';
 import { auditStatement } from '../db/audit.js';
 import { sql, type Statement } from '../db/client.js';
 import { newId } from '../db/ids.js';
-import { getReference } from '../master-data/references.server.js';
-import { defaultQualityFromTypicalAnalysis, getMaterial } from '../master-data/materials.server.js';
+import { getReference, type MetalReferenceRow } from '../master-data/references.server.js';
+import {
+  defaultQualityFromTypicalAnalysis,
+  materialExists,
+} from '../master-data/materials.server.js';
 import { syncAutomaticCallOffs } from '../deliveries/auto-call-off.server.js';
 import { hedgeContract } from '../hedging/contract-sync.server.js';
 import { PROVISIONAL_QP } from '../hedging/input.js';
@@ -278,7 +281,7 @@ export async function listPenalties(tenant: Tenant, contractId: string): Promise
   );
 }
 
-interface ResolvedCondition {
+export interface ResolvedCondition {
   conditionId: string;
   lineId: string;
   kind: PricingKind;
@@ -293,17 +296,26 @@ interface ResolvedCondition {
   quantity: string;
   unit: string;
   quantityFromItem: boolean;
+  /** The reference's name and market (publisher), for the hedging engine. */
+  referenceName: string;
+  market: string;
   /** No condition row: the default provisional pricing line of a metal that has no provisional condition. */
   implicit?: true;
 }
 
-interface ResolvedItem {
+export interface ResolvedItem {
   itemId: string;
   existing: boolean;
   lineNo: number;
   input: ParsedContractInput['items'][number];
   quality: QualityLine[];
   conditions: ResolvedCondition[];
+}
+
+/** What the caller already read (and checked against this organisation), so it is not read again. */
+export interface KnownReads {
+  partner?: { id: string; role: string };
+  references?: ReadonlyMap<string, MetalReferenceRow>;
 }
 
 /**
@@ -314,14 +326,19 @@ interface ResolvedItem {
 async function resolve(
   tenant: Tenant,
   input: ParsedContractInput,
-  existing: { items: Map<number, string>; lines: Map<string, string> }
+  existing: { items: Map<number, string>; lines: Map<string, string> },
+  known: KnownReads = {}
 ): Promise<ResolvedItem[]> {
   const eventDates = {
     deliveryDate: input.deliveryDate,
     holdingTitleDate: input.holdingTitleDate,
   };
-  if (!(await pickPartner(tenant, input.partnerId, partnerRoleOf[input.direction]))) {
-    const role = partnerRoleOf[input.direction];
+  const role = partnerRoleOf[input.direction];
+  const partnerOk =
+    known.partner?.id === input.partnerId
+      ? known.partner.role === role
+      : Boolean(await pickPartner(tenant, input.partnerId, role));
+  if (!partnerOk) {
     throw new ContractInputError('partnerId', `Choose one of your ${role}s`);
   }
   const resolved: ResolvedItem[] = [];
@@ -330,14 +347,15 @@ async function resolve(
   const referenceOf = (id: string) => {
     let r = references.get(id);
     if (!r) {
-      r = getReference(tenant, id);
+      const read = known.references?.get(id);
+      r = read ? Promise.resolve(read) : getReference(tenant, id);
       references.set(id, r);
     }
     return r;
   };
   for (const [index, item] of input.items.entries()) {
     const path = `items.${index}`;
-    if (!(await getMaterial(tenant, item.materialId))) {
+    if (!(await materialExists(tenant, item.materialId))) {
       throw new ContractInputError(`${path}.materialId`, 'Choose one of your materials');
     }
     let quality: QualityLine[];
@@ -385,6 +403,8 @@ async function resolve(
         qpEvent,
         metalReferenceId: reference.id,
         metal: reference.metal,
+        referenceName: reference.name,
+        market: reference.source,
         payablePct: condition.payablePct,
         qpRule: condition.qpRule,
         qpN: condition.qpRule === 'first_n_business_days' ? (condition.qpN ?? null) : null,
@@ -883,11 +903,48 @@ export async function createContract(
   rawInput: unknown,
   postingDate: string
 ): Promise<string> {
+  const { id, input, statements } = await planContractCreation(tenant, rawInput, postingDate);
+  await tenant.db.batch(statements);
+  await hedgeContract(tenant, id);
+  await syncAutomaticCallOffs(tenant, id, input.contractType);
+  await snapshotAfter(tenant, id, {
+    event: 'contracting',
+    objectType: 'contract',
+    objectId: id,
+    eventDate: postingDate,
+  });
+  return id;
+}
+
+/** A contract planned by `planContractCreation`: its id, input, resolved items and the writes. */
+export interface PlannedContract {
+  id: string;
+  input: ParsedContractInput;
+  items: ResolvedItem[];
+  statements: Statement[];
+}
+
+/**
+ * What `createContract` writes, without writing it: the contract, items, quality, charges, conditions and
+ * pricing lines with their audit and provenance rows, for a caller that adds more writes to the same
+ * atomic batch (a draft confirmed). `number` sets the contract number (PC000007) instead of the next one
+ * worked out by the insert; a number already taken makes the batch fail. Throws ContractInputError.
+ */
+export async function planContractCreation(
+  tenant: Tenant,
+  rawInput: unknown,
+  postingDate: string,
+  options: { number?: string; known?: KnownReads } = {}
+): Promise<PlannedContract> {
   const input = contractInput.parse(rawInput);
-  const items = await resolve(tenant, input, { items: new Map(), lines: new Map() });
+  const items = await resolve(tenant, input, { items: new Map(), lines: new Map() }, options.known);
   const id = newId('con');
-  const prefix = numberPrefix[input.direction];
-  await tenant.db.batch([
+  const prefix = options.number ?? numberPrefix[input.direction];
+  // An aggregate either way, so the INSERT ... SELECT makes exactly one row.
+  const numberSql = options.number
+    ? 'COALESCE(MAX($4::text), $4::text)'
+    : "$4 || lpad((COALESCE(MAX(substr(number, 3)::int), 0) + 1)::text, 6, '0')";
+  const statements: Statement[] = [
     sql(
       `INSERT INTO contracts (id, organisation_id, direction, number, partner_id, start_date, end_date, currency,
                               provisional_pct, fixed_costs, freight_reimbursement, posting_date, created_by,
@@ -895,7 +952,7 @@ export async function createContract(
                               our_reference, expected_delivery_month, expected_shipment_month,
                               payment_days_provisional, payment_days_final, freight_reimbursement_cap,
                               holding_title_date, incoterm, incoterm_place, incoterm_version, contract_type)
-       SELECT $1, $2, $3, $4 || lpad((COALESCE(MAX(substr(number, 3)::int), 0) + 1)::text, 6, '0'),
+       SELECT $1, $2, $3, ${numberSql},
               $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NULLIF($16::text, ''), NULLIF($17::text, ''),
               NULLIF($18::text, ''), $19, $20, $21, $22, $23, $24, $25, $26, $27, $28
          FROM contracts WHERE organisation_id = $2 AND direction = $3`,
@@ -949,16 +1006,8 @@ export async function createContract(
       },
     }),
     ...penaltiesChangeAudit(tenant, id, [], penaltiesAudit(input)),
-  ]);
-  await hedgeContract(tenant, id);
-  await syncAutomaticCallOffs(tenant, id, input.contractType);
-  await snapshotAfter(tenant, id, {
-    event: 'contracting',
-    objectType: 'contract',
-    objectId: id,
-    eventDate: postingDate,
-  });
-  return id;
+  ];
+  return { id, input, items, statements };
 }
 
 /**
