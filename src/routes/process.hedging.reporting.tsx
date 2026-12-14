@@ -1,5 +1,6 @@
 import { useLoaderData, type LoaderFunctionArgs } from 'react-router';
 import { MetalReportPage } from '../valuation/MetalReportPage';
+import type { ContractValue } from '../valuation/penalties';
 import type { MetalReport } from '../valuation/report';
 import type { ValuationRun } from '../valuation/runs';
 import { api } from '../web/api';
@@ -12,9 +13,11 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const wanted = new URL(request.url).searchParams.get('run');
   const run = done.find((r) => r.id === wanted) ?? done[0];
   if (!run) return { runs: done, selected: null };
-  const body = await api.get<{ run: ValuationRun; reports: MetalReport[] }>(
-    `/valuation-runs/${encodeURIComponent(run.id)}/report`
-  );
+  const body = await api.get<{
+    run: ValuationRun;
+    reports: MetalReport[];
+    contractValues?: ContractValue[];
+  }>(`/valuation-runs/${encodeURIComponent(run.id)}/report`);
   return { runs: done, selected: body };
 }
 

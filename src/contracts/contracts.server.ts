@@ -14,6 +14,7 @@ import { hedgeContract } from '../hedging/contract-sync.server.js';
 import { PROVISIONAL_QP } from '../hedging/input.js';
 import { addMonths } from '../hedging/qp.js';
 import { snapshotAfter } from '../snapshots/snapshots.server.js';
+import { penaltiesAfter } from './penalty-engine.server.js';
 import { pickPartner } from '../partners/partners.server.js';
 import { provenanceStatement } from '../provenance/provenance.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
@@ -1100,6 +1101,10 @@ export async function updateContract(
   ]);
   await hedgeContract(tenant, id);
   await syncAutomaticCallOffs(tenant, id, input.contractType);
+  // The schedule may have changed: recalculate and audit (no call for a contract that never had one).
+  if (penaltiesBefore.length > 0 || input.penalties.length > 0) {
+    await penaltiesAfter(tenant, id, 'contract saved', { scheduled: true });
+  }
   return true;
 }
 

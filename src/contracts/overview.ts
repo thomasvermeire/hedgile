@@ -1,6 +1,7 @@
 /** The contract overview as the browser needs it (data access: overview.server.ts). */
 import { otherConditionField } from './other-conditions';
 import { penaltyField } from './penalties';
+import type { ContractPenalties } from './penalty-engine';
 import type { CallOff, Delivery, Lot, Totals } from '../deliveries/deliveries.js';
 import type { Invoice } from '../invoices/invoices.js';
 import type { ActiveQuality, Analysis, Certificate, InspectionLot } from '../quality/analysis.js';
@@ -52,6 +53,11 @@ export interface ContractOverview {
   changes: ContractChange[];
   /** Documents on the contract and on its deliveries, analyses and invoices. */
   documents: DocumentInfo[];
+  /**
+   * Impurity penalties per lot (and per delivery without lots), provisional and final side by side
+   * (`penalty-engine.ts`); null when the contract has no penalty schedule. Optional for older fixtures.
+   */
+  penalties?: ContractPenalties | null;
 }
 
 /** One figure on the overview and where its provenance is recorded. */

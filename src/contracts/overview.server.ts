@@ -21,6 +21,7 @@ import { listContractChanges } from './changes.server.js';
 import { listDocuments } from './documents.server.js';
 import type { DocumentInfo } from './documents.js';
 import type { ContractOverview } from './overview.js';
+import { contractPenalties, penaltySourcesOf } from './penalty-engine.js';
 
 /**
  * Everything about one contract in one read: header, items, call-offs, deliveries and lots with
@@ -101,5 +102,10 @@ export async function getContractOverview(
     hedgingLines: hedging.lines,
     changes,
     documents,
+    // worked out from what is loaded above: no extra database call
+    penalties: contractPenalties(
+      contract,
+      penaltySourcesOf({ contract, callOffs, deliveries, lots, analyses })
+    ),
   };
 }

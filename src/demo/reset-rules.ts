@@ -36,6 +36,7 @@ export const resetRules: readonly ResetRule[] = [
   emptied('extraction_drafts'),
   emptied('strategic_build_lots'),
   emptied('strategic_builds'),
+  emptied('valuation_run_penalties'),
   emptied('valuation_run_lines'),
   emptied('valuation_run_metals'),
   emptied('valuation_runs'),

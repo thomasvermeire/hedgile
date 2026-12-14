@@ -83,7 +83,11 @@ export interface SnapshotInputs {
   nwwKg: string;
   /** Moisture in % of NWW (quality). */
   h2oPct: string;
-  /** Penalties in the contract currency (quality); Hedgile has no penalty rules yet, so 0. */
+  /**
+   * Impurity penalties in the contract currency (quality): the applied amount of the penalty engine
+   * (final where a final analysis exists, else provisional), 0 for a contract without a schedule and for
+   * invoice events (an invoice carries no penalties yet).
+   */
   penalties: string;
   metals: MetalInput[];
   /** Charges per WMT, fixed costs and freight (pricing conditions). */

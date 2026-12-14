@@ -27,6 +27,7 @@ import { qpRuleText } from './contracts';
 import type { ContractOverview } from './overview';
 import { formatDate } from '../ui/format';
 import { describeHedgingChange } from './changes';
+import { PenaltyResults } from './PenaltyResults';
 
 /**
  * The tabs only a saved contract has (Deliveries and lots, Quality, Invoices, Pricing lines,
@@ -308,6 +309,11 @@ export function QualityTab({ o, checks }: { o: ContractOverview; checks: ChecksS
       <ReviewCard title="Analyses against the contract quality" wide>
         <WithChecks state={checks}>{(c) => <SpecCheck check={c.spec} />}</WithChecks>
       </ReviewCard>
+      {o.penalties ? (
+        <ReviewCard title="Impurity penalties: provisional and final" wide>
+          <PenaltyResults penalties={o.penalties} />
+        </ReviewCard>
+      ) : null}
       <ReviewCard title="Active quality per lot" wide>
         <ul className="rv-list">
           {o.activeQuality.map(({ lotId, quality }) => (

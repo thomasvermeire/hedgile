@@ -14,7 +14,8 @@ import {
   type ReportRow,
 } from './report.js';
 import { strategicReportInputs } from '../strategic/report-inputs.server.js';
-import { getRun, getRunLines, getRunMetals } from './runs.server.js';
+import { getRun, getRunLines, getRunMetals, getRunPenalties } from './runs.server.js';
+import { contractValues, type ContractValue } from './penalties.js';
 import { hedgingUrl } from '../hedging/views.js';
 import type { DrillDown, DrillEntry, DrillGroup } from './drill.js';
 import { contractUrl, lotUrl, pricingLineUrl, type ValuationRun } from './runs.js';
@@ -36,6 +37,8 @@ export class ReportRowNotFoundError extends Error {
 export interface MetalReports {
   run: ValuationRun;
   reports: MetalReport[];
+  /** Contracts with a penalty schedule, valued net of the penalties the run applied (empty when none). */
+  contractValues: ContractValue[];
 }
 
 async function requireDoneRun(tenant: Tenant, runId: string): Promise<ValuationRun | null> {
@@ -64,14 +67,15 @@ function reportOf(
 export async function getMetalReports(tenant: Tenant, runId: string): Promise<MetalReports | null> {
   const run = await requireDoneRun(tenant, runId);
   if (!run) return null;
-  const [metals, lines] = await Promise.all([
+  const [metals, lines, penalties] = await Promise.all([
     getRunMetals(tenant, runId),
     getRunLines(tenant, runId),
+    getRunPenalties(tenant, runId),
   ]);
   const reports = await Promise.all(
     metals.map(async (m) => reportOf(m, lines, await strategicReportInputs(tenant, run, m.metal)))
   );
-  return { run, reports };
+  return { run, reports, contractValues: contractValues(lines, penalties) };
 }
 
 /** The contracts, lots and hedging lines behind one row of the Metal Report. */

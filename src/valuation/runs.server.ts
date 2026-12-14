@@ -14,6 +14,7 @@
 import { auditStatement } from '../db/audit.js';
 import { sql, type Statement } from '../db/client.js';
 import { newId } from '../db/ids.js';
+import { add, amount, toDecimalString } from '../units/decimal.js';
 import { getCompany, listCompanies } from '../master-data/companies.server.js';
 import { today as todayDate } from '../posting/dates.js';
 import { provenanceStatement } from '../provenance/provenance.server.js';
@@ -30,6 +31,8 @@ import { isSupportedMethod, SUPPORTED_METHODS } from './method.js';
 import { strategicReportInputs } from '../strategic/report-inputs.server.js';
 import { buildMetalReport, type MetalReport } from './report.js';
 import { explainCause } from '../notices/notices.js';
+import { readContractPenalties } from '../contracts/penalty-engine.server.js';
+import type { RunPenalty } from './penalties.js';
 import { startRunInput, type RunScope, type StartRunInput, type ValuationRun } from './runs.js';
 
 /** A running run whose heartbeat is older than this is taken over by the next `processRun`. */
@@ -334,6 +337,83 @@ const insertLine = (tenant: Tenant, runId: string, l: RunLine): Statement =>
     l.storedStatus
   );
 
+/**
+ * The penalty each lot (and each delivery without lots) of the run's contracts carries on the run date:
+ * the final amount once a final analysis was posted by then, else the provisional one. Four reads at most,
+ * whatever the number of contracts.
+ */
+async function runPenalties(
+  tenant: Tenant,
+  runDate: string,
+  lines: readonly RunLine[]
+): Promise<RunPenalty[]> {
+  const numbers = new Map(lines.map((l) => [l.contractId, l.contractNumber]));
+  const results = await readContractPenalties(tenant, [...numbers.keys()], runDate);
+  return results.flatMap((r) =>
+    r.sources.map((s) => ({
+      contractId: r.contractId,
+      contractNumber: numbers.get(r.contractId) ?? '',
+      sourceKind: s.kind,
+      sourceId: s.id,
+      sourceNumber: s.number,
+      stage: s.applied,
+      amount: s.appliedAmount,
+      complete: s.applied === null ? true : s[s.applied].amount !== null,
+      provisionalAmount: s.provisional.amount,
+      finalAmount: s.final.amount,
+      currency: r.currency,
+    }))
+  );
+}
+
+/** The penalties a run deducted per currency, for its audit row. */
+function penaltyTotals(penalties: readonly RunPenalty[]): Record<string, string> {
+  const totals: Record<string, string> = {};
+  for (const p of penalties) {
+    totals[p.currency] = toDecimalString(
+      add(amount(totals[p.currency] ?? '0'), amount(p.amount)),
+      2
+    );
+  }
+  return totals;
+}
+
+const insertPenalty = (tenant: Tenant, runId: string, p: RunPenalty): Statement =>
+  sql(
+    `INSERT INTO valuation_run_penalties
+       (id, organisation_id, run_id, contract_id, contract_number, source_kind, source_id, source_number,
+        stage, amount, complete, provisional_amount, final_amount, currency)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+    newId('vrp'),
+    tenant.organisationId,
+    runId,
+    p.contractId,
+    p.contractNumber,
+    p.sourceKind,
+    p.sourceId,
+    p.sourceNumber,
+    p.stage,
+    p.amount,
+    p.complete,
+    p.provisionalAmount,
+    p.finalAmount,
+    p.currency
+  );
+
+/** What a run deducted for impurity penalties, per lot or delivery. */
+export async function getRunPenalties(tenant: Tenant, runId: string): Promise<RunPenalty[]> {
+  return tenant.db.query<RunPenalty>(
+    `SELECT contract_id AS "contractId", contract_number AS "contractNumber", source_kind AS "sourceKind",
+            source_id AS "sourceId", source_number AS "sourceNumber", stage, amount::text AS amount,
+            complete, provisional_amount::text AS "provisionalAmount", final_amount::text AS "finalAmount",
+            currency
+       FROM valuation_run_penalties
+      WHERE organisation_id = $1 AND run_id = $2
+      ORDER BY contract_number, source_number`,
+    [tenant.organisationId, runId]
+  );
+}
+
 /** Provenance of the closing rate a run values its not yet fixed lines at: where it comes from. */
 function closingRateProvenance(
   tenant: Tenant,
@@ -429,6 +509,11 @@ export async function processRun(
         tenant.organisationId,
         runId
       ),
+      sql(
+        'DELETE FROM valuation_run_penalties WHERE organisation_id = $1 AND run_id = $2',
+        tenant.organisationId,
+        runId
+      ),
     ]);
     const sources = await sourceLines(tenant, existing);
     const book = await priceBook(tenant, existing.runDate, [
@@ -465,6 +550,9 @@ export async function processRun(
       await options.onProgress?.({ done, total: lines.length });
     }
 
+    // Impurity penalties as of the run date (story 6b1e8e41): kept with the run like its lines.
+    const penalties = await runPenalties(tenant, existing.runDate, lines);
+
     const method = existing.valuationMethod;
     if (!isSupportedMethod(method)) {
       throw new Error(`The Metal Report does not support the valuation method ${method} yet`);
@@ -500,6 +588,7 @@ export async function processRun(
       });
       statements.push(...reportProvenance(tenant, existing, report, ofMetal.length));
     }
+    statements.push(...penalties.map((p) => insertPenalty(tenant, runId, p)));
     statements.push(
       sql(
         `UPDATE valuation_runs SET status = 'done', finished_at = $3, progress_done = $4
@@ -515,7 +604,12 @@ export async function processRun(
         action: 'valuation_run.completed',
         objectType: 'valuation_run',
         objectId: runId,
-        details: { runDate: existing.runDate, lines: lines.length, metals },
+        details: {
+          runDate: existing.runDate,
+          lines: lines.length,
+          metals,
+          ...(penalties.length > 0 ? { penalties: penaltyTotals(penalties) } : {}),
+        },
       })
     );
     await tenant.db.batch(statements);
@@ -534,6 +628,11 @@ export async function processRun(
       ),
       sql(
         'DELETE FROM valuation_run_metals WHERE organisation_id = $1 AND run_id = $2',
+        tenant.organisationId,
+        runId
+      ),
+      sql(
+        'DELETE FROM valuation_run_penalties WHERE organisation_id = $1 AND run_id = $2',
         tenant.organisationId,
         runId
       ),

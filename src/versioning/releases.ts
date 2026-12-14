@@ -20,6 +20,18 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.25',
+    date: '2026-12-14',
+    changes: [
+      {
+        type: 'story',
+        title:
+          'Penalty engine: impurity penalties per lot from the assays, provisional and final side by side, deducted from contract values and valuation runs',
+        laimonadeId: '6b1e8e41a7205b203ed7afde',
+      },
+    ],
+  },
+  {
     version: '0.3.24',
     date: '2026-12-14',
     changes: [
