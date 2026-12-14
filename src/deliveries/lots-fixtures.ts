@@ -105,6 +105,7 @@ export function lot(overrides: Partial<Lot> = {}): Lot {
     deliveryId: 'dlv_1',
     deliveryNumber: 'PC000001/01/1',
     number: 'PC000001/01/1/01',
+    rejection: null,
     nwwKg: '25420',
     h2oPct: '8.2',
     ndwKg: '23335.56',

@@ -6,6 +6,8 @@ import { getContractSummary } from '../contracts/contracts.server.js';
 import { hedgeContract } from '../hedging/contract-sync.server.js';
 import { snapshotAfter } from '../snapshots/snapshots.server.js';
 import { penaltiesAfter } from '../contracts/penalty-engine.server.js';
+import type { RejectionDecision } from '../contracts/rejection.js';
+import { rejectionDecisionJson } from '../contracts/rejection-sql.server.js';
 import { getStorageLocation } from '../master-data/plants.server.js';
 import { provenanceStatement } from '../provenance/provenance.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
@@ -174,13 +176,20 @@ function assayStatusOf(codes: string[]): AssayStatus {
   return 'awaiting';
 }
 
-type LotRow = Omit<Lot, 'elements' | 'assayStatus'>;
+type LotRow = Omit<Lot, 'elements' | 'assayStatus' | 'rejection'> & { rejection: unknown };
+
+/** The decision JSON comes back parsed or as text, depending on the driver. */
+const decisionOf = (value: unknown): RejectionDecision | null =>
+  value === null || value === undefined
+    ? null
+    : ((typeof value === 'string' ? JSON.parse(value) : value) as RejectionDecision);
 
 const lotSelect = `l.id, l.contract_id AS "contractId", c.number AS "contractNumber", c.direction,
   l.delivery_id AS "deliveryId", d.number AS "deliveryNumber", l.number, ${num('l.nww_kg', 'nwwKg')},
   ${num('l.h2o_pct', 'h2oPct')}, ${num('l.ndw_kg', 'ndwKg')}, l.ndw_overridden AS "ndwOverridden",
   l.storage_location_id AS "storageLocationId",
-  l.delivery_date AS "deliveryDate", l.system_date AS "systemDate", l.posting_date AS "postingDate"`;
+  l.delivery_date AS "deliveryDate", l.system_date AS "systemDate", l.posting_date AS "postingDate",
+  ${rejectionDecisionJson('l')} AS rejection`;
 
 async function withElements(tenant: Tenant, rows: LotRow[]): Promise<Lot[]> {
   if (rows.length === 0) return [];
@@ -198,6 +207,7 @@ async function withElements(tenant: Tenant, rows: LotRow[]): Promise<Lot[]> {
   );
   return rows.map((row) => ({
     ...row,
+    rejection: decisionOf(row.rejection),
     elements: elements
       .filter((e) => e.lotId === row.id)
       .map(({ lotId: _lotId, ...element }) => element),

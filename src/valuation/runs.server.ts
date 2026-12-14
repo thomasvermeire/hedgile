@@ -247,6 +247,10 @@ async function sourceLines(tenant: Tenant, run: ValuationRun): Promise<SourceRow
     'pl.posting_date <= $2',
     'c.posting_date <= $2',
     '(lot.id IS NULL OR (lot.posting_date <= $2 AND d.posting_date <= $2))',
+    // a lot the buyer rejected by the run date leaves the run (story 6b1e8e1a)
+    `NOT EXISTS (SELECT 1 FROM lot_rejection_decisions rj
+                  WHERE rj.organisation_id = h.organisation_id AND rj.lot_id = h.lot_id
+                    AND rj.decision = 'reject' AND rj.posting_date <= $2)`,
   ];
   const add = (condition: (n: string) => string, value: unknown) => {
     params.push(value);
@@ -349,20 +353,23 @@ async function runPenalties(
 ): Promise<RunPenalty[]> {
   const numbers = new Map(lines.map((l) => [l.contractId, l.contractNumber]));
   const results = await readContractPenalties(tenant, [...numbers.keys()], runDate);
+  // a lot rejected by the run date carries no penalty and is not listed (its lines are left out too)
   return results.flatMap((r) =>
-    r.sources.map((s) => ({
-      contractId: r.contractId,
-      contractNumber: numbers.get(r.contractId) ?? '',
-      sourceKind: s.kind,
-      sourceId: s.id,
-      sourceNumber: s.number,
-      stage: s.applied,
-      amount: s.appliedAmount,
-      complete: s.applied === null ? true : s[s.applied].amount !== null,
-      provisionalAmount: s.provisional.amount,
-      finalAmount: s.final.amount,
-      currency: r.currency,
-    }))
+    r.sources
+      .filter((s) => !s.rejected)
+      .map((s) => ({
+        contractId: r.contractId,
+        contractNumber: numbers.get(r.contractId) ?? '',
+        sourceKind: s.kind,
+        sourceId: s.id,
+        sourceNumber: s.number,
+        stage: s.applied,
+        amount: s.appliedAmount,
+        complete: s.applied === null ? true : s[s.applied].amount !== null,
+        provisionalAmount: s.provisional.amount,
+        finalAmount: s.final.amount,
+        currency: r.currency,
+      }))
   );
 }
 

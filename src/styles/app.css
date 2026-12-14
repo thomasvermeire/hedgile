@@ -5433,3 +5433,42 @@ rect.arch-source--feed {
   color: var(--muted);
   cursor: pointer;
 }
+
+/* Impurity rejection limit (story 6b1e8e1a): warning, decision and the lot's decision card */
+.rejection-warning {
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border-left: 4px solid var(--danger);
+  background: var(--backtrading-bg);
+}
+.rejection-decision {
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--brand-soft);
+}
+.rejection-card {
+  margin: 0 0 16px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.rejection-card__title {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+.rejection-card__form {
+  display: grid;
+  gap: 12px;
+  max-width: 560px;
+}
+.rejection-card__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}

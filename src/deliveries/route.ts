@@ -1,5 +1,6 @@
 import { data, redirect, type ActionFunctionArgs, type LoaderFunctionArgs } from 'react-router';
 import type { ContractItem, ContractSummary, Direction } from '../contracts/contracts';
+import type { LotPenalty as LotPenaltyView } from '../contracts/rejection';
 import type { StorageLocationOption } from '../master-data/plants';
 import { api } from '../web/api';
 import type { CallOff, Delivery, Lot, Totals } from './deliveries';
@@ -128,7 +129,12 @@ export async function lotFormLoader({ params, request }: LoaderFunctionArgs) {
   );
   const lot = params.lotId ? (lots.find((l) => l.id === params.lotId) ?? null) : null;
   if (params.lotId && !lot) throw data('Not found', { status: 404 });
-  const quality = lot ? await api.get<ActiveQuality>(`/lots/${lot.id}/active-quality`) : null;
+  const [quality, penalty] = lot
+    ? await Promise.all([
+        api.get<ActiveQuality>(`/lots/${lot.id}/active-quality`),
+        api.get<{ penalty: LotPenaltyView | null }>(`/lots/${lot.id}/penalty`),
+      ])
+    : [null, null];
   const savedId = url.searchParams.get('saved');
   return {
     direction,
@@ -139,6 +145,8 @@ export async function lotFormLoader({ params, request }: LoaderFunctionArgs) {
     contracts: contractsWithItems,
     locations: locations.options,
     quality,
+    /** The lot's impurity penalty, rejection-limit warning and decision (null without a schedule). */
+    penalty: penalty?.penalty ?? null,
     /** Save & add another: the delivery to start with, and the lot just saved. */
     deliveryId: url.searchParams.get('delivery') ?? '',
     savedNumber: lots.find((l) => l.id === savedId)?.number ?? null,
@@ -229,6 +237,20 @@ export async function lotsAction({ request, params }: ActionFunctionArgs) {
 export async function lotUpdateAction({ request, params }: ActionFunctionArgs) {
   const direction = sideOf(params);
   const form = await request.formData();
+  if (text(form, 'intent') === 'rejection-decision') {
+    // the buyer's reject / accept decision (story 6b1e8e1a): stay on the lot
+    const decided = await api.post(
+      `/lots/${encodeURIComponent(params.lotId ?? '')}/rejection-decision`,
+      {
+        decision: text(form, 'decision'),
+        extraCosts: text(form, 'extraCosts'),
+        note: text(form, 'note'),
+        postingDate: text(form, 'postingDate'),
+      }
+    );
+    if (!decided.ok) return { rejectionErrors: decided.errors };
+    return redirect(new URL(request.url).pathname);
+  }
   const result = await api.put<{ id: string }>(
     `/lots/${encodeURIComponent(params.lotId ?? '')}`,
     lotBody(form)

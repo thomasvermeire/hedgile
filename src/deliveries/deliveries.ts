@@ -10,6 +10,7 @@ import {
   type QuantityBasis,
 } from '../contracts/contracts.js';
 import { checkDeclared, declaredFields, type DeclaredFigures } from './declared.js';
+import type { RejectionDecision } from '../contracts/rejection.js';
 import { shipmentReferenceFields, type ShipmentReferences } from './references.js';
 
 const positive = decimalString.refine((v) => Number(v) > 0, { message: 'Enter a number above 0' });
@@ -176,6 +177,8 @@ export interface Lot {
   elements: LotElement[];
   /** Where the lot stands on assay: a final analysis (FA), a provisional one (PA), or none yet. */
   assayStatus: AssayStatus;
+  /** The buyer's decision on an assay above a rejection limit (reject / accept); null when none. */
+  rejection: RejectionDecision | null;
 }
 
 export type AssayStatus = 'final' | 'provisional' | 'awaiting';

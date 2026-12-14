@@ -187,7 +187,10 @@ async function contractState(
     }
   }
 
-  const lots = await listLots(tenant, { contractId: contract.id });
+  // A lot the buyer rejected (story 6b1e8e1a) is no part of the contract's value any more.
+  const allLots = await listLots(tenant, { contractId: contract.id });
+  const lots = allLots.filter((l) => l.rejection?.decision !== 'reject');
+  const rejected = allLots.length - lots.length;
   const agg: Aggregate = { nww: ZERO, ndw: ZERO, weighted: new Map() };
   const addPart = (nww: Amount, h2oPct: Amount, assay: (element: string) => Amount) => {
     const ndw = mul(nww, sub(ONE, div(h2oPct, HUNDRED)));
@@ -198,7 +201,7 @@ async function contractState(
     }
   };
   const stages = new Set<string>();
-  if (lots.length > 0) {
+  if (allLots.length > 0) {
     const active = await activeQualityStages(tenant);
     for (const lot of lots) {
       const analyses = (await listAnalyses(tenant, { lotId: lot.id })).filter((a) =>
@@ -234,7 +237,8 @@ async function contractState(
     }
   }
 
-  const deliveryDate = contract.deliveryDate ?? lots[lots.length - 1]?.deliveryDate ?? null;
+  if (stages.size === 0) stages.add('lots'); // every lot rejected
+  const deliveryDate = contract.deliveryDate ?? allLots[allLots.length - 1]?.deliveryDate ?? null;
   const metals: Omit<MetalInput, 'assayPct'>[] = [];
   const unpriced: string[] = [];
   for (const { element, payablePct, condition } of elements) {
@@ -274,7 +278,12 @@ async function contractState(
         amount: o.amount,
       })),
       sources: {
-        quantity: lots.length > 0 ? 'lots' : 'contract items',
+        quantity:
+          allLots.length === 0
+            ? 'contract items'
+            : rejected > 0
+              ? `lots (${rejected} rejected ${rejected === 1 ? 'lot' : 'lots'} left out)`
+              : 'lots',
         quality:
           stageText === 'lots'
             ? 'lots'
