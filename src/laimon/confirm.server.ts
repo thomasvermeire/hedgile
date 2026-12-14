@@ -10,7 +10,11 @@
 import { z, ZodError } from 'zod';
 import type { QpRule } from '../contracts/contracts.js';
 import { FieldInputError } from '../contracts/input-error.js';
-import { planContractCreation, type PlannedContract } from '../contracts/contracts.server.js';
+import {
+  createContract,
+  planContractCreation,
+  type PlannedContract,
+} from '../contracts/contracts.server.js';
 import {
   newContractCallOffStatements,
   syncAutomaticCallOffs,
@@ -730,4 +734,85 @@ export function confirmCertificateDraft(
       };
     }
   );
+}
+
+/**
+ * A sales contract (kind `sales_contract`): the same terms as a purchase contract draft, made with a
+ * CUSTOMER of the organisation and created with direction `sales` (numbered SC000001). On a sale our
+ * contract number is the seller's own number and their reference the buyer's purchase order.
+ */
+export function confirmSalesContractDraft(
+  tenant: Tenant,
+  draftId: string,
+  rawInput: unknown,
+  postingDate: string
+) {
+  return confirmWith(tenant, draftId, ['sales_contract'], async (draft) => {
+    const entered = body.parse(rawInput);
+    const partner =
+      typeof entered.partnerId === 'string' ? await getPartner(tenant, entered.partnerId) : null;
+    if (!partner || partner.role !== 'customer') {
+      throw new FieldInputError('partnerId', 'Choose one of your customers');
+    }
+    const customer = draft.fields.customer?.value;
+    const match = customer ? await matchPartner(tenant, 'customer', { name: customer }) : null;
+    const read = (name: string): string | null => draft.fields[name]?.value?.trim() || null;
+    const { analysis, charges, penalties, ...rest } = entered;
+    const currency = typeof rest.currency === 'string' ? rest.currency.toUpperCase() : '';
+    const items = Array.isArray(rest.items) ? rest.items : [];
+    const first = (items[0] ?? {}) as Record<string, unknown>;
+    await requireFinalLines(tenant, first.pricing);
+    const input = {
+      ...rest,
+      direction: 'sales',
+      ourReference: rest.ourReference ?? read('ourReference') ?? null,
+      externalNumber:
+        rest.externalNumber ??
+        read('theirReference') ??
+        (read('ourReference') ? null : read('contractNumber')),
+      charges: chargesToContract(charges, currency),
+      ...(Array.isArray(penalties) ? { penalties } : {}),
+      items: [
+        {
+          ...first,
+          ...(Array.isArray(analysis) && analysis.length > 0
+            ? { quality: await qualityWithLimits(tenant, first.materialId, analysis) }
+            : {}),
+        },
+        ...items.slice(1),
+      ],
+    };
+    const id = await createContract(tenant, input, postingDate);
+    return {
+      confirmed: {
+        objectType: 'contract',
+        objectId: id,
+        contractId: id,
+        created: [{ objectType: 'contract', objectId: id }],
+      },
+      details: {
+        direction: 'sales',
+        changedFields: changedFields(draft, input, {
+          ourReference: 'ourReference',
+          externalNumber: draft.fields.theirReference ? 'theirReference' : 'contractNumber',
+          startDate: 'startDate',
+          endDate: 'endDate',
+          deliveryDate: 'deliveryDate',
+          contractType: 'contractType',
+          expectedDeliveryMonth: 'expectedDeliveryMonth',
+          expectedShipmentMonth: 'expectedShipmentMonth',
+          incoterm: 'incoterm',
+          incotermPlace: 'incotermPlace',
+          provisionalPct: 'provisionalPct',
+          paymentDaysProvisional: 'paymentDaysProvisional',
+          paymentDaysFinal: 'paymentDaysFinal',
+        }),
+        partner: {
+          chosenPartnerId: partner.id,
+          matched: match?.status ?? null,
+          matchedPartnerId: match?.status === 'matched' ? match.partner.id : null,
+        },
+      },
+    };
+  });
 }

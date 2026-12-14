@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { confirmBody } from '../laimon/confirm-form';
 import { extractionKinds } from '../laimon/kinds';
 import { emptyOptions } from '../laimon/ConfirmDocumentFields';
 import { fixtureResponse } from '../laimon/specimens';
@@ -79,6 +80,11 @@ const options = {
   ],
   references: [{ id: 'ref_lme_ni_cash', metal: 'Nickel', name: 'LME Nickel Cash' }],
   stages: [{ id: 'qs_fa', code: 'FA', name: 'Final analysis' }],
+  customers: [{ id: 'bp_traxys_fe', number: 'C000001', name: 'Traxys Far East Limited' }],
+  customerMatch: {
+    status: 'matched' as const,
+    partner: { id: 'bp_traxys_fe', number: 'C000001', name: 'Traxys Far East Limited' },
+  },
 };
 
 function page(kind: string, over: { hasFile?: boolean; links?: LinkResult | null } = {}) {
@@ -96,7 +102,12 @@ function page(kind: string, over: { hasFile?: boolean; links?: LinkResult | null
     fieldLabels: info.fields,
     readings: [],
     comparison: null,
-    links: over.links === undefined ? (kind === 'purchase_contract' ? null : proposed) : over.links,
+    links:
+      over.links === undefined
+        ? kind === 'purchase_contract' || kind === 'sales_contract'
+          ? null
+          : proposed
+        : over.links,
     options,
   };
 }
@@ -173,6 +184,48 @@ describe('the confirm form on the draft page', () => {
     // the pencil of the vendor line says which vendor Laimon linked
     fireEvent.click(screen.getByRole('button', { name: 'Edit Vendor', hidden: true }));
     expect(screen.getByText(/Glencore International AG is the vendor Laimon linked/)).toBeTruthy();
+  });
+
+  it('AC2 a sales contract draft opens the confirm form with the customer, our / their numbers, delivery terms and origin', async () => {
+    renderPage(page('sales_contract'));
+    await screen.findByLabelText('Customer');
+    expect(input('Customer').value).toBe('bp_traxys_fe');
+    expect(screen.getByText(/Traxys Far East Limited is the customer Laimon linked/)).toBeTruthy();
+    expect(input(/^Our contract number/).value).toBe('S118360');
+    expect(input(/^Their reference \(the buyer/).value).toBe('TFE-PO-2018-0071');
+    expect(input('Incoterms rule').value).toBe('CIF');
+    expect(input('Named place (as printed)').value).toBe('Shanghai, China');
+    expect(input('Incoterms version').value).toBe('2020');
+    expect(input('Country of origin').value).toBe('NC');
+    expect(input('Origin as printed').value).toBe('New Caledonia');
+    const form = screen.getByRole('region', { name: 'Confirm this document' }).closest('form')!;
+    const built = confirmBody('sales_contract', new FormData(form));
+    expect(built.ok, JSON.stringify(built)).toBe(true);
+    if (!built.ok) return;
+    expect(built.body).toMatchObject({
+      partnerId: 'bp_traxys_fe',
+      ourReference: 'S118360',
+      externalNumber: 'TFE-PO-2018-0071',
+      incoterm: 'CIF',
+      incotermPlace: 'Shanghai, China',
+      incotermVersion: '2020',
+    });
+    expect((built.body.items as Record<string, unknown>[])[0]).toMatchObject({
+      originCountry: 'NC',
+      originText: 'New Caledonia',
+    });
+  });
+
+  it('AC4 a sales contract draft that states no delivery terms or origin starts them as Not set', async () => {
+    const data = page('sales_contract');
+    for (const name of ['incoterm', 'incotermPlace', 'incotermVersion', 'originCountry'])
+      data.draft.fields[name] = { value: null, confidence: 0, evidence: null };
+    renderPage(data);
+    await screen.findByLabelText('Incoterms rule');
+    expect(input('Incoterms rule').value).toBe('');
+    expect(input('Named place (as printed)').value).toBe('');
+    expect(input('Incoterms version').value).toBe('');
+    expect(input('Country of origin').value).toBe('');
   });
 
   it('AC1: a certificate of analysis shows its lots as editable text and the quality stages', async () => {

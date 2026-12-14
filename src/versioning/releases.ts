@@ -20,6 +20,18 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.23',
+    date: '2026-12-14',
+    changes: [
+      {
+        type: 'story',
+        title:
+          'Sales contract document kind: Claude reads a sales contract PDF (incoterm, named place, version, country of origin) and you confirm it into a sales contract',
+        laimonadeId: '6b1f157907180efe558d3dd1',
+      },
+    ],
+  },
+  {
     version: '0.3.22',
     date: '2026-12-14',
     changes: [
