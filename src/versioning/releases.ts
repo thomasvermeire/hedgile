@@ -20,6 +20,18 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.27',
+    date: '2026-12-14',
+    changes: [
+      {
+        type: 'story',
+        title:
+          'Recalculate the invoice from its own inputs: printed and recalculated figures side by side, differences beyond the Settings tolerance highlighted',
+        laimonadeId: '6b1d7e73a7205b203ed2edd4',
+      },
+    ],
+  },
+  {
     version: '0.3.26',
     date: '2026-12-14',
     changes: [
