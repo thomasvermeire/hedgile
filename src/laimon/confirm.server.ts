@@ -10,7 +10,11 @@
 import { z, ZodError } from 'zod';
 import type { QpRule } from '../contracts/contracts.js';
 import { FieldInputError } from '../contracts/input-error.js';
-import { planContractCreation, type PlannedContract } from '../contracts/contracts.server.js';
+import {
+  createContract,
+  planContractCreation,
+  type PlannedContract,
+} from '../contracts/contracts.server.js';
 import {
   newContractCallOffStatements,
   syncAutomaticCallOffs,
