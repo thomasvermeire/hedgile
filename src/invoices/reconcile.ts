@@ -9,6 +9,7 @@ import type { TwoStepMatch } from '../checks/two-step.js';
 import { add, amount, roundValue, sub, toDecimalString, type Amount } from '../units/decimal.js';
 import type { InvoiceKind } from './invoices.js';
 import type { InvoiceRecalculation } from './recalculate.js';
+import type { TermsMatch } from '../checks/terms-match.js';
 
 /** `matched`: nothing flagged and everything compared; `deviations`: at least one field flagged; `na`: nothing flagged but some figures cannot be compared. */
 export type InvoiceMatchStatus = 'matched' | 'deviations' | 'na';
@@ -107,6 +108,8 @@ export interface InvoiceReconciliation {
   recalculation: InvoiceRecalculation;
   /** The quantity chain contract -> call-off -> delivery -> invoice on the contract basis (improvement 6b1d7e9b). */
   twoStep?: TwoStepMatch | null;
+  /** Terms and prices against the contract and its pricing lines (story 6b1d7e86); absent in older fixtures. */
+  terms?: TermsMatch;
 }
 
 /**

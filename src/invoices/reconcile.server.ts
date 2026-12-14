@@ -1,8 +1,9 @@
+import { invoiceTermsMatch } from '../checks/terms-match.server.js';
 import { threeWayMatch } from '../checks/three-way.server.js';
 import { getTwoStepMatch } from '../checks/two-step.server.js';
 import { getContract } from '../contracts/contracts.server.js';
 import { readContractPenalty } from '../contracts/penalty-engine.server.js';
-import { invoiceRecalcTolerance, threeWayMatchTolerance } from '../parameters/parameters.server.js';
+import { getParameters, threeWayMatchTolerance } from '../parameters/parameters.server.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import { getInvoice, listInvoices } from './invoices.server.js';
 import {
@@ -68,7 +69,13 @@ export async function getInvoiceReconciliation(
   if (!invoice || invoice.direction !== 'purchase') return null;
   const contract = await getContract(tenant, invoice.contractId);
   if (!contract) return null;
-  const tolerancePct = await threeWayMatchTolerance(tenant);
+  // The page's three tolerances in one call (the page is on the subrequest budget).
+  const params = await getParameters(tenant, [
+    'three_way_match_tolerance_pct',
+    'invoice_recalc_amount_tolerance',
+    'invoice_recalc_quantity_tolerance_pct',
+  ] as const);
+  const tolerancePct = params.three_way_match_tolerance_pct;
   const match = await threeWayMatch(tenant, invoice.id, { tolerancePct });
   if (!match) return null;
   const { status, text } = matchStatusOf(match);
@@ -114,8 +121,14 @@ export async function getInvoiceReconciliation(
     invoicedPct: invoice.invoicedPct,
     amountDue: invoice.amountDue,
     penalty,
-    tolerance: await invoiceRecalcTolerance(tenant),
+    tolerance: {
+      amount: params.invoice_recalc_amount_tolerance,
+      quantityPct: params.invoice_recalc_quantity_tolerance_pct,
+    },
   });
+
+  // Terms and prices against the contract and its pricing lines (story 6b1d7e86), with the same penalty.
+  const terms = await invoiceTermsMatch(tenant, { invoice, contract, penalty, tolerancePct });
 
   return {
     id: invoice.id,
@@ -137,5 +150,6 @@ export async function getInvoiceReconciliation(
     settlement,
     recalculation,
     twoStep: await getTwoStepMatch(tenant, invoice, contract, tolerancePct),
+    terms,
   };
 }
