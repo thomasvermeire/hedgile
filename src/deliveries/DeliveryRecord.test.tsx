@@ -7,6 +7,8 @@ import { calculateDeclared, outturn, type DeclaredFigures } from './declared';
 import { declaredBody } from './DeclaredSection';
 import { DeliveryRecord } from './DeliveryPages';
 import { delivery } from './lots-fixtures';
+import { deliveryRecordAction } from './route';
+import { api } from '../web/api';
 
 vi.mock('../web/api', () => ({ api: { post: vi.fn(), put: vi.fn(), get: vi.fn() } }));
 afterEach(cleanup);
@@ -42,7 +44,7 @@ const declared: DeclaredFigures = {
   stage: { id: 'qs_pa', code: 'PA', name: 'Provisional' },
 };
 
-function renderRecord(withLots: boolean) {
+function renderRecord(withLots: boolean, extra: Partial<Parameters<typeof delivery>[0]> = {}) {
   const totals = withLots
     ? {
         deliveries: 1,
@@ -58,7 +60,7 @@ function renderRecord(withLots: boolean) {
   const element = (
     <DeliveryRecord
       direction="purchase"
-      delivery={delivery({ declared })}
+      delivery={delivery({ declared, ...extra })}
       totals={totals}
       outturn={outturn(declared, totals)}
       stages={stages}
@@ -122,6 +124,61 @@ describe('Delivery page', () => {
       declaredH2oPct: null,
       declaredStageId: null,
       declaredAssays: [],
+    });
+  });
+
+  it('AC1 the delivery page shows and edits the B/L number, B/L date, vessel, shipment number and place of loading', () => {
+    renderRecord(false, {
+      references: {
+        blNumber: 'PRB-0412',
+        blDate: '2018-12-12',
+        vessel: 'MV Ocean Pearl',
+        shipmentNumber: null,
+        placeOfLoading: 'Port of Prony Bay',
+      },
+    });
+    const section = within(screen.getByRole('region', { name: 'Shipment references' }));
+    expect(section.getByLabelText('B/L number')).toHaveValue('PRB-0412');
+    expect(section.getByLabelText('B/L date')).toHaveValue('12 Dec 2018');
+    expect(section.getByLabelText('Vessel or conveyance')).toHaveValue('MV Ocean Pearl');
+    expect(section.getByLabelText('Shipment number')).toHaveValue('');
+    expect(section.getByLabelText('Place of loading')).toHaveValue('Port of Prony Bay');
+    expect(screen.getByRole('button', { name: 'Save delivery' })).toBeInTheDocument();
+  });
+
+  it('AC1 saving the delivery page sends the references, then the declared figures', async () => {
+    const put = vi.mocked(api.put);
+    put.mockReset();
+    put.mockResolvedValue({ ok: true, data: { id: 'dlv_1' } });
+    const form = new FormData();
+    form.set('blNumber', 'PRB-0412');
+    form.set('blDate', '2018-12-12');
+    form.set('vessel', '');
+    form.set('shipmentNumber', 'SH-77');
+    form.set('placeOfLoading', '');
+    form.set('declaredUnit', 'mt');
+    const request = new Request('http://x/process/purchasing/deliveries/dlv_1', {
+      method: 'POST',
+      body: form,
+    });
+    const args: Parameters<typeof deliveryRecordAction>[0] = {
+      request,
+      params: { side: 'purchasing', deliveryId: 'dlv_1' },
+      context: {},
+      url: new URL(request.url),
+      pattern: '/process/:side/deliveries/:deliveryId',
+    };
+    await deliveryRecordAction(args);
+    expect(put.mock.calls.map((c) => c[0])).toEqual([
+      '/deliveries/dlv_1/references',
+      '/deliveries/dlv_1/declared',
+    ]);
+    expect(put.mock.calls[0]?.[1]).toEqual({
+      blNumber: 'PRB-0412',
+      blDate: '2018-12-12',
+      vessel: '',
+      shipmentNumber: 'SH-77',
+      placeOfLoading: '',
     });
   });
 });

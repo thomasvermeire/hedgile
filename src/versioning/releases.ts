@@ -20,6 +20,18 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.26',
+    date: '2026-12-14',
+    changes: [
+      {
+        type: 'story',
+        title:
+          'Shipment references on the delivery (B/L number and date, vessel, shipment number, place of loading), read from invoices, and the delivery an invoice covers proposed by its matching reference',
+        laimonadeId: '6b1e8e06a7205b203ed7a7d2',
+      },
+    ],
+  },
+  {
     version: '0.3.25',
     date: '2026-12-14',
     changes: [

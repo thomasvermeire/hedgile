@@ -163,6 +163,15 @@ export const specimens: Specimen[] = [
   },
 ];
 
+/** The invoice kinds' shipment reference fields, for a specimen that prints none. */
+const noShipmentReferences: Record<string, null> = {
+  blNumber: null,
+  blDate: null,
+  vessel: null,
+  shipmentNumber: null,
+  placeOfLoading: null,
+};
+
 /** What the (faked) model returns for each specimen, as printed on the document. */
 export const fixtures: Record<string, Record<string, string | null>> = {
   purchase_contract: {
@@ -281,6 +290,8 @@ export const fixtures: Record<string, Record<string, string | null>> = {
     contractNumberLabel: 'SALES CONTRACT NO',
     currency: 'USD',
     paymentReference: 'GLN-PI-2018-0412 / P118317',
+    // The specimen prints no shipment references (modelled on the story text, no real PDF).
+    ...noShipmentReferences,
     ...weightFixture,
     metalLines: provisionalMetalLines,
     chargeLines: provisionalChargeLines,
@@ -318,6 +329,7 @@ export const fixtures: Record<string, Record<string, string | null>> = {
     currency: 'USD',
     totalAmount: '3,084,961.91',
     amountDue: '1,117,781.64',
+    ...noShipmentReferences,
     // the weights block is not part of the specimen figures: the document prints none here
     weightLines: null,
     totalWmt: null,

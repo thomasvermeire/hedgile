@@ -5,6 +5,7 @@
  * certificate itself, and no AI key of Hedgile's is involved.
  */
 import { z } from 'zod';
+import { blDateProblem } from '../../deliveries/references.js';
 import {
   createClaudeDraft,
   DraftRereadError,
@@ -221,6 +222,12 @@ export const createDocumentDraftTool = organisationTool({
       if (weightProblems.length > 0) {
         throw new ToolError(
           `fields: the weight fields cannot be read as written. Fix these and call again (formats are in list_document_kinds):\n${weightProblems.join('\n')}`
+        );
+      }
+      const blDate = blDateProblem(input.fields.blDate?.value);
+      if (blDate) {
+        throw new ToolError(
+          `fields: the shipment references cannot be read as written. Fix this and call again:\n${blDate}`
         );
       }
       const problems = invoiceMoneyProblems((name) => input.fields[name]?.value);

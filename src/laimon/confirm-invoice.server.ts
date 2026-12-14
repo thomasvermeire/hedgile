@@ -4,7 +4,9 @@
  * PDF), linked to the contract and to a delivery the person picks or creates here. A delivery created
  * here takes its declared figures (WMT, H2O %, assays) from the invoice with source 'provisional invoice';
  * an existing delivery that already has declared figures keeps them (the two-step match compares them
- * later). No lot is created and nothing is recalculated: the F9 columns hold the printed totals.
+ * later). The shipment references the invoice prints (B/L, vessel, shipment number ..., story 6b1e8e06)
+ * go onto a new delivery, and onto the empty reference fields of an existing one. No lot is created and
+ * nothing is recalculated: the F9 columns hold the printed totals.
  *
  * All or nothing, like the contract confirm (bug 6b1f1132): everything is read first, then ONE atomic batch
  * claims the draft and writes the invoice, its printed lines, the delivery and its declared figures, the
@@ -18,7 +20,15 @@ import { newId } from '../db/ids.js';
 import { FieldInputError } from '../contracts/input-error.js';
 import { declaredInput, type DeclaredFigures } from '../deliveries/declared.js';
 import { declaredAudit, declaredStatements } from '../deliveries/declared.server.js';
-import { getDelivery, listCallOffs } from '../deliveries/deliveries.server.js';
+import { getDelivery, listCallOffs, referenceValues } from '../deliveries/deliveries.server.js';
+import {
+  NO_SHIPMENT_REFERENCES,
+  SHIPMENT_REFERENCE_FIELDS,
+  blDateProblem,
+  referencesFromDraftFields,
+  type ShipmentReferenceField,
+  type ShipmentReferences,
+} from '../deliveries/references.js';
 import { hedgeContract } from '../hedging/contract-sync.server.js';
 import type { PrintedInvoice } from '../invoices/invoices.js';
 import { referencesFromDraft } from '../linking/draft-references.js';
@@ -204,6 +214,12 @@ async function confirmProvisional(
     );
   }
 
+  // The shipment references the invoice prints go onto the delivery (a new one, or the empty fields of
+  // an existing one), so a later invoice of the same shipment finds it.
+  const printedRefs = referencesFromDraftFields(draft.fields);
+  const blDate = blDateProblem(printedRefs.blDate);
+  if (blDate) throw new FieldInputError('blDate', `${blDate}: correct it in the draft first`);
+
   const contract = await tenant.db.first<ContractRow>(
     `SELECT id, number, currency, status, direction,
             payment_days_provisional AS "paymentDaysProvisional",
@@ -218,6 +234,7 @@ async function confirmProvisional(
   let newDelivery: { callOffId: string; callOffNumber: string; date: string } | null = null;
   let writeDeclared = false;
   let previousDeclared: DeclaredFigures | null = null;
+  let previousRefs: ShipmentReferences | null = null;
   if (input.deliveryChoice === 'existing') {
     const delivery = await getDelivery(tenant, input.deliveryId ?? '');
     if (!delivery || delivery.contractId !== contract.id) {
@@ -227,6 +244,7 @@ async function confirmProvisional(
     // Declared figures the delivery already has are not written over (the two-step match compares them).
     writeDeclared = !hasDeclared(delivery.declared);
     previousDeclared = delivery.declared;
+    previousRefs = delivery.references;
   } else if (input.deliveryChoice === 'new') {
     if (contract.status !== 'open') {
       throw new FieldInputError('deliveryChoice', `Contract ${contract.number} is closed`);
@@ -257,6 +275,15 @@ async function confirmProvisional(
   }
 
   const declared = declaredInput.parse(declaredFromInvoice(printed));
+  // An existing delivery keeps the references it has; only its empty ones take the printed value.
+  const filledRefs: ShipmentReferenceField[] = previousRefs
+    ? SHIPMENT_REFERENCE_FIELDS.filter((f) => previousRefs?.[f] === null && printedRefs[f] !== null)
+    : [];
+  const refsAfter: ShipmentReferences | null = previousRefs
+    ? (Object.fromEntries(
+        SHIPMENT_REFERENCE_FIELDS.map((f) => [f, previousRefs?.[f] ?? printedRefs[f]])
+      ) as ShipmentReferences)
+    : null;
   const declaredWrites =
     deliveryId && writeDeclared
       ? [
@@ -290,8 +317,9 @@ async function confirmProvisional(
     statements.push(
       sql(
         `INSERT INTO deliveries (id, organisation_id, contract_id, call_off_id, number, delivery_date,
-                                 container_type, posting_date, created_by)
-         SELECT $1, $2, $3, $4, $5 || '/' || (COUNT(*) + 1)::text, $6, NULL, $7, $8
+                                 container_type, posting_date, created_by, bl_number, bl_date, vessel,
+                                 shipment_number, place_of_loading)
+         SELECT $1, $2, $3, $4, $5 || '/' || (COUNT(*) + 1)::text, $6, NULL, $7, $8, $9, $10, $11, $12, $13
            FROM deliveries WHERE organisation_id = $2 AND call_off_id = $4`,
         deliveryId,
         org,
@@ -300,7 +328,8 @@ async function confirmProvisional(
         newDelivery.callOffNumber,
         newDelivery.date,
         postingDate,
-        tenant.userId
+        tenant.userId,
+        ...referenceValues(printedRefs)
       ),
       auditStatement({
         organisationId: org,
@@ -308,7 +337,35 @@ async function confirmProvisional(
         action: 'delivery.created',
         objectType: 'delivery',
         objectId: deliveryId ?? '',
-        details: { callOffId: newDelivery.callOffId, fromInvoiceDraft: draftId },
+        details: {
+          callOffId: newDelivery.callOffId,
+          fromInvoiceDraft: draftId,
+          references: printedRefs,
+        },
+      })
+    );
+  } else if (deliveryId && refsAfter && filledRefs.length > 0) {
+    statements.push(
+      sql(
+        `UPDATE deliveries SET bl_number = $3, bl_date = $4, vessel = $5, shipment_number = $6,
+                               place_of_loading = $7
+          WHERE organisation_id = $1 AND id = $2`,
+        org,
+        deliveryId,
+        ...referenceValues(refsAfter)
+      ),
+      auditStatement({
+        organisationId: org,
+        userId: tenant.userId,
+        action: 'delivery.references_changed',
+        objectType: 'delivery',
+        objectId: deliveryId,
+        details: {
+          changed: filledRefs,
+          before: previousRefs ?? NO_SHIPMENT_REFERENCES,
+          after: refsAfter,
+          fromInvoiceDraft: draftId,
+        },
       })
     );
   }
@@ -395,11 +452,13 @@ async function confirmProvisional(
         contractId: proposedContract,
         deliveryId: proposedDelivery,
         reasons: proposal?.reasons ?? [],
+        shipment: proposal?.shipment ?? null,
       },
       confirmed: { contractId: contract.id, deliveryId, deliveryChoice: input.deliveryChoice },
       agreed: proposedContract === contract.id && proposedDelivery === deliveryId,
     },
     declared: deliveryId ? (writeDeclared ? 'written' : 'kept') : null,
+    references: newDelivery ? 'written' : deliveryId ? { filled: filledRefs } : null,
     dueDateSource: due.source,
   };
   statements.push(

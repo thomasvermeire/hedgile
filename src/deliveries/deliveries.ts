@@ -10,6 +10,7 @@ import {
   type QuantityBasis,
 } from '../contracts/contracts.js';
 import { checkDeclared, declaredFields, type DeclaredFigures } from './declared.js';
+import { shipmentReferenceFields, type ShipmentReferences } from './references.js';
 
 const positive = decimalString.refine((v) => Number(v) > 0, { message: 'Enter a number above 0' });
 const isoDate = z.string().trim().refine(isIsoDate, 'Enter a valid date (YYYY-MM-DD)');
@@ -47,7 +48,10 @@ export const callOffInput = z
   });
 export type CallOffInput = z.input<typeof callOffInput>;
 
-/** A delivery, optionally with what it is declared with (see declared.ts); unknown stays null. */
+/**
+ * A delivery, optionally with what it is declared with (see declared.ts) and its shipment references
+ * (B/L, vessel, shipment number, see references.ts); unknown stays null.
+ */
 export const deliveryInput = z
   .object({
     callOffId: z.string().trim().min(1, 'Choose a call-off'),
@@ -57,6 +61,7 @@ export const deliveryInput = z
       .optional()
       .transform((v) => (v ? v : null)),
     ...declaredFields,
+    ...shipmentReferenceFields,
   })
   .superRefine(checkDeclared);
 export type DeliveryInput = z.input<typeof deliveryInput>;
@@ -140,6 +145,8 @@ export interface Delivery {
   postingDate: string;
   /** Declared wet weight, moisture and provisional assays with what follows from them (null = unknown). */
   declared: DeclaredFigures;
+  /** B/L number and date, vessel or conveyance, shipment number, place of loading (null = not known). */
+  references: ShipmentReferences;
 }
 
 export interface LotElement {

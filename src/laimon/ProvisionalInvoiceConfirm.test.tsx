@@ -108,4 +108,61 @@ describe('the provisional invoice confirm form (story 6b1d7e71)', () => {
     expect(startChoice(2, false)).toBe('existing');
     expect(startChoice(1, true)).toBe('existing');
   });
+
+  // Story 6b1e8e06: the delivery proposed from the shipment references the invoice prints.
+  const dlv = {
+    id: 'dlv_2',
+    number: 'PC000001/01/2',
+    contractId: 'con_1',
+    contractNumber: 'PC000001',
+    deliveryDate: '2019-01-20',
+  };
+  const blMatch = {
+    field: 'blNumber' as const,
+    label: 'B/L number',
+    value: 'PRB-0412',
+  };
+
+  it('AC3 the confirm form preselects the delivery whose B/L number matches and says which field matched', () => {
+    const body = renderForm({
+      ...proposed(false),
+      delivery: dlv,
+      shipment: {
+        printed: [blMatch],
+        candidates: [{ deliveryId: 'dlv_2', deliveryNumber: 'PC000001/01/2', fields: [blMatch] }],
+      },
+    });
+    expect((screen.getByLabelText('Delivery') as HTMLInputElement).value).toBe('dlv_2');
+    expect(screen.getByTestId('shipment-match').textContent).toBe(
+      'Proposed: delivery PC000001/01/2, because its B/L number PRB-0412 matches the invoice.'
+    );
+    const built = body();
+    expect(built.ok && built.body).toMatchObject({
+      deliveryChoice: 'existing',
+      deliveryId: 'dlv_2',
+    });
+  });
+
+  it('AC3 with no matching delivery the form preselects none of them and asks the person to choose', () => {
+    renderForm({
+      status: 'ask',
+      asking: 'delivery',
+      question: 'Which delivery of contract PC000001 is this document for?',
+      reasons: [],
+      contract,
+      delivery: null,
+      partner: { status: 'unknown' },
+      openContracts: [contract],
+      openDeliveries: [dlv],
+      openProvisionalInvoices: [],
+      shipment: { printed: [blMatch], candidates: [] },
+    });
+    expect((screen.getByLabelText(/A delivery of this contract/) as HTMLInputElement).checked).toBe(
+      true
+    );
+    expect((screen.getByLabelText('Delivery') as HTMLInputElement).value).toBe('');
+    expect(screen.getByTestId('shipment-match').textContent).toMatch(
+      /^No open delivery of this contract has the invoice's B\/L number PRB-0412\. Choose/
+    );
+  });
 });

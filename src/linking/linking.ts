@@ -1,5 +1,6 @@
 /** What the linking service takes and answers (browser-safe; the lookups are in linking.server.ts). */
 import type { Partner } from '../partners/partners.js';
+import type { ShipmentMatch, ShipmentReferences } from '../deliveries/references.js';
 
 export const linkDocumentKinds = [
   'purchase_contract',
@@ -31,6 +32,8 @@ export interface LinkReferences {
   deliveryReference?: string | null;
   /** The provisional invoice a final invoice names. */
   settlesReference?: string | null;
+  /** The shipment references an invoice prints (B/L number, vessel, shipment number ...). */
+  shipment?: Partial<ShipmentReferences> | null;
   /** The user's answers. */
   partnerId?: string | null;
   contractId?: string | null;
@@ -56,6 +59,8 @@ export interface DeliveryRef {
   contractId: string;
   contractNumber: string;
   deliveryDate: string;
+  /** Its shipment references (the server always fills them; optional so older fixtures stay valid). */
+  references?: ShipmentReferences;
 }
 
 export interface InvoiceRef {
@@ -81,6 +86,8 @@ export interface LinkProposal {
   /** For a final invoice: the provisional invoice it settles. */
   settles: InvoiceRef | null;
   reasons: string[];
+  /** How the shipment references the document prints met the contract's open deliveries, when it prints any. */
+  shipment?: ShipmentMatch | null;
 }
 
 /** Laimon is unsure: what it asks, and what the user can choose from. */
@@ -97,6 +104,8 @@ export interface LinkQuestion {
   openContracts: ContractRef[];
   openDeliveries: DeliveryRef[];
   openProvisionalInvoices: InvoiceRef[];
+  /** As on a proposal: none or several deliveries share the printed shipment references. */
+  shipment?: ShipmentMatch | null;
 }
 
 export type LinkResult = LinkProposal | LinkQuestion;
