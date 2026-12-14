@@ -8,6 +8,7 @@ import {
   parameterHistory,
   setParameter,
   setParameters,
+  invoiceRecalcTolerance,
   threeWayMatchTolerance,
 } from './parameters.server';
 
@@ -148,5 +149,28 @@ describe('setParameters (several values, one batch)', () => {
     await expect(setParameters(tenant(db, 'user'), { [KEY]: 6 })).rejects.toBeInstanceOf(
       ForbiddenError
     );
+  });
+
+  it('AC2 the invoice recalculation tolerances default to 0.01 (amounts) and 0.001 % (quantities); only an admin changes them, audited with old and new value', async () => {
+    expect(await invoiceRecalcTolerance(tenant(db, 'user'))).toEqual({
+      amount: '0.01',
+      quantityPct: '0.001',
+    });
+    await expect(
+      setParameter(tenant(db, 'user'), 'invoice_recalc_amount_tolerance', '0.05')
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(
+      setParameter(tenant(db, 'admin'), 'invoice_recalc_quantity_tolerance_pct', '-1')
+    ).rejects.toBeInstanceOf(InvalidParameterError);
+    await setParameters(tenant(db, 'admin'), {
+      invoice_recalc_amount_tolerance: '0.05',
+      invoice_recalc_quantity_tolerance_pct: 0.002,
+    });
+    expect(await invoiceRecalcTolerance(tenant(db, 'user'))).toEqual({
+      amount: '0.05',
+      quantityPct: '0.002',
+    });
+    const history = await parameterHistory(tenant(db, 'user'), 'invoice_recalc_amount_tolerance');
+    expect(history[0]).toMatchObject({ oldValue: '0.01', newValue: '0.05', userId: 'u_h' });
   });
 });

@@ -6,6 +6,7 @@ import { StatusChip } from '../ui/DataTable';
 import { ContextCard, ContextList, ContextPanel, RecordLayout } from '../ui/ContextPanel';
 import { formatDate, formatNumber } from '../ui/format';
 import { PageHeader } from '../ui/PageHeader';
+import { InvoiceRecalculationSection } from './InvoiceRecalculation';
 import { MATCH_TONES } from './InvoicesList';
 import { invoiceKindLabels } from './invoices';
 import { invoicesUrl, type InvoiceReconciliation, type Settlement } from './reconcile';
@@ -192,6 +193,7 @@ export function InvoiceDetail({ rec }: { rec: InvoiceReconciliation }) {
           title={`Assays against the ${rec.match.qualityStage === 'lots' ? 'lots' : `${rec.match.qualityStage} analysis`}`}
           rows={analysis}
         />
+        <InvoiceRecalculationSection recalc={rec.recalculation} />
         {rec.settlement && <SettlementSection s={rec.settlement} currency={rec.currency} />}
         <ThreeWayMatch match={rec.match} />
       </RecordLayout>

@@ -75,6 +75,18 @@ describe('/api/parameters', () => {
         unit: 'decimals',
         history: [],
       }),
+      expect.objectContaining({
+        key: 'invoice_recalc_amount_tolerance',
+        value: '0.01',
+        unit: 'USD',
+        history: [],
+      }),
+      expect.objectContaining({
+        key: 'invoice_recalc_quantity_tolerance_pct',
+        value: '0.001',
+        unit: '%',
+        history: [],
+      }),
     ]);
   });
 
