@@ -116,7 +116,9 @@ import {
   rulesById,
   updateReadingRule,
 } from '../reading-rules/rules.server';
+import { confirmProvisionalInvoiceDraft } from '../laimon/confirm-invoice.server';
 import { matchPartner } from '../laimon/partner-match.server';
+import { fixtureResponse } from '../laimon/specimens';
 import {
   attachDraftPdfToContract,
   generateSalesContractPdf,
@@ -1082,6 +1084,45 @@ describe('AC6 organisation isolation', () => {
       InvoiceInputError
     );
     expect(await listInvoices(hedgile)).toHaveLength(1);
+  });
+
+  it('6b1d7e71 provisional invoice confirmed from its draft: another organisation neither confirms it, links its own contract or delivery, nor reads the printed lines', async () => {
+    const contractId = await createContract(hedgile, sampleContract(), '2026-12-08');
+    const itemId = (await listContractItems(hedgile, contractId))[0]?.id ?? '';
+    const callOffId = await createCallOff(
+      hedgile,
+      { contractId, itemId, quantity: '10', unit: 'mt', callOffDate: '2026-12-08' },
+      '2026-12-08'
+    );
+    await db.execute(
+      `INSERT INTO extraction_drafts (id, organisation_id, user_id, kind, status, r2_key, filename, content_type, size, fields)
+       VALUES ('drf_pi', 'org_hedgile', 'u_h', 'provisional_invoice', 'draft', 'k3', 'pi.pdf', 'application/pdf', 1, $1)`,
+      [JSON.stringify(fixtureResponse('provisional_invoice'))]
+    );
+    const confirmBody = {
+      contractId,
+      deliveryChoice: 'new',
+      callOffId,
+      deliveryDate: '2026-12-08',
+      invoiceDate: '2026-12-08',
+    };
+    // another organisation can neither confirm Hedgile's draft nor use Hedgile's contract
+    await expect(
+      confirmProvisionalInvoiceDraft(other, 'drf_pi', confirmBody, '2026-12-08')
+    ).rejects.toBeInstanceOf(DraftClosedError);
+    await db.execute(
+      `INSERT INTO extraction_drafts (id, organisation_id, user_id, kind, status, r2_key, filename, content_type, size, fields)
+       VALUES ('drf_pi_r', 'org_rival', 'u_r', 'provisional_invoice', 'draft', 'k4', 'pi.pdf', 'application/pdf', 1, $1)`,
+      [JSON.stringify(fixtureResponse('provisional_invoice'))]
+    );
+    await expect(
+      confirmProvisionalInvoiceDraft(other, 'drf_pi_r', confirmBody, '2026-12-08')
+    ).rejects.toThrow('Choose one of your contracts');
+    const done = await confirmProvisionalInvoiceDraft(hedgile, 'drf_pi', confirmBody, '2026-12-08');
+    expect((await getInvoice(hedgile, done.objectId))?.printed?.priceLines).toHaveLength(2);
+    expect(await getInvoice(other, done.objectId)).toBeNull();
+    expect(await listContractInvoices(other, contractId)).toEqual([]);
+    expect(await listDeliveries(other)).toEqual([]);
   });
 
   it('AC2 purchase invoice list and reconciliation: another organisation sees none of it', async () => {

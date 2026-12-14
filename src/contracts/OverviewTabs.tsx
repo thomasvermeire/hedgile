@@ -14,7 +14,7 @@ import {
   type OpenContractTab,
 } from '../hedging/LineTables';
 import { hedgingUrl } from '../hedging/views';
-import { invoiceKindLabels } from '../invoices/invoices';
+import { invoiceKindLabels, type Invoice, type PrintedInvoice } from '../invoices/invoices';
 import { ReviewCard, StaticLine } from '../laimon/ReviewLine';
 import { certificateKindLabels } from '../quality/analysis';
 import { WaterfallTab } from '../snapshots/WaterfallTab';
@@ -388,54 +388,11 @@ export function InvoicesTab({ o, checks }: { o: ContractOverview; checks: Checks
           }`}
           wide
         >
-          <StaticLine label="NWW">
-            <Fig type="invoice" id={inv.id} field="nwwKg">
-              {inv.nwwKg} kg
-            </Fig>
-          </StaticLine>
-          <StaticLine label="NDW">
-            <Fig type="invoice" id={inv.id} field="ndwKg">
-              {inv.ndwKg} kg
-            </Fig>
-          </StaticLine>
-          <table className="rv-table">
-            <thead>
-              <tr>
-                <th scope="col">Metal</th>
-                <th scope="col">Assay %</th>
-                <th scope="col">Payable %</th>
-                <th scope="col">Price per mt</th>
-                <th scope="col">Amount</th>
-              </tr>
-            </thead>
-            <tbody>
-              {inv.lines.map((l) => (
-                <tr key={l.element}>
-                  <td>{l.element}</td>
-                  <td>{l.assayPct}</td>
-                  <td>{l.payablePct}</td>
-                  <td>{l.metalPrice}</td>
-                  <td>
-                    <Fig type="invoice" id={inv.id} field={`amount:${l.element}`}>
-                      {l.amount}
-                    </Fig>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <StaticLine label="Charges">{inv.chargesTotal}</StaticLine>
-          <StaticLine label="Total">
-            <Fig type="invoice" id={inv.id} field="total">
-              {inv.total}
-            </Fig>{' '}
-            {inv.currency}
-          </StaticLine>
-          <StaticLine label="Amount due">
-            <Fig type="invoice" id={inv.id} field="amountDue">
-              {inv.amountDue}
-            </Fig>
-          </StaticLine>
+          {inv.printed ? (
+            <PrintedInvoiceLines inv={inv} printed={inv.printed} />
+          ) : (
+            <ComputedInvoiceLines inv={inv} />
+          )}
           <WithChecks state={checks}>
             {(c) => {
               const match = c.matches.find((m) => m.invoiceId === inv.id);
@@ -444,6 +401,216 @@ export function InvoicesTab({ o, checks }: { o: ContractOverview; checks: Checks
           </WithChecks>
         </ReviewCard>
       ))}
+    </>
+  );
+}
+
+/** An invoice computed by F9 from its weights, assays and prices. */
+function ComputedInvoiceLines({ inv }: { inv: Invoice }) {
+  return (
+    <>
+      <StaticLine label="NWW">
+        <Fig type="invoice" id={inv.id} field="nwwKg">
+          {inv.nwwKg} kg
+        </Fig>
+      </StaticLine>
+      <StaticLine label="NDW">
+        <Fig type="invoice" id={inv.id} field="ndwKg">
+          {inv.ndwKg} kg
+        </Fig>
+      </StaticLine>
+      <table className="rv-table">
+        <thead>
+          <tr>
+            <th scope="col">Metal</th>
+            <th scope="col">Assay %</th>
+            <th scope="col">Payable %</th>
+            <th scope="col">Price per mt</th>
+            <th scope="col">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {inv.lines.map((l) => (
+            <tr key={l.element}>
+              <td>{l.element}</td>
+              <td>{l.assayPct}</td>
+              <td>{l.payablePct}</td>
+              <td>{l.metalPrice}</td>
+              <td>
+                <Fig type="invoice" id={inv.id} field={`amount:${l.element}`}>
+                  {l.amount}
+                </Fig>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <StaticLine label="Charges">{inv.chargesTotal}</StaticLine>
+      <StaticLine label="Total">
+        <Fig type="invoice" id={inv.id} field="total">
+          {inv.total}
+        </Fig>{' '}
+        {inv.currency}
+      </StaticLine>
+      <StaticLine label="Amount due">
+        <Fig type="invoice" id={inv.id} field="amountDue">
+          {inv.amountDue}
+        </Fig>
+      </StaticLine>
+    </>
+  );
+}
+
+/**
+ * A provisional invoice confirmed from its draft (story 6b1d7e71): the header, weight lines, contained
+ * metals, metal price lines, charge lines and totals exactly as the document prints them.
+ */
+function PrintedInvoiceLines({ inv, printed: p }: { inv: Invoice; printed: PrintedInvoice }) {
+  return (
+    <>
+      <StaticLine label="Invoice number">{inv.externalNumber ?? ''}</StaticLine>
+      <StaticLine
+        label="Due date"
+        hint={
+          inv.dueDateSource === 'payment_days'
+            ? "invoice date + the contract's payment days"
+            : undefined
+        }
+      >
+        {inv.dueDate ? (
+          <Fig type="invoice" id={inv.id} field="dueDate">
+            {formatDate(inv.dueDate)}
+          </Fig>
+        ) : (
+          ''
+        )}
+      </StaticLine>
+      <StaticLine label="Pricing month">{p.pricingMonth ?? ''}</StaticLine>
+      <StaticLine label="Seller">{p.seller ?? ''}</StaticLine>
+      <StaticLine label="Bill to">{[p.billTo, p.attention].filter(Boolean).join(' · ')}</StaticLine>
+      <StaticLine label="Material">{p.material ?? ''}</StaticLine>
+      <StaticLine label="Country of origin">{p.countryOfOrigin ?? ''}</StaticLine>
+      <StaticLine label="Incoterm">{p.incoterm ?? ''}</StaticLine>
+      <StaticLine label="Contract number" hint={p.contractReferenceLabel ?? undefined}>
+        {p.contractReference ?? ''}
+      </StaticLine>
+      <StaticLine label="Payment reference">{p.paymentReference ?? ''}</StaticLine>
+      <table className="rv-table" aria-label="Weight lines">
+        <thead>
+          <tr>
+            <th scope="col">Container type</th>
+            <th scope="col">Unit</th>
+            <th scope="col">Wet weight</th>
+          </tr>
+        </thead>
+        <tbody>
+          {p.weightLines.map((l, n) => (
+            <tr key={n}>
+              <td>{l.containerType}</td>
+              <td>{l.unit}</td>
+              <td>{l.wetWeight}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <StaticLine label="Total wet weight" hint={`${inv.nwwKg} kg`}>
+        <Fig type="invoice" id={inv.id} field="nwwKg">
+          {p.totalWmt ?? ''} WMT
+        </Fig>
+      </StaticLine>
+      <StaticLine label="Moisture">{p.moisturePct === null ? '' : `${p.moisturePct} %`}</StaticLine>
+      <StaticLine label="Dry weight" hint={`${inv.ndwKg} kg`}>
+        <Fig type="invoice" id={inv.id} field="ndwKg">
+          {p.dmt ?? ''} DMT
+        </Fig>
+      </StaticLine>
+      <table className="rv-table" aria-label="Contained metals">
+        <thead>
+          <tr>
+            <th scope="col">Element</th>
+            <th scope="col">Grade %</th>
+            <th scope="col">Contained</th>
+            <th scope="col">Unit</th>
+          </tr>
+        </thead>
+        <tbody>
+          {p.containedMetals.map((m) => (
+            <tr key={m.element}>
+              <td>{m.element}</td>
+              <td>{m.gradePct}</td>
+              <td>{m.quantity}</td>
+              <td>{m.unit}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <table className="rv-table" aria-label="Metal price lines">
+        <thead>
+          <tr>
+            <th scope="col">Metal</th>
+            <th scope="col">Price unit</th>
+            <th scope="col">Unit price</th>
+            <th scope="col">Payable %</th>
+            <th scope="col">Payable amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {p.priceLines.map((l) => (
+            <tr key={l.metal}>
+              <td>{l.metal}</td>
+              <td>{l.priceUnit}</td>
+              <td>{l.unitPrice}</td>
+              <td>{l.payablePct}</td>
+              <td>
+                <Fig type="invoice" id={inv.id} field={`amount:${l.metal}`}>
+                  {l.payableAmount}
+                </Fig>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <table className="rv-table" aria-label="Charge lines">
+        <thead>
+          <tr>
+            <th scope="col">Charge</th>
+            <th scope="col">Unit basis</th>
+            <th scope="col">Rate</th>
+            <th scope="col">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {p.charges.map((c) => (
+            <tr key={c.code}>
+              <td>{c.name}</td>
+              <td>{c.unitBasis ?? ''}</td>
+              <td>{c.rate ?? ''}</td>
+              <td>
+                {c.amount === null ? (
+                  <span className="muted">On the final invoice</span>
+                ) : (
+                  <Fig type="invoice" id={inv.id} field={`charge:${c.code}`}>
+                    {c.amount}
+                  </Fig>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <StaticLine label="Total value">
+        <Fig type="invoice" id={inv.id} field="total">
+          {inv.total}
+        </Fig>{' '}
+        {inv.currency}
+      </StaticLine>
+      <StaticLine label="Provisional">{`${inv.invoicedPct} %`}</StaticLine>
+      <StaticLine label="Amount due">
+        <Fig type="invoice" id={inv.id} field="amountDue">
+          {inv.amountDue}
+        </Fig>{' '}
+        {inv.currency}
+      </StaticLine>
     </>
   );
 }

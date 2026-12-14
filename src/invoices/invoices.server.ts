@@ -37,6 +37,7 @@ import {
   type InvoiceCharge,
   type InvoiceLine,
   type InvoiceSummary,
+  type PrintedInvoice,
 } from './invoices.js';
 
 /** The contract or delivery of an invoice is not this organisation's, or the figures cannot be derived. */
@@ -56,8 +57,38 @@ const summarySelect = `i.id, i.contract_id AS "contractId", c.number AS "contrac
   i.posting_date AS "postingDate"`;
 const summaryFrom = `invoices i JOIN contracts c ON c.id = i.contract_id LEFT JOIN deliveries d ON d.id = i.delivery_id`;
 
+/**
+ * The printed figures of an invoice (alias `inv`) as one JSON value, read in the detail query (no extra
+ * subrequest). Decimals are text with their stored scale (as printed); null when the figures were computed.
+ */
+const printedSelect = `CASE WHEN inv.figures_source = 'printed' THEN json_build_object(
+    'pricingMonth', inv.pricing_month, 'seller', inv.seller, 'billTo', inv.bill_to,
+    'attention', inv.attention, 'material', inv.material_text, 'countryOfOrigin', inv.origin_text,
+    'incoterm', inv.incoterm_text, 'contractReference', inv.contract_reference,
+    'contractReferenceLabel', inv.contract_reference_label, 'paymentReference', inv.payment_reference,
+    'totalWmt', inv.printed_total_wmt::text, 'moisturePct', inv.printed_moisture_pct::text,
+    'dmt', inv.printed_dmt::text,
+    'weightLines', COALESCE((SELECT json_agg(json_build_object('containerType', w.container_type,
+        'unit', w.unit, 'wetWeight', w.wet_weight::text) ORDER BY w.sort_order)
+      FROM invoice_weight_lines w WHERE w.organisation_id = inv.organisation_id AND w.invoice_id = inv.id), '[]'::json),
+    'containedMetals', COALESCE((SELECT json_agg(json_build_object('element', m.element,
+        'gradePct', m.grade_pct::text, 'quantity', m.quantity::text, 'unit', m.unit) ORDER BY m.sort_order)
+      FROM invoice_contained_metals m WHERE m.organisation_id = inv.organisation_id AND m.invoice_id = inv.id), '[]'::json),
+    'priceLines', COALESCE((SELECT json_agg(json_build_object('metal', p.metal, 'priceUnit', p.price_unit,
+        'unitPrice', p.unit_price::text, 'payablePct', p.payable_pct::text,
+        'payableAmount', p.payable_amount::text) ORDER BY p.sort_order)
+      FROM invoice_price_lines p WHERE p.organisation_id = inv.organisation_id AND p.invoice_id = inv.id), '[]'::json),
+    'charges', COALESCE((SELECT json_agg(json_build_object('code', c.code, 'name', c.name,
+        'unitBasis', c.unit_basis, 'rate', c.rate::text, 'amount', c.amount::text, 'onFinal', c.on_final)
+        ORDER BY c.sort_order)
+      FROM invoice_printed_charges c WHERE c.organisation_id = inv.organisation_id AND c.invoice_id = inv.id), '[]'::json)
+  ) END AS printed`;
+
 interface DetailRow {
   id: string;
+  dueDate: string | null;
+  dueDateSource: Invoice['dueDateSource'];
+  printed: PrintedInvoice | string | null;
   nwwKg: string;
   ndwKg: string;
   fixedCosts: string;
@@ -77,8 +108,9 @@ async function withDetail(tenant: Tenant, summaries: InvoiceSummary[]): Promise<
             ${num('freight_reimbursement', 'freightReimbursement')}, ${num('metals_total', 'metalsTotal')},
             ${num('charges_total', 'chargesTotal')}, ${num('other_conditions_total', 'otherConditionsTotal')},
             ${num('invoiced_pct', 'invoicedPct')},
-            ${num('provisional_paid', 'provisionalPaid')}
-       FROM invoices WHERE organisation_id = $1 AND id = ANY($2::text[])`,
+            ${num('provisional_paid', 'provisionalPaid')}, due_date AS "dueDate",
+            due_date_source AS "dueDateSource", ${printedSelect}
+       FROM invoices inv WHERE organisation_id = $1 AND id = ANY($2::text[])`,
     [tenant.organisationId, ids]
   );
   const lines = await tenant.db.query<InvoiceLine & { invoiceId: string }>(
@@ -99,10 +131,12 @@ async function withDetail(tenant: Tenant, summaries: InvoiceSummary[]): Promise<
   const strip = <T extends { invoiceId: string }>({ invoiceId: _invoiceId, ...rest }: T) => rest;
   return summaries.map((summary) => {
     const detail = details.find((d) => d.id === summary.id);
-    const { id: _id, ...rest } = detail ?? ({} as DetailRow);
+    const { id: _id, printed, ...rest } = detail ?? ({} as DetailRow);
     return {
       ...summary,
       ...rest,
+      printed:
+        typeof printed === 'string' ? (JSON.parse(printed) as PrintedInvoice) : (printed ?? null),
       lines: lines.filter((l) => l.invoiceId === summary.id).map(strip),
       charges: charges.filter((c) => c.invoiceId === summary.id).map(strip),
     } as Invoice;

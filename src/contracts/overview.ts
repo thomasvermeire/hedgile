@@ -106,6 +106,16 @@ export function overviewFigures(o: ContractOverview): Figure[] {
   for (const inv of o.invoices) {
     on('invoice', inv.id, 'nwwKg', 'ndwKg', ...inv.lines.map((l) => `amount:${l.element}`));
     on('invoice', inv.id, 'total', 'amountDue');
+    // A provisional invoice confirmed from its draft: its printed lines and due date.
+    if (inv.printed) {
+      on('invoice', inv.id, ...inv.printed.priceLines.map((l) => `amount:${l.metal}`));
+      on(
+        'invoice',
+        inv.id,
+        ...inv.printed.charges.filter((c) => c.amount !== null).map((c) => `charge:${c.code}`)
+      );
+      if (inv.dueDate) on('invoice', inv.id, 'dueDate');
+    }
   }
   for (const line of o.metalPricingLines) {
     if (line.quantityKg !== null) on('pricing_line', line.id, 'quantityKg');

@@ -184,6 +184,8 @@ export function prefillFor(kind: DocumentKind, fields: DraftFields): Prefill {
       return {
         externalNumber: value(fields, 'invoiceNumber'),
         invoiceDate: date(value(fields, 'invoiceDate')),
+        // Empty when not printed: the server takes the invoice date + the contract's payment days.
+        dueDate: date(value(fields, 'dueDate')),
         currency: currency(value(fields, 'currency')),
       };
     case 'proforma_invoice':
@@ -305,7 +307,7 @@ export function formErrors(
           positions: filledRows(form, 'container', CONTAINER_FIELDS),
         },
       ]
-    : kind === 'proforma_invoice' || kind === 'provisional_invoice' || kind === 'final_invoice'
+    : kind === 'proforma_invoice' || kind === 'final_invoice'
       ? [{ bodyPrefix: 'lines', positions: filledRows(form, 'line', LINE_FIELDS) }]
       : [];
   const out: Partial<Record<string, string>> = {};
@@ -410,8 +412,27 @@ export function confirmBody(
         }),
       };
     }
+    case 'provisional_invoice': {
+      // The printed figures (weights, metal and charge lines, totals) are stored from the draft itself;
+      // the form carries the link, the delivery choice and the header.
+      const choice = text(form, 'deliveryChoice');
+      return {
+        ok: true,
+        body: omitUndefined({
+          contractId: text(form, 'contractId'),
+          deliveryChoice: choice || undefined,
+          deliveryId: choice === 'existing' ? optional(form, 'deliveryId') : undefined,
+          callOffId: choice === 'new' ? optional(form, 'callOffId') : undefined,
+          deliveryDate: choice === 'new' ? optional(form, 'deliveryDate') : undefined,
+          externalNumber: optional(form, 'externalNumber'),
+          invoiceDate: text(form, 'invoiceDate'),
+          dueDate: optional(form, 'dueDate'),
+          currency: optional(form, 'currency'),
+          postingDate: text(form, 'postingDate'),
+        }),
+      };
+    }
     case 'proforma_invoice':
-    case 'provisional_invoice':
     case 'final_invoice':
       return {
         ok: true,

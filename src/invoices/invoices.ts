@@ -155,7 +155,74 @@ export interface InvoiceSummary {
   postingDate: string;
 }
 
+/** A weight line as the invoice prints it (container type, unit, wet weight). */
+export interface PrintedWeightLine {
+  containerType: string;
+  unit: string;
+  wetWeight: string;
+}
+
+/** A contained metal as printed (grade %, quantity in the printed unit: MT, lb ...). */
+export interface PrintedContainedMetal {
+  element: string;
+  gradePct: string;
+  quantity: string;
+  unit: string;
+}
+
+/** A metal price line as printed (price unit as printed: $/MT, $/lb). */
+export interface PrintedPriceLine {
+  metal: string;
+  priceUnit: string;
+  unitPrice: string;
+  payablePct: string;
+  payableAmount: string;
+}
+
+/** A charge line as printed: the amount signed as printed (deducted is negative), none when on the final invoice. */
+export interface PrintedCharge {
+  code: string;
+  name: string;
+  unitBasis: string | null;
+  rate: string | null;
+  amount: string | null;
+  onFinal: boolean;
+}
+
+/**
+ * What a provisional invoice confirmed from a draft prints, stored as printed (story 6b1d7e71): its header,
+ * weights and money lines. Every figure is the document's own text as a decimal (scale kept); nothing here
+ * is recalculated. Absent (null) on an invoice whose figures F9 computed.
+ */
+export interface PrintedInvoice {
+  pricingMonth: string | null;
+  seller: string | null;
+  billTo: string | null;
+  attention: string | null;
+  material: string | null;
+  countryOfOrigin: string | null;
+  incoterm: string | null;
+  contractReference: string | null;
+  contractReferenceLabel: string | null;
+  paymentReference: string | null;
+  totalWmt: string | null;
+  moisturePct: string | null;
+  dmt: string | null;
+  weightLines: PrintedWeightLine[];
+  containedMetals: PrintedContainedMetal[];
+  priceLines: PrintedPriceLine[];
+  charges: PrintedCharge[];
+}
+
+export const dueDateSources = ['printed', 'payment_days'] as const;
+export type DueDateSource = (typeof dueDateSources)[number];
+
 export interface Invoice extends InvoiceSummary {
+  /** When it is due: as printed, else invoice date + the contract's payment days; null when neither is known. */
+  dueDate?: string | null;
+  dueDateSource?: DueDateSource | null;
+  /** The figures as the document prints them; null when the figures were computed (F9). */
+  printed?: PrintedInvoice | null;
   /** Weights in kg. */
   nwwKg: string;
   ndwKg: string;

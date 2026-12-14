@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { ReferenceOption } from '../contracts/route';
 import { currencyOptions } from '../currencies/currencies';
+import type { CallOff } from '../deliveries/deliveries';
 import { Select, useTestMode } from '../deliveries/ProcessPages';
 import type { LinkResult } from '../linking/linking';
 import type { Material } from '../master-data/materials';
@@ -28,6 +29,8 @@ export interface ConfirmOptions {
   materials: Material[];
   references: ReferenceOption[];
   stages: QualityStage[];
+  /** The call-offs a delivery created on confirm can hang under (provisional invoice). */
+  callOffs?: CallOff[];
 }
 
 export const emptyOptions: ConfirmOptions = {
@@ -36,6 +39,7 @@ export const emptyOptions: ConfirmOptions = {
   materials: [],
   references: [],
   stages: [],
+  callOffs: [],
 };
 
 type Errors = Partial<Record<string, string>>;
@@ -128,13 +132,191 @@ function LinkSelects({
   );
 }
 
+/** How a provisional invoice is linked to a delivery: an existing one, a new one, or (chosen) none. */
+export type DeliveryChoice = 'existing' | 'new' | 'none';
+
+/** The choice the form starts with: never "none" (the person must choose to leave it unlinked). */
+export function startChoice(deliveriesOffered: number, proposedDelivery: boolean): DeliveryChoice {
+  return proposedDelivery || deliveriesOffered > 0 ? 'existing' : 'new';
+}
+
+/**
+ * The provisional invoice confirm form (story 6b1d7e71): the contract, then the delivery the invoice is
+ * for (pick one of the contract, create one that takes its declared figures from the invoice, or none),
+ * then the header. The printed weights, metal lines, charges and totals are stored from the draft.
+ */
+function ProvisionalInvoiceFields({
+  fields,
+  links,
+  callOffs,
+  error,
+}: {
+  fields: DraftFields;
+  links: LinkResult | null;
+  callOffs: CallOff[];
+  error: (...keys: string[]) => string | undefined;
+}) {
+  const first = prefillFor('provisional_invoice', fields);
+  const proposed = links?.status === 'proposed';
+  const contracts = !links
+    ? []
+    : links.status === 'proposed'
+      ? [links.contract]
+      : [...links.openContracts, ...(links.contract ? [links.contract] : [])].filter(
+          (c, i, all) => all.findIndex((o) => o.id === c.id) === i
+        );
+  const deliveries = !links
+    ? []
+    : links.status === 'proposed'
+      ? links.delivery
+        ? [links.delivery]
+        : []
+      : [...links.openDeliveries, ...(links.delivery ? [links.delivery] : [])].filter(
+          (d, i, all) => all.findIndex((o) => o.id === d.id) === i
+        );
+  const startContract = links?.contract?.id ?? '';
+  const [contractId, setContractId] = useState(startContract);
+  const deliveriesHere = deliveries.filter((d) => !contractId || d.contractId === contractId);
+  const callOffsHere = callOffs.filter((o) => o.contractId === contractId);
+  const [choice, setChoice] = useState<DeliveryChoice>(
+    startChoice(deliveriesHere.length, Boolean(proposed && links?.delivery))
+  );
+  const proposedDelivery = links?.delivery?.id ?? '';
+  const choices: { value: DeliveryChoice; label: string }[] = [
+    { value: 'existing', label: 'A delivery of this contract' },
+    { value: 'new', label: 'A new delivery (its declared figures come from this invoice)' },
+    { value: 'none', label: 'No delivery for now' },
+  ];
+  return (
+    <>
+      <Select
+        label="Contract"
+        name="contractId"
+        defaultValue={startContract}
+        error={error('contractId')}
+        onChange={setContractId}
+        options={contracts.map((c) => ({
+          value: c.id,
+          label: `${c.number} · ${c.partnerName}${c.externalNumber ? ` · ${c.externalNumber}` : ''}`,
+        }))}
+      />
+      <fieldset className="field">
+        <legend>Delivery this invoice is for</legend>
+        {choices.map((c) => (
+          <label key={c.value} className="radio">
+            <input
+              type="radio"
+              name="deliveryChoice"
+              value={c.value}
+              checked={choice === c.value}
+              onChange={() => setChoice(c.value)}
+            />{' '}
+            {c.label}
+          </label>
+        ))}
+        {error('deliveryChoice') && <p className="field__error">{error('deliveryChoice')}</p>}
+      </fieldset>
+      {choice === 'existing' && (
+        <>
+          <Select
+            key={`delivery-${contractId}`}
+            label="Delivery"
+            name="deliveryId"
+            defaultValue={
+              deliveriesHere.some((d) => d.id === proposedDelivery)
+                ? proposedDelivery
+                : deliveriesHere.length === 1
+                  ? (deliveriesHere[0]?.id ?? '')
+                  : ''
+            }
+            error={error('deliveryId')}
+            options={deliveriesHere.map((d) => ({
+              value: d.id,
+              label: `${d.number} · ${d.contractNumber} · ${d.deliveryDate}`,
+            }))}
+          />
+          <p className="muted">
+            A delivery without declared figures takes them from this invoice; one that already has
+            them keeps its own.
+          </p>
+        </>
+      )}
+      {choice === 'new' && (
+        <>
+          <Row>
+            <Select
+              key={`calloff-${contractId}`}
+              label="Call-off"
+              name="callOffId"
+              defaultValue={callOffsHere.length === 1 ? (callOffsHere[0]?.id ?? '') : ''}
+              error={error('callOffId')}
+              options={callOffsHere.map((o) => ({
+                value: o.id,
+                label: `${o.number}${o.automatic ? ' · automatic' : ''} · ${o.callOffDate}`,
+              }))}
+            />
+            <Field
+              label="Delivery date"
+              name="deliveryDate"
+              type="date"
+              error={error('deliveryDate')}
+            />
+          </Row>
+          <p className="muted">
+            The new delivery is declared with the invoice&apos;s wet weight, moisture and assays
+            (source: provisional invoice). No lot is created.
+          </p>
+        </>
+      )}
+      {choice === 'none' && (
+        <p className="notice" role="status">
+          The invoice is saved without a delivery.
+        </p>
+      )}
+      <Field
+        label="Invoice number"
+        name="externalNumber"
+        defaultValue={first.externalNumber}
+        error={error('externalNumber')}
+      />
+      <Row>
+        <Field
+          label="Invoice date"
+          name="invoiceDate"
+          type="date"
+          defaultValue={first.invoiceDate}
+          error={error('invoiceDate')}
+        />
+        <Field
+          label="Due date (empty: invoice date + the contract's payment days)"
+          name="dueDate"
+          type="date"
+          defaultValue={first.dueDate}
+          error={error('dueDate')}
+        />
+        <Select
+          label="Currency"
+          name="currency"
+          defaultValue={first.currency}
+          error={error('currency')}
+          options={currencyOptions.map((c) => ({ value: c.value, label: c.value }))}
+        />
+      </Row>
+      <p className="muted">
+        The weights, contained metals, metal lines, charges and totals are stored on the invoice as
+        printed (above); correct them there before you confirm.
+      </p>
+    </>
+  );
+}
+
 function InvoiceFields({
   kind,
   fields,
   links,
   error,
 }: {
-  kind: 'proforma_invoice' | 'provisional_invoice' | 'final_invoice';
+  kind: 'proforma_invoice' | 'final_invoice';
   fields: DraftFields;
   links: LinkResult | null;
   error: (...keys: string[]) => string | undefined;
@@ -287,7 +469,7 @@ export const placed: Record<DocumentKind, RegExp> = {
   proforma_invoice:
     /^(contractId|deliveryId|externalNumber|invoiceDate|currency|invoicedPct|nww|ndw|fixedCosts|freightReimbursement|postingDate|lines(\.\d+\.(element|assayPct|payablePct|metalPrice))?)$/,
   provisional_invoice:
-    /^(contractId|deliveryId|externalNumber|invoiceDate|currency|invoicedPct|nww|ndw|fixedCosts|freightReimbursement|postingDate|lines(\.\d+\.(element|assayPct|payablePct|metalPrice))?)$/,
+    /^(contractId|deliveryChoice|deliveryId|callOffId|deliveryDate|externalNumber|invoiceDate|dueDate|currency|postingDate)$/,
   final_invoice:
     /^(contractId|deliveryId|settlesInvoiceId|externalNumber|invoiceDate|currency|nww|ndw|fixedCosts|freightReimbursement|postingDate|lines(\.\d+\.(element|assayPct|payablePct|metalPrice))?)$/,
   certificate_of_inspection:
@@ -304,11 +486,16 @@ export function ConfirmDocumentFields({ kind, fields, links, options, errors, ha
   let body: ReactNode;
   if (isContractKind(kind)) {
     body = <ContractFields kind={kind} fields={fields} options={options} error={error} />;
-  } else if (
-    kind === 'proforma_invoice' ||
-    kind === 'provisional_invoice' ||
-    kind === 'final_invoice'
-  ) {
+  } else if (kind === 'provisional_invoice') {
+    body = (
+      <ProvisionalInvoiceFields
+        fields={fields}
+        links={links}
+        callOffs={options.callOffs ?? []}
+        error={error}
+      />
+    );
+  } else if (kind === 'proforma_invoice' || kind === 'final_invoice') {
     body = <InvoiceFields kind={kind} fields={fields} links={links} error={error} />;
   } else {
     body = (
