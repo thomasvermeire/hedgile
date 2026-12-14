@@ -90,7 +90,15 @@ export const groups: EntityGroup[] = [
     id: 'invoices',
     label: 'Invoices',
     master: 'erp',
-    tables: ['invoices', 'invoice_lines', 'invoice_charges'],
+    tables: [
+      'invoices',
+      'invoice_lines',
+      'invoice_charges',
+      'invoice_weight_lines',
+      'invoice_contained_metals',
+      'invoice_price_lines',
+      'invoice_printed_charges',
+    ],
   },
   {
     id: 'market-data',

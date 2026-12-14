@@ -406,15 +406,26 @@ describe('confirming Laimon drafts', () => {
     }>(await get(`/api/laimon/drafts/${draftId}/links`));
     expect(links.result).toMatchObject({ status: 'proposed', contract: { id: contractId } });
     expect(links.result.reasons.join(' ')).toContain('our contract number');
-    const done = await post(
-      `/api/laimon/drafts/${draftId}/confirm`,
-      invoiceBody('2185755.86', { postingDate: '2018-12-20' })
-    );
+    // The printed figures come from the draft (story 6b1d7e71); the form sends the link and the header.
+    const done = await post(`/api/laimon/drafts/${draftId}/confirm`, {
+      contractId,
+      deliveryChoice: 'existing',
+      deliveryId,
+      invoiceDate: '2018-12-20',
+      postingDate: '2018-12-20',
+    });
     expect(done.status).toBe(201);
     const invoice = await json<{ id: string }>(done);
     expect(
-      await json<{ kind: string; externalNumber: string }>(await get(`/api/invoices/${invoice.id}`))
-    ).toMatchObject({ kind: 'provisional', externalNumber: 'GLN-PI-2018-0412' });
+      await json<{ kind: string; externalNumber: string; deliveryId: string; total: string }>(
+        await get(`/api/invoices/${invoice.id}`)
+      )
+    ).toMatchObject({
+      kind: 'provisional',
+      externalNumber: 'GLN-PI-2018-0412',
+      deliveryId,
+      total: '2185755.86',
+    });
   });
 
   it('asks instead of proposing when the document names no known contract', async () => {

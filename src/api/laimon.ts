@@ -57,6 +57,7 @@ import {
 import { explainCause, isTechnicalFailure } from '../notices/notices.js';
 import type { Tenant } from '../tenancy/tenant.js';
 import { companyInput } from '../master-data/companies.js';
+import { confirmProvisionalInvoiceDraft } from '../laimon/confirm-invoice.server.js';
 import { confirmPartnerProposal, matchPartner } from '../laimon/partner-match.server.js';
 import { partnerInput, partnerRoleSchema } from '../partners/partners.js';
 import { parseJson, parseQuery } from '../server/validate.js';
@@ -445,7 +446,7 @@ const documentConfirmers: Record<
   purchase_contract: confirmContractDraft,
   sales_contract: confirmSalesContractDraft,
   proforma_invoice: confirmInvoiceDraft,
-  provisional_invoice: confirmInvoiceDraft,
+  provisional_invoice: confirmProvisionalInvoiceDraft,
   final_invoice: confirmInvoiceDraft,
   certificate_of_inspection: confirmCertificateDraft,
   certificate_of_analysis: confirmCertificateDraft,
@@ -544,8 +545,9 @@ api.post('/drafts/:id/confirm', async (c) => {
     }
     if (error instanceof ContractConfirmNotSavedError) {
       // All or nothing (bug 6b1f1132): say that nothing was saved, so the person confirms again.
-      c.var.logger.error('Contract draft not confirmed, nothing saved', {
+      c.var.logger.error('Draft not confirmed, nothing saved', {
         draftId,
+        kind: draft.kind,
         error: error.message,
       });
       return c.json(

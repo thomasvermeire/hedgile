@@ -13,6 +13,7 @@ import {
 } from 'react-router';
 import type { ActionFunctionArgs, LoaderFunctionArgs } from 'react-router';
 import type { ReferenceOption } from '../contracts/route';
+import type { CallOff } from '../deliveries/deliveries';
 import { confirmBody, formErrors, isContractKind, isDocumentKind } from '../laimon/confirm-form';
 import {
   ConfirmDocumentFields,
@@ -114,6 +115,11 @@ async function confirmOptions(kind: string, fields: DraftFields): Promise<Confir
       references,
       customerMatch: match?.ok ? match.data : null,
     };
+  }
+  if (kind === 'provisional_invoice') {
+    // A delivery created on confirm hangs under a call-off of the chosen contract.
+    const { callOffs } = await api.get<{ callOffs: CallOff[] }>('/call-offs?direction=purchase');
+    return { ...emptyOptions, callOffs };
   }
   if (kind === 'certificate_of_analysis') {
     const { stages } = await api.get<{ stages: QualityStage[] }>('/quality-stages');

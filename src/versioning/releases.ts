@@ -20,6 +20,18 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    version: '0.3.24',
+    date: '2026-12-14',
+    changes: [
+      {
+        type: 'story',
+        title:
+          'Confirm invoice draft: every read field is stored on the provisional invoice, and the invoice is linked to a delivery (picked, or created with the invoice figures as declared)',
+        laimonadeId: '6b1d7e71a7205b203ed2edb7',
+      },
+    ],
+  },
+  {
     version: '0.3.23',
     date: '2026-12-14',
     changes: [
