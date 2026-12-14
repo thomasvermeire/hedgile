@@ -282,6 +282,7 @@ describe('recalculate the invoice from its own inputs (story 6b1d7e73)', () => {
       currency: 'USD',
       sources: [sourcePenalty([as], lot), sourcePenalty([as], otherDelivery)],
       totals: { provisional: null, final: null, applied: '0.00' },
+      openRejections: 0,
     };
     const delivery = { deliveryId: 'del_1', deliveryNumber: 'PC000001/01/1' };
 
